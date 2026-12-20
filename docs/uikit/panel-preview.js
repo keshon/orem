@@ -218,6 +218,7 @@
     if (/^setup\/routes\/[^/]+\/latency$/.test(path)) {
       const id = path.split('/')[2];
       const index = id === 'direct' ? 0 : routes.findIndex(route => route.id === id) + 1;
+      await new Promise(resolve => setTimeout(resolve, 350));
       return reply({ milliseconds: 42 + index * 17 });
     }
     if (path === 'setup/node-label') {

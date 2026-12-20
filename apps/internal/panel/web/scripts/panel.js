@@ -265,16 +265,26 @@ $('#test-routes').addEventListener('click', async event => {
   const button = event.currentTarget;
   if (!setupConfig || button.disabled) return;
   const config = setupConfig;
+  const routes = configuredRoutes(config);
+  const showProgress = completed => {
+    button.textContent = `Testing routes ${completed}/${routes.length}`;
+    button.style.setProperty('--test-progress', `${completed / routes.length * 100}%`);
+  };
   button.disabled = true;
-  button.textContent = 'Testing routes…';
+  button.dataset.testing = '';
+  showProgress(0);
   try {
-    for (const route of configuredRoutes(config)) {
+    for (const [index, route] of routes.entries()) {
       if (setupConfig !== config || !signedIn) break;
       topology.setTiming(route.id, { status: 'Testing…' });
       const result = await api.routeLatency(route.id).catch(() => ({ status: 'Test unavailable' }));
-      if (setupConfig === config && signedIn) topology.setTiming(route.id, result);
+      if (setupConfig !== config || !signedIn) break;
+      topology.setTiming(route.id, result);
+      showProgress(index + 1);
     }
   } finally {
+    delete button.dataset.testing;
+    button.style.removeProperty('--test-progress');
     button.disabled = false;
     button.textContent = 'Test routes';
   }
