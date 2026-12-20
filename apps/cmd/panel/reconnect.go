@@ -10,10 +10,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
 type reconnectPath struct {
@@ -219,6 +222,16 @@ func (p *exitPolicies) stagePolicy(ctx context.Context, stage *stagedReconnect) 
 	if p.staged != nil {
 		p.mu.Unlock()
 		return nil, errors.New("another route change is waiting for its exit")
+	}
+	if p.recovering[stage.exitID] {
+		p.mu.Unlock()
+		return nil, errors.New("the exit is restoring the committed route policy after a controller restart")
+	}
+	marker := filepath.Join(p.dir, stage.exitID+".stage")
+	err := nodepolicy.WritePrivate(marker, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"))
+	if err != nil {
+		p.mu.Unlock()
+		return nil, err
 	}
 	p.staged = stage
 	p.mu.Unlock()

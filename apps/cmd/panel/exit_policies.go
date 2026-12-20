@@ -39,6 +39,7 @@ type exitPolicies struct {
 	probeKey   []byte
 	traffic    *telemetry.Ledger
 	staged     *stagedReconnect
+	recovering map[string]bool
 	seen       map[string]time.Time
 	retiring   map[string]bool
 }
@@ -104,7 +105,20 @@ func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, err
 	if err != nil {
 		return nil, err
 	}
-	return &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key, probeKey: probeKey, traffic: traffic}, nil
+	policies := &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key, probeKey: probeKey, traffic: traffic, recovering: make(map[string]bool)}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		id, staged := strings.CutSuffix(entry.Name(), ".stage")
+		if staged && exitID.MatchString(id) {
+			// A verification that lost its controller cannot commit. The next
+			// policy is derived solely from the persisted route catalog.
+			policies.recovering[id] = true
+		}
+	}
+	return policies, nil
 }
 
 func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
@@ -548,6 +562,14 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 	p.seen[id] = time.Now()
 	if record.Applied == version {
 		p.scheduleRetirements(record, snapshot)
+	}
+	if err == nil && ack == version && (stage == nil || stage.exitID != id) {
+		clearErr := os.Remove(filepath.Join(p.dir, id+".stage"))
+		if clearErr == nil || errors.Is(clearErr, os.ErrNotExist) {
+			delete(p.recovering, id)
+		} else {
+			log.Printf("clear interrupted Setup verification for %s: %v", id, clearErr)
+		}
 	}
 	if stage != nil && stage.exitID == id {
 		stage.version = 0

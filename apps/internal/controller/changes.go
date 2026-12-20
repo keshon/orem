@@ -57,6 +57,10 @@ func begin(root string) (*transaction, error) {
 	if err != nil {
 		return nil, err
 	}
+	err = t.recoverOperations()
+	if err != nil {
+		return nil, err
+	}
 	ready = true
 	return t, nil
 }
@@ -141,6 +145,10 @@ func User(root, action, name string, args []string) (string, error) {
 		return "", err
 	}
 	defer t.lock.Close()
+	return t.user(action, name, args, nil)
+}
+
+func (t *transaction) user(action, name string, args []string, receipt *Receipt) (string, error) {
 	if action == "list" || action == "details" || action == "available-routes" || action == "link" || action == "routes" && len(args) == 0 {
 		return readUser(t.current, action, name, args)
 	}
@@ -151,6 +159,12 @@ func User(root, action, name string, args []string) (string, error) {
 	raw := stackstate.Registry(accounts)
 	if _, err = stackstate.ParseAccounts(raw); err != nil {
 		return "", err
+	}
+	if receipt != nil {
+		receipt.Expected = registryDigest(raw)
+		if err := t.saveReceipt(*receipt); err != nil {
+			return "", err
+		}
 	}
 	exports := !strings.HasPrefix(action, "subscription")
 	if raw != stackstate.Registry(t.current.Accounts) {

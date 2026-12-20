@@ -1,29 +1,19 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"regexp"
 	"sync"
-	"time"
+
+	"github.com/keshon/orem/apps/internal/controller"
 )
 
 var operationID = regexp.MustCompile("^[a-f0-9-]{36}$")
 
-type operation struct {
-	Done     bool   `json:"done"`
-	Error    string `json:"error,omitempty"`
-	finished time.Time
-}
-
-type operationKey struct {
-	session string
-	id      string
-}
-
 type changes struct {
 	mu      sync.Mutex
-	byID    map[operationKey]operation
-	running bool
+	running string
 }
 
 func (p *panel) startOperation(w http.ResponseWriter, r *http.Request, id string, args []string) {
@@ -31,66 +21,73 @@ func (p *panel) startOperation(w http.ResponseWriter, r *http.Request, id string
 		http.Error(w, "Invalid operation ID.", http.StatusBadRequest)
 		return
 	}
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
+	if _, err := r.Cookie(sessionCookie); err != nil {
 		http.Error(w, "Sign in to manage users.", http.StatusUnauthorized)
 		return
 	}
-	key := operationKey{session: cookie.Value, id: id}
-
 	p.changes.mu.Lock()
-	if _, exists := p.changes.byID[key]; exists {
-		p.changes.mu.Unlock()
+	defer p.changes.mu.Unlock()
+	if p.changes.running == id {
+		receipt, err := controller.ReadReceipt(p.root, id)
+		if err != nil || !receipt.Matches(args) {
+			http.Error(w, "Operation ID already belongs to a different change.", http.StatusConflict)
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	if p.changes.running {
-		p.changes.mu.Unlock()
+	if p.changes.running != "" {
 		http.Error(w, "Another user change is running.", http.StatusConflict)
 		return
 	}
-	if p.changes.byID == nil {
-		p.changes.byID = make(map[operationKey]operation)
+	operation, err := controller.ReserveOperation(p.root, id, args)
+	if err != nil {
+		writeError(w, err)
+		return
 	}
-	expired := time.Now().Add(-15 * time.Minute)
-	for oldKey, result := range p.changes.byID {
-		if result.Done && result.finished.Before(expired) {
-			delete(p.changes.byID, oldKey)
-		}
-	}
-	p.changes.byID[key] = operation{}
-	p.changes.running = true
-	p.changes.mu.Unlock()
-
 	w.WriteHeader(http.StatusAccepted)
-	go p.finishOperation(key, args)
+	if operation == nil {
+		return
+	}
+	p.changes.running = id
+	go p.finishOperation(operation)
 }
 
-func (p *panel) finishOperation(key operationKey, args []string) {
-	_, err := p.command(args...)
-	result := operation{Done: true, finished: time.Now()}
+func (p *panel) finishOperation(operation *controller.ReservedOperation) {
+	err := operation.Run()
 	if err != nil {
-		result.Error = err.Error()
+		log.Printf("account operation: %v", err)
 	}
 	p.changes.mu.Lock()
-	p.changes.byID[key] = result
-	p.changes.running = false
+	p.changes.running = ""
 	p.changes.mu.Unlock()
 }
 
 func (p *panel) operation(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
+	if _, err := r.Cookie(sessionCookie); err != nil {
 		http.Error(w, "Sign in to manage users.", http.StatusUnauthorized)
 		return
 	}
-	key := operationKey{session: cookie.Value, id: r.PathValue("id")}
-	p.changes.mu.Lock()
-	result, exists := p.changes.byID[key]
-	p.changes.mu.Unlock()
-	if !exists {
+	id := r.PathValue("id")
+	result, err := controller.ReadReceipt(p.root, id)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	p.changes.mu.Lock()
+	running := p.changes.running != ""
+	p.changes.mu.Unlock()
+	if !result.Done && !running {
+		if err = controller.RecoverOperations(p.root); err == nil {
+			result, err = controller.ReadReceipt(p.root, id)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Done  bool   `json:"done"`
+		Error string `json:"error,omitempty"`
+	}{result.Done, result.Error})
 }

@@ -113,11 +113,11 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	update("enabled")
 
 	const id = "exit-b"
-	panel := (&panel{exits: exits}).handler("example.test", "")
+	handler := (&panel{exits: exits}).handler("example.test", "")
 	unauthed := httptest.NewRequest(http.MethodPost, "http://example.test/setup/exits/"+id, strings.NewReader(`{"users":["allowed"]}`))
 	unauthed.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
-	panel.ServeHTTP(response, unauthed)
+	handler.ServeHTTP(response, unauthed)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("unprotected exit registration: %d", response.Code)
 	}
@@ -145,7 +145,7 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 		r.Header.Set("X-Applied-Policy", ack)
 		r.Header.Set("X-Relay-Gateway-Port", relayPort)
 		w := httptest.NewRecorder()
-		panel.ServeHTTP(w, r)
+		handler.ServeHTTP(w, r)
 		return w
 	}
 	if fetch("wrong", "0").Code != http.StatusForbidden {
@@ -213,11 +213,28 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	if err != nil || !bytes.Equal(active, config) {
 		t.Fatal("staging changed the active routes")
 	}
-	exits.staged = nil
+	// Lose the controller during a staged verification. Its durable marker
+	// must keep new verifications blocked until the exit removes staged access.
+	marker := filepath.Join(exits.dir, id+".stage")
+	if err = nodepolicy.WritePrivate(marker, []byte("interrupted")); err != nil {
+		t.Fatal(err)
+	}
+	exits, err = configureExitPolicies(root, key, "example.test")
+	if err != nil || !exits.recovering[id] || exits.staged != nil {
+		t.Fatal("interrupted Setup verification was not recovered safely", err)
+	}
+	handler = (&panel{exits: exits}).handler("example.test", "")
 	apply("4", 5)
 	snapshot, err = nodepolicy.Installed(exit)
 	if err != nil || len(snapshot.RelayRoutes) != 0 {
 		t.Fatal("aborting the move kept the staged route active")
+	}
+	if !exits.recovering[id] {
+		t.Fatal("publishing the recovery policy counted as confirmation")
+	}
+	apply("5", 5)
+	if exits.recovering[id] {
+		t.Fatal("confirmed recovery did not release Setup")
 	}
 }
 

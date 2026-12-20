@@ -95,3 +95,61 @@ func TestPublicationFailureAndInterruptedExportRecovery(t *testing.T) {
 		t.Fatal("publication marker was not cleared after recovery")
 	}
 }
+
+func TestOperationReceiptSurvivesControllerRestart(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("controller uses the Linux deployment file lock")
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("NAIVE_DOMAIN=notes.example.com\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := "11111111-1111-1111-1111-111111111111"
+	args := []string{"password-rotate", "default"}
+	operation, err := ReserveOperation(root, id, args)
+	if err != nil || operation == nil {
+		t.Fatal("could not reserve operation", err)
+	}
+	// Simulate successful publication followed by death before recording the
+	// HTTP result. Recovery must recognize the exact committed credentials.
+	tx := operation.transaction
+	_, err = tx.user(args[0], args[1], args[2:], &operation.receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx.lock.Close()
+	registry := filepath.Join(root, ".state", "users")
+	before, err := os.ReadFile(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = RecoverOperations(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := ReadReceipt(root, id)
+	if err != nil || !receipt.Done || receipt.Error != "" {
+		t.Fatal("committed operation was not recovered", err)
+	}
+	duplicate, err := ReserveOperation(root, id, args)
+	if err != nil || duplicate != nil {
+		t.Fatal("retry would execute a password rotation twice", err)
+	}
+	after, err := os.ReadFile(registry)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("retry changed committed credentials")
+	}
+	id = "22222222-2222-2222-2222-222222222222"
+	operation, err = ReserveOperation(root, id, args)
+	if err != nil || operation == nil {
+		t.Fatal(err)
+	}
+	operation.transaction.lock.Close()
+	if err = RecoverOperations(root); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err = ReadReceipt(root, id)
+	if err != nil || !receipt.Done || receipt.Error == "" {
+		t.Fatal("interrupted operation was reported as completed successfully", err)
+	}
+}
