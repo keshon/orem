@@ -29,7 +29,12 @@ def run(*args, **kwargs):
 
 
 def in_namespace(namespace, *args):
-    return run("ip", "netns", "exec", namespace, *args)
+    try:
+        return run("ip", "netns", "exec", namespace, *args)
+    except subprocess.CalledProcessError as error:
+        if args[0] == "wg":
+            print(f"WireGuard operation failed: {error.stderr.strip()}", file=sys.stderr)
+        raise
 
 
 def link(left, right, subnet):

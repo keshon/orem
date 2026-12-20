@@ -6,7 +6,7 @@ Status: accepted design, implementation in progress. The operating guides descri
 
 | Source | Reuse |
 | --- | --- |
-| OREM | Setup and Users, subscriptions, signed policies, local restoration, enrollment, certificate rotation and managed multi-hop NaР“Р‡veProxy. |
+| OREM | Setup and Users, subscriptions, signed policies, local restoration, enrollment, certificate rotation and managed multi-hop NaР вЂњР вЂЎveProxy. |
 | `3xui-xray-stack` | Xray provisioning, account reconciliation and client export experience. |
 | `3xui-reality-stack` | REALITY, Trojan and Hysteria 2 configuration, deployment reviews, recovery, diagnostics and compatibility checks. |
 | Earlier OREM revisions | Route-scoped engine implementations and TCP/UDP chain, revocation and WireGuard pilot fixtures. |
@@ -92,14 +92,14 @@ With nine hosts available, start with one controller, one exit and two relays on
 
 | Client protocol | Initial engine | Public transport |
 | --- | --- | --- |
-| NaР В Р’В Р Р†Р вЂљРЎС™Р В Р’В Р Р†Р вЂљР Р‹veProxy | Existing Caddy forwardproxy and sing-box UoT | TCP/HTTPS plus UoT |
+| NaР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРЎв„ўР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р В Р вЂ№veProxy | Existing Caddy forwardproxy and sing-box UoT | TCP/HTTPS plus UoT |
 | VLESS + REALITY + Vision | Xray-core | TCP |
 | Trojan | Xray-core | TCP/TLS |
 | Hysteria 2 | Official Hysteria | UDP/QUIC |
 
 The first release may share Xray between REALITY and Trojan. Evaluate a separate Trojan runtime after the complete route and user lifecycle is proven. An all-sing-box runtime is a separate comparison candidate, subject to client compatibility, live user reconciliation and UoT tests. Use upstream implementations and pinned versions. Keep runtime differences behind small Go interfaces at actual substitution boundaries.
 
-Use Caddy for HTTP, certificates and NaР В Р’В Р Р†Р вЂљРЎС™Р В Р’В Р Р†Р вЂљР Р‹veProxy on dedicated hosts. Use the existing Traefik ingress integration on shared hosts. Detect occupied TCP and UDP sockets before planning. A relay needs only the components its assigned listeners require. Keep HTTPS administration and subscriptions independently reachable from traffic engines. Preserve valid certificate chains and test renewal from actual clients. Separate port allocation is a staging option; public port choices require testing from real client networks. Do not infer filtering resistance from an HTTPS probe or a port number. Retain proven existing public endpoints during migration.
+Use Caddy for HTTP, certificates and NaР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРЎв„ўР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р В Р вЂ№veProxy on dedicated hosts. Use the existing Traefik ingress integration on shared hosts. Detect occupied TCP and UDP sockets before planning. A relay needs only the components its assigned listeners require. Keep HTTPS administration and subscriptions independently reachable from traffic engines. Preserve valid certificate chains and test renewal from actual clients. Separate port allocation is a staging option; public port choices require testing from real client networks. Do not infer filtering resistance from an HTTPS probe or a port number. Retain proven existing public endpoints during migration.
 
 ## Transport and agent
 
@@ -117,7 +117,7 @@ The reproducible Linux test `tests/wireguard_transport.py` uses isolated network
 ## Delivery sequence
 
 1. Stabilize and inventory existing deployments. Record ports, ingress owners, public DNS/TLS, existing credentials and route IDs privately. Fix the current subscription refresh path with a real client test.
-2. Share agent reconciliation and TCP transport code while retaining the existing enrollment, signature verification, CA renewal and route lifecycle. Prove the existing NaР В Р’В Р Р†Р вЂљРЎС™Р В Р’В Р Р†Р вЂљР Р‹veProxy behavior and offline restoration. Build the UDP transport pilot on spare ports.
+2. Share agent reconciliation and TCP transport code while retaining the existing enrollment, signature verification, CA renewal and route lifecycle. Prove the existing NaР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРЎв„ўР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р В Р вЂ№veProxy behavior and offline restoration. Build the UDP transport pilot on spare ports.
 3. Implement a single node registration and installation command. The installer checks host capabilities, enrolls with a short-lived single-use invitation and pins the controller identity. It persistently owns only its managed resources. Verify repeated installation, upgrade and removal. Migrate legacy agents without changing live endpoints.
 4. Extend the Go route and account registry to own protocol profiles and credentials. Move CLI business logic from shell in increments, using one Go implementation for CLI and panel and preserving existing storage compatibility or providing a tested migration. Bind an exit engine to a route-specific private ingress and policy. Prove live creation, password rotation and revocation without interrupting unrelated sessions.
 5. Integrate the four protocols with the Setup graph, preview/apply operations and subscription exporters. Keep one stable route ID and existing subscription URL. Publish only verified profiles. Support protocol selection and client-specific feed compatibility.
@@ -128,13 +128,13 @@ The reproducible Linux test `tests/wireguard_transport.py` uses isolated network
 
 A complete installation has an authenticated web panel, a Go CLI, one agent per traffic host, multi-protocol routes and subscription feeds, public certificate renewal, route latency and health measurements, and per-user traffic accounting. Display recent activity separately from an account's administrative enabled state. Implement metrics after route and authorization correctness, with one accounting point at the exit and durable reporting across reconnects. A successful process or TLS check alone does not establish a working proxy route.
 
-The intended installation UX is Setup Р Р†РІР‚В РІР‚в„ў Add node Р Р†РІР‚В РІР‚в„ў Copy install command, followed by one invocation on the VPS. The command enrolls the agent, discovers existing ingress and available sockets, checks the host and persists registration. Subsequent route changes and updates come from Setup or the Go CLI. Dedicated controllers and exits can use Caddy without bundled Traefik. Existing shared hosts retain their ingress owner. A dedicated relay requires no HTTP gateway unless its selected public ingress needs one. Uninstall must remove only OREM-owned resources.
+The intended installation UX is Setup Р В Р вЂ Р Р†Р вЂљР’В Р Р†Р вЂљРІвЂћСћ Add node Р В Р вЂ Р Р†Р вЂљР’В Р Р†Р вЂљРІвЂћСћ Copy install command, followed by one invocation on the VPS (`orem join <enrollment-token>` is the intended CLI). The command enrolls the agent, discovers existing ingress and available sockets, checks the host and persists registration. Subsequent route changes and updates come from Setup or the Go CLI. Dedicated controllers and exits can use Caddy without bundled Traefik. Existing shared hosts retain their ingress owner. A dedicated relay requires no HTTP gateway unless its selected public ingress needs one. Uninstall must remove only OREM-owned resources.
 
-The initial estimate for the wider implementation was 30РІР‚вЂњ50 engineering hours, with the largest uncertainty in authenticated UDP transport, live engine reconciliation and real-network compatibility. Re-estimate after the first transport and engine gates. The estimate excludes subsequent large-scale operational testing and unexpected upstream regressions.
+The initial estimate for the wider implementation was 30Р Р†Р вЂљРІР‚Сљ50 engineering hours, with the largest uncertainty in authenticated UDP transport, live engine reconciliation and real-network compatibility. Re-estimate after the first transport and engine gates. The estimate excludes subsequent large-scale operational testing and unexpected upstream regressions.
 
 ## Acceptance gates
 
-The pilot is a client through two managed relays to an exit. Verify all four public profiles with HTTPS and a real UDP transfer and confirm the expected exit. Revoke the pilot route for one test user, then check all four old profiles fail for new connections while a second user and a neighboring route still work. Existing-connection revocation behavior must be measured and documented per engine. Repeat after relay, exit and controller restarts, including starting a node while the controller is unavailable. Test invalid signatures, older revisions, interrupted apply, port conflicts, a missing intermediate relay and repeated installation. The route and subscription IDs persist across changes. Check refresh on actual HAPP and NaР В Р’В Р Р†Р вЂљРЎС™Р В Р’В Р Р†Р вЂљР Р‹veProxy-capable clients. Review public port selection from the intended client networks before retiring legacy routes.
+The pilot is a client through two managed relays to an exit. Verify all four public profiles with HTTPS and a real UDP transfer and confirm the expected exit. Revoke the pilot route for one test user, then check all four old profiles fail for new connections while a second user and a neighboring route still work. Existing-connection revocation behavior must be measured and documented per engine. Repeat after relay, exit and controller restarts, including starting a node while the controller is unavailable. Test invalid signatures, older revisions, interrupted apply, port conflicts, a missing intermediate relay and repeated installation. The route and subscription IDs persist across changes. Check refresh on actual HAPP and NaР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРЎв„ўР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р В Р вЂ№veProxy-capable clients. Review public port selection from the intended client networks before retiring legacy routes.
 
 ## References
 
