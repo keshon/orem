@@ -120,6 +120,12 @@ Setup now registers relay, exit and combined nodes through a common registration
 
 The Linux fixture `tests/managed_nodes.py` exercises registration, automatic links, two relays, both probes, failed publication during a middle relay outage, recovery and stable subscription URLs. The fixture also exercises the exact Setup installation command with systemd, repeated installation, generated exit identities and exit restart. The shared-host installer now discovers an existing Docker Traefik file provider, publishes a node-specific HTTP router and TLS passthrough route, and binds Caddy to private bridge ports. A field test confirmed real ACME certificate issuance, direct HTTPS and UoT traffic, repeated installation, exit restart and subscription URL stability against an existing Traefik instance. Existing node migration and public-network acceptance for the remaining protocols remain part of the delivery sequence below.
 
+## Common controller model
+
+The Go `stackstate` package now parses the existing route and account files, validates the catalog, calculates topology revisions and route names, and prepares route and account changes. `profiles` renders the same NaiveProxy links for the panel, subscription feed, CLI and private client exports. `oremctl` is the native command shipped with the panel image. The shell entrypoint retains deployment orchestration and the existing publication lock. Existing IDs, login names, credentials, subscription tokens and on-disk files are preserved.
+
+The account model also derives independent credentials for VLESS, Trojan and Hysteria 2 from the account secret, stable login, route ID and protocol. A password change rotates these derived credentials, while renaming an account or route preserves the identity. NaiveProxy uses its existing credentials. Engine reconciliation and verified publication of the new protocols remain the next delivery work.
+
 ## Delivery sequence
 
 1. Stabilize and inventory existing deployments. Record ports, ingress owners, public DNS/TLS, existing credentials and route IDs privately. Fix the current subscription refresh path with a real client test.

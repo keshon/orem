@@ -46,11 +46,24 @@ COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/share/orem/orem-uot
 COPY deploy/exit/caddy/connect.caddy deploy/exit/managed/egress.json /usr/local/share/orem/
 ENTRYPOINT ["/usr/local/bin/route-relay"]
 
+FROM golang:1.26-alpine AS ctl-builder
+WORKDIR /src
+COPY apps/go.mod ./
+COPY apps/cmd/oremctl ./cmd/oremctl
+COPY apps/internal/stackstate ./internal/stackstate
+COPY apps/internal/profiles ./internal/profiles
+RUN CGO_ENABLED=0 go build -trimpath -o /oremctl ./cmd/oremctl
+
+FROM alpine:3.24 AS ctl
+COPY --from=ctl-builder /oremctl /usr/local/bin/oremctl
+ENTRYPOINT ["/usr/local/bin/oremctl"]
+
 FROM golang:1.26-alpine AS panel-builder
 WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
 COPY apps/internal/stackstate ./internal/stackstate
+COPY apps/internal/profiles ./internal/profiles
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/nodes ./internal/nodes
@@ -61,6 +74,7 @@ FROM alpine:3.24 AS panel
 RUN apk add --no-cache ca-certificates
 WORKDIR /stack
 COPY --from=panel-builder /naive-panel /usr/local/bin/naive-panel
+COPY --from=ctl-builder /oremctl /usr/local/bin/oremctl
 COPY ctl ./ctl
 COPY lib ./lib
 ENTRYPOINT ["/usr/local/bin/naive-panel"]

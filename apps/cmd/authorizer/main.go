@@ -230,7 +230,7 @@ func authorizeRegistry(registry io.Reader, credentials []byte, route string) (bo
 			if !registryRoutes.MatchString(account.Routes) {
 				return false, errors.New("invalid registry route policy")
 			}
-			routeAllowed = slices.Contains(strings.Split(account.Routes, ","), route)
+			routeAllowed = account.Allows(stackstate.Route{ID: route})
 		}
 		if routeAllowed {
 			matched |= subtle.ConstantTimeCompare(credentials, []byte(saved))

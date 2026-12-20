@@ -12,15 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/go.mod
+          cache: false
+      - name: Build common controller command
+        run: |
+          go -C apps build -o "$RUNNER_TEMP/oremctl" ./cmd/oremctl
+          echo "OREM_CTL_BIN=$RUNNER_TEMP/oremctl" >> "$GITHUB_ENV"
       - name: Shell checks
         run: |
           for script in ctl lib/users.sh tests/run.sh; do sh -n "$script"; done
           sh tests/run.sh
           node tests/relay_installer.cjs
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: apps/go.mod
-          cache: false
       - name: Check Go commands
         working-directory: apps
         run: |
@@ -114,6 +118,7 @@ jobs:
           docker run --rm --entrypoint cat orem-node-check /usr/local/share/orem/orem-uot > "$scratch/sing-box"
           chmod +x "$scratch/caddy" "$scratch/sing-box"
           OREM_TEST_CADDY="$scratch/caddy" go -C apps test ./internal/exitnode -run TestManagedExitACMEConfig -count=1
-          sudo python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
+          go -C apps build -o "$scratch/oremctl" ./cmd/oremctl
+          sudo env OREM_CTL_BIN="$scratch/oremctl" python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
             --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
             --installer-image orem-node-check

@@ -40,7 +40,7 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	}
 	update := func(status string) {
 		t.Helper()
-		rows := "allowed:u1:secret:" + status + ":2026-12-01:feed-token:direct\n" +
+		rows := "allowed:u1111111111111111:secret:" + status + ":2026-12-01:feed-token:direct\n" +
 			"other:u2:other-secret:enabled:2026-12-01::direct\n"
 		err := nodepolicy.WritePrivate(filepath.Join(state, "users"), []byte(rows))
 		if err != nil {
@@ -130,7 +130,7 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	}
 
 	configPath := filepath.Join(state, "routes.conf")
-	config := []byte("# exit-route remote-direct exit-b remote.example.com u1\n")
+	config := []byte("# exit-route remote-direct exit-b remote.example.com u1111111111111111\n")
 	if err = os.WriteFile(configPath, config, 0600); err != nil {
 		t.Fatal(err)
 	}

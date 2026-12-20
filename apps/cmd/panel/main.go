@@ -11,7 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +19,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/keshon/orem/apps/internal/profiles"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 //go:embed index.html orem.svg not-found.html panel.css interaction.css panel.js relay-command.js topology.css topology-camera.js topology.js
@@ -222,12 +224,16 @@ func (p *panel) availableUserRoutes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid user.", http.StatusBadRequest)
 		return
 	}
-	output, err := p.command("available-routes", name)
+	links, err := p.userProfiles(name, "")
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, append([]string{}, strings.Fields(output)...))
+	routes := make([]string, 0, len(links))
+	for _, link := range links {
+		routes = append(routes, link.Route)
+	}
+	writeJSON(w, http.StatusOK, routes)
 }
 
 func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
@@ -237,32 +243,25 @@ func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 		Created string   `json:"created,omitempty"`
 		Routes  []string `json:"routes,omitempty"`
 	}
-	output, err := p.command("details", "--routes")
+	stack, err := stackstate.Read(p.root)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-
-	lines := strings.Split(strings.TrimSpace(output), "\n")
-	users := []user{}
-	for _, line := range lines[1:] {
-		fields := strings.Split(strings.TrimSpace(line), ":")
-		if len(fields) != 4 {
-			http.Error(w, "Unexpected user details.", http.StatusInternalServerError)
-			return
-		}
-		record := user{Name: fields[0], Enabled: fields[1] == "enabled", Created: fields[2]}
-		if fields[3] != "" {
-			record.Routes = strings.Split(fields[3], ",")
+	users := make([]user, 0, len(stack.Accounts))
+	for _, a := range stack.Accounts {
+		record := user{Name: a.Name, Enabled: a.Enabled(), Created: a.Created}
+		if a.Routes != "" {
+			record.Routes = strings.Split(a.Routes, ",")
 		}
 		users = append(users, record)
 	}
-	topology, routeAccess, _ := strings.Cut(lines[0], ":")
+	_, relay := stack.Catalog.Route("relay")
 	writeJSON(w, http.StatusOK, struct {
 		Users       []user `json:"users"`
 		Relay       bool   `json:"relay"`
 		RouteAccess bool   `json:"routeAccess"`
-	}{Users: users, Relay: topology == "relay", RouteAccess: routeAccess == "on"})
+	}{Users: users, Relay: relay, RouteAccess: stack.Catalog.RouteAccess})
 }
 
 func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
@@ -285,15 +284,14 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *panel) users(w http.ResponseWriter, _ *http.Request) {
-	output, err := p.command("list")
+	accounts, err := stackstate.LoadAccounts(filepath.Join(p.root, ".state", "users"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	lines := strings.Fields(output)
-	names := []string{}
-	if len(lines) > 0 && lines[0] == "USER" {
-		names = lines[1:]
+	names := make([]string, 0, len(accounts))
+	for _, a := range accounts {
+		names = append(names, a.Name)
 	}
 	writeJSON(w, http.StatusOK, names)
 }
@@ -369,30 +367,12 @@ func (p *panel) transportProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	output, err := p.command("link", name)
+	links, err := p.userProfiles(name, "")
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-
-	type profile struct {
-		Protocol string `json:"protocol"`
-		Endpoint string `json:"endpoint"`
-		Link     string `json:"link"`
-	}
-	profiles := []profile{}
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
-		link, err := url.Parse(strings.TrimSpace(line))
-		if err != nil || link.User == nil || link.Hostname() == "" {
-			continue
-		}
-		switch link.Scheme {
-		case "naive+https":
-			profiles = append(profiles, profile{link.Scheme, link.Host, strings.TrimSpace(line)})
-		}
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, profiles)
+	writeJSON(w, http.StatusOK, links)
 }
 
 func (p *panel) link(w http.ResponseWriter, r *http.Request) {
@@ -403,7 +383,7 @@ func (p *panel) link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if route == "routes" {
-		_, err := p.command("link", name, "relay")
+		_, err := p.userProfiles(name, "relay")
 		if err != nil && err.Error() != "Unknown route: relay" {
 			writeError(w, err)
 			return
@@ -412,7 +392,7 @@ func (p *panel) link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	output, err := p.command("link", name, route)
+	links, err := p.userProfiles(name, route)
 	if err != nil && strings.HasPrefix(err.Error(), "Unknown route: ") {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -421,12 +401,23 @@ func (p *panel) link(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	link := strings.TrimSpace(output)
-	if !strings.HasPrefix(link, "naive+https://") || strings.ContainsAny(link, "\r\n") {
+	if len(links) != 1 {
 		http.Error(w, "Unexpected link export.", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"link": link})
+	writeJSON(w, http.StatusOK, map[string]string{"link": links[0].Link})
+}
+
+func (p *panel) userProfiles(name, route string) ([]profiles.Profile, error) {
+	stack, err := stackstate.Read(p.root)
+	if err != nil {
+		return nil, err
+	}
+	account, err := stackstate.FindAccount(stack.Accounts, name)
+	if err != nil {
+		return nil, err
+	}
+	return profiles.ForAccount(stack.Catalog, account, route)
 }
 
 func (p *panel) command(args ...string) (string, error) {

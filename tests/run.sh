@@ -4,6 +4,11 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/project" "$work/bin"
+if [ -z "${OREM_CTL_BIN:-}" ]; then
+    go -C "$ROOT/apps" build -o "$work/oremctl" ./cmd/oremctl
+    OREM_CTL_BIN="$work/oremctl"
+    export OREM_CTL_BIN
+fi
 cp "$ROOT/ctl" "$ROOT/compose.yaml" "$work/project/"
 cp -R "$ROOT/lib" "$work/project/"
 cd "$work/project"
@@ -142,9 +147,6 @@ real_mv=$(command -v mv)
 cat > "$work/bin/mv" <<SH
 #!/bin/sh
 if [ "\${2:-}" = .state/users ]; then exit 1; fi
-case "\${2:-}" in
-    */clients/mom/naive.json) if [ "\${FAIL_EXPORT:-false}" = true ]; then exit 1; fi ;;
-esac
 exec "$real_mv" "\$@"
 SH
 chmod +x "$work/bin/mv"
@@ -155,9 +157,12 @@ cmp .state/users "$work/two-users" || fail 'Failed add changed registry'
 reject user remove mom
 cmp .state/users "$work/two-users" || fail 'Failed removal changed registry'
 cmp clients/mom/share-link.txt "$work/mom-link" || fail 'Failed removal did not restore exports'
-FAIL_EXPORT=true reject user add disrupted
+rm clients/mom/naive.json
+mkdir clients/mom/naive.json
+reject user add disrupted
 grep -Fq 'Could not restore client files' "$work/rejected" || fail 'Recovery failure was masked'
 cmp .state/users "$work/two-users" || fail 'Failed export changed registry'
+rmdir clients/mom/naive.json
 rm "$work/bin/mv"
 sh ctl client >/dev/null
 

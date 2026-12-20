@@ -1,13 +1,14 @@
 package main
 
 import (
-	"context"
 	"encoding/base64"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
+
+	"github.com/keshon/orem/apps/internal/profiles"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 var subscriptionToken = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -62,18 +63,17 @@ func (p *panel) subscriptionFeed(w http.ResponseWriter, r *http.Request, slots c
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-
-	cmd := p.ctlCommand(ctx, "subscription-feed")
-	cmd.Stdin = strings.NewReader(token + "\n")
-	links, err := cmd.Output()
+	stack, err := stackstate.Read(p.root)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-
-	payload := base64.StdEncoding.EncodeToString(links)
+	links, err := profiles.Feed(stack.Catalog, stack.Accounts, token)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	payload := base64.StdEncoding.EncodeToString([]byte(profiles.Links(links)))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	io.WriteString(w, payload)

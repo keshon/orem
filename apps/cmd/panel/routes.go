@@ -330,44 +330,22 @@ func readExitRoutes(path string) (map[string]exitRoute, error) {
 }
 
 func parseExitRoutes(config string) (map[string]exitRoute, error) {
+	catalog, err := stackstate.ParseCatalog(config, "", "", "")
+	if err != nil {
+		return nil, err
+	}
 	routes := make(map[string]exitRoute)
-	relays := make(map[string][]string)
-	members := make(map[string]string)
-	for entry := range stackstate.RouteRows(config) {
-		if len(entry) < 2 || entry[0] != "#" {
+	for _, exit := range catalog.Exits {
+		routes[exit.ExitID] = exitRoute{ID: exit.ID, Host: exit.Host, Logins: exit.Members, RelayMembers: make(map[string]string)}
+	}
+	for _, relay := range catalog.Relays {
+		if relay.ExitID == "local" {
 			continue
 		}
-		switch entry[1] {
-		case "exit-route":
-			if len(entry) != 6 {
-				return nil, errors.New("invalid exit route record")
-			}
-			routes[entry[3]] = exitRoute{ID: entry[2], Host: entry[4], Logins: entry[5]}
-		case "relay-exit":
-			if len(entry) < 5 {
-				return nil, errors.New("invalid relay exit record")
-			}
-			scope, explicit := strings.CutPrefix(entry[4], "@")
-			start := 4
-			if explicit {
-				members[entry[2]] = scope
-				start++
-			}
-			hops := len(entry) - start
-			if hops < 1 || hops > 8 || explicit && scope == "" {
-				return nil, errors.New("invalid relay exit scope or hop count")
-			}
-			relays[entry[3]] = append(relays[entry[3]], entry[2])
-		}
-	}
-	for node, ids := range relays {
-		route, exists := routes[node]
-		if !exists {
-			return nil, errors.New("relay route references an unknown exit")
-		}
-		route.Relays = ids
-		route.RelayMembers = members
-		routes[node] = route
+		route := routes[relay.ExitID]
+		route.Relays = append(route.Relays, relay.ID)
+		route.RelayMembers[relay.ID] = relay.Members
+		routes[relay.ExitID] = route
 	}
 	return routes, nil
 }
@@ -376,40 +354,28 @@ func (route exitRoute) project(registry string, relayCapable bool) string {
 	if route.ID == "" {
 		return registry
 	}
-	logins := "," + route.Logins + ","
 	var selected strings.Builder
 	for row := range strings.SplitSeq(registry, "\n") {
-		fields := strings.Split(row, ":")
-		if len(fields) < 3 {
+		account := stackstate.ParseAccount(row)
+		if account.FieldCount < 3 {
 			continue
 		}
-		login := "," + fields[1] + ","
-		directMember := strings.Contains(logins, login)
-		policy := ""
-		if len(fields) == 7 {
-			policy = fields[6]
-		}
-		granted := func(id string, member bool) bool {
-			if policy == "" {
-				return member
-			}
-			return strings.Contains(","+policy+",", ","+id+",")
-		}
 		var grants []string
-		if granted(route.ID, directMember) {
+		if account.AllowsGrant(route.ID, stackstate.Member(route.Logins, account.Login)) {
 			grants = append(grants, "direct")
 		}
 		if relayCapable {
 			for _, id := range route.Relays {
-				member := directMember
-				if scope, explicit := route.RelayMembers[id]; explicit {
-					member = scope == "*" || strings.Contains(","+scope+",", login)
+				members, explicit := route.RelayMembers[id]
+				if !explicit {
+					members = route.Logins
 				}
-				if granted(id, member) {
+				if account.AllowsGrant(id, stackstate.Member(members, account.Login)) {
 					grants = append(grants, id)
 				}
 			}
 		}
+		fields := strings.Split(row, ":")
 		if len(grants) == 0 {
 			continue
 		}

@@ -6,11 +6,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
@@ -37,23 +35,18 @@ func (p *panel) routeLatency(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *panel) probeProfile(ctx context.Context, route string) (string, error) {
-	registry, err := os.ReadFile(filepath.Join(p.root, ".state", "users"))
+	stack, err := stackstate.Read(p.root)
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	for row := range strings.SplitSeq(string(registry), "\n") {
-		account := stackstate.ParseAccount(row)
-		if account.Status != "enabled" || !username.MatchString(account.Name) {
-			continue
+	for _, account := range stack.Accounts {
+		err = ctx.Err()
+		if err != nil {
+			return "", err
 		}
-		link, err := p.ctlCommand(ctx, "user", "link", account.Name, route).Output()
-		if err == nil {
-			return strings.TrimSpace(string(link)), nil
-		}
-		if ctx.Err() != nil {
-			return "", ctx.Err()
+		links, err := profiles.ForAccount(stack.Catalog, account, route)
+		if err == nil && len(links) > 0 {
+			return links[0].Link, nil
 		}
 	}
 	return "", errors.New("no enabled account has the route")

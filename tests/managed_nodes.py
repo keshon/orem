@@ -20,6 +20,8 @@ import time
 
 from wireguard_transport import run, stop, interrupt
 
+from ctl_fixture import prepare_ctl
+
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = {"controller": "198.18.55.1", "entry": "198.18.55.2", "middle": "198.18.55.3", "exit": "198.18.55.4"}
 NAMES = "198.18.55.1 controller.test example.com\n198.18.55.4 exit.test\n127.0.0.1 localhost\n"
@@ -111,6 +113,7 @@ def exercise(args):
         for name in ("ctl", "compose.yaml"):
             shutil.copy(ROOT / name, checkout / name)
         shutil.copytree(ROOT / "lib", checkout / "lib")
+        prepare_ctl(ROOT, checkout)
         (checkout / ".env").write_text("NAIVE_DOMAIN=controller.test\nACME_EMAIL=lab@example.test\nROUTE_ACCESS=on\n")
         run("sh", str(checkout / "ctl"), "generate")
         exit_id = "lab-exit-" + secrets.token_hex(4) if args.installer_image else "exit"

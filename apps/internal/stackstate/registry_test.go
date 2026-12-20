@@ -12,8 +12,8 @@ func TestParseAccountFormats(t *testing.T) {
 		want Account
 	}{
 		{"alice:login:password", Account{Name: "alice", Login: "login", Password: "password", FieldCount: 3}},
-		{"alice:login:password:disabled:2026-01-01", Account{Name: "alice", Login: "login", Password: "password", Status: "disabled", FieldCount: 5}},
-		{"alice:login:password:enabled:2026-01-01:token:direct,west", Account{Name: "alice", Login: "login", Password: "password", Status: "enabled", Routes: "direct,west", FieldCount: 7}},
+		{"alice:login:password:disabled:2026-01-01", Account{Name: "alice", Login: "login", Password: "password", Status: "disabled", Created: "2026-01-01", FieldCount: 5}},
+		{"alice:login:password:enabled:2026-01-01:token:direct,west", Account{Name: "alice", Login: "login", Password: "password", Status: "enabled", Created: "2026-01-01", Token: "token", Routes: "direct,west", FieldCount: 7}},
 	}
 	for _, test := range tests {
 		if got := ParseAccount(test.row); got != test.want {

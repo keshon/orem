@@ -15,10 +15,10 @@ import (
 	"os"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 type relayEnrollment struct {
@@ -80,18 +80,14 @@ func (p *panel) inviteRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	topology, err := p.ctlCommand(ctx, "topology").Output()
+	catalog, err := stackstate.ReadCatalog(p.root)
 	if err != nil {
 		http.Error(w, "Could not check the current route catalog.", http.StatusServiceUnavailable)
 		return
 	}
-	_, lines, _ := strings.Cut(string(topology), "\n")
-	for line := range strings.SplitSeq(lines, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) > 1 && (fields[0] == route || fields[0] == "@exit-route" && fields[1] == route) {
-			http.Error(w, "This route is already configured.", http.StatusConflict)
-			return
-		}
+	if _, exists := catalog.Route(route); exists {
+		http.Error(w, "This route is already configured.", http.StatusConflict)
+		return
 	}
 	if input.ExitID != "" && input.ExitID != "local" {
 		target, err := p.relayExit(input.ExitID)

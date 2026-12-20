@@ -164,7 +164,7 @@ validate_settings() {
         off:off|on:off|on:on) ;;
         *) die 'STACK_PANEL and STACK_ENROLLMENT must be on or off; enrollment requires the panel' ;;
     esac
-    export NAIVE_DOMAIN ACME_EMAIL TRAEFIK_MODE PROXY_NETWORK HTTP_ENTRYPOINT HTTPS_ENTRYPOINT TRAEFIK_IMAGE TZ
+    export NAIVE_DOMAIN ACME_EMAIL TRAEFIK_MODE PROXY_NETWORK HTTP_ENTRYPOINT HTTPS_ENTRYPOINT TRAEFIK_IMAGE TZ RELAY_ADDRESS ROUTE_ACCESS
 }
 
 configure() {
@@ -219,6 +219,36 @@ prepare_network() {
 validate_caddy() {
     # No published ports and no certificate issuance during configuration validation.
     compose run --rm --no-deps naive caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+}
+
+# Locate the Go command shipped with the panel, or compile the checkout once.
+oremctl() {
+    if [ -n "${OREM_CTL_BIN:-}" ]; then "$OREM_CTL_BIN" "$@"; return; fi
+    if [ ! -f "$ROOT/apps/go.mod" ]; then
+        command -v oremctl >/dev/null 2>&1 || die 'The Go controller command is missing'
+        command oremctl "$@"
+        return
+    fi
+    fingerprint=$({ sha256sum "$ROOT/apps/go.mod"; find "$ROOT/apps/cmd/oremctl" "$ROOT/apps/internal/stackstate" "$ROOT/apps/internal/profiles" -name '*.go' -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum)
+    cache="$ROOT/.state/ctl-bin"
+    [ ! -L "$ROOT/.state" ] && [ ! -L "$cache" ] || die 'Private controller cache must not be a symlink'
+    mkdir -p "$cache"
+    binary="$cache/${fingerprint%% *}"
+    if [ ! -x "$binary" ]; then
+        build_tmp=$(mktemp "$cache/.build.XXXXXX")
+        if command -v go >/dev/null 2>&1; then
+            if ! go -C "$ROOT/apps" build -trimpath -o "$build_tmp" ./cmd/oremctl; then rm -f "$build_tmp"; return 1; fi
+        else
+            if ! docker build --target ctl -t orem-ctl:local "$ROOT" >/dev/null ||
+               ! docker run --rm --network none --entrypoint cat orem-ctl:local /usr/local/bin/oremctl > "$build_tmp"; then
+                rm -f "$build_tmp"
+                return 1
+            fi
+        fi
+        chmod 700 "$build_tmp"
+        mv "$build_tmp" "$binary"
+    fi
+    "$binary" "$@"
 }
 
 . "$ROOT/lib/users.sh"

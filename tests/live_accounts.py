@@ -27,6 +27,8 @@ from h2.connection import H2Connection
 from h2.events import DataReceived, ResponseReceived, StreamEnded, StreamReset
 
 
+from ctl_fixture import prepare_ctl
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -604,6 +606,7 @@ def main():
         # ctl resolves its own directory, so the fixture needs a scratch checkout.
         shutil.copy(ROOT / "ctl", directory)
         shutil.copytree(ROOT / "lib", directory / "lib")
+        prepare_ctl(ROOT, directory)
         for command in (("generate",), ("user", "add", "temporary")):
             subprocess.run([args.shell, str(directory / "ctl"), *command],
                            capture_output=True, check=True, timeout=30)

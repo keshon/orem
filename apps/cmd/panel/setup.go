@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 type setupRoute struct {
@@ -16,25 +17,20 @@ type setupRoute struct {
 	Host   string   `json:"host,omitempty"`
 }
 
-type codedRouteName struct {
-	Caption string `json:"caption"`
-	Profile string `json:"profile"`
-}
-
 type stackTopology struct {
-	Exit                  string                    `json:"exit"`
-	Relay                 string                    `json:"relay"`
-	Ingress               string                    `json:"ingress"`
-	Routes                []setupRoute              `json:"routes"`
-	Labels                map[string]string         `json:"labels,omitempty"`
-	NodeLabels            map[string]string         `json:"nodeLabels,omitempty"`
-	NodeIDs               map[string]string         `json:"nodeIDs,omitempty"`
-	CodedRoutes           map[string]codedRouteName `json:"codedRoutes,omitempty"`
-	Enrollment            *relayEnrollment          `json:"enrollment,omitempty"`
-	Nodes                 []setupNode               `json:"nodes"`
-	NodeRegistration      bool                      `json:"nodeRegistration"`
-	NodeStatusUnavailable bool                      `json:"nodeStatusUnavailable,omitempty"`
-	Revision              string                    `json:"-"`
+	Exit                  string                          `json:"exit"`
+	Relay                 string                          `json:"relay"`
+	Ingress               string                          `json:"ingress"`
+	Routes                []setupRoute                    `json:"routes"`
+	Labels                map[string]string               `json:"labels,omitempty"`
+	NodeLabels            map[string]string               `json:"nodeLabels,omitempty"`
+	NodeIDs               map[string]string               `json:"nodeIDs,omitempty"`
+	CodedRoutes           map[string]stackstate.RouteName `json:"codedRoutes,omitempty"`
+	Enrollment            *relayEnrollment                `json:"enrollment,omitempty"`
+	Nodes                 []setupNode                     `json:"nodes"`
+	NodeRegistration      bool                            `json:"nodeRegistration"`
+	NodeStatusUnavailable bool                            `json:"nodeStatusUnavailable,omitempty"`
+	Revision              string                          `json:"-"`
 }
 
 type setupNode struct {
@@ -106,86 +102,44 @@ func (t stackTopology) nodes(exits []exitStatus) []setupNode {
 }
 
 func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
-	output, err := p.ctlCommand(ctx, "topology").Output()
+	err := ctx.Err()
 	if err != nil {
 		return stackTopology{}, err
 	}
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	fields := strings.Split(lines[0], "\t")
-	if len(fields) != 3 {
-		return stackTopology{}, errors.New("unexpected stack configuration")
+	catalog, err := stackstate.ReadCatalog(p.root)
+	if err != nil {
+		return stackTopology{}, err
 	}
-
-	routes := make([]setupRoute, 0, len(lines)-1)
+	routes := make([]setupRoute, 0, len(catalog.Relays)+len(catalog.Exits))
+	relay := ""
+	for _, r := range catalog.Relays {
+		hops := make([]string, 0, len(r.Hops))
+		for _, hop := range r.Hops {
+			hops = append(hops, hop.String())
+		}
+		host := r.Host
+		if r.ExitID == "local" {
+			host = ""
+		}
+		routes = append(routes, setupRoute{ID: r.ID, Hops: hops, ExitID: r.ExitID, Host: host})
+		if r.ID == "relay" {
+			relay = r.Hops[0].Addr().String()
+		}
+	}
+	for _, r := range catalog.Exits {
+		routes = append(routes, setupRoute{ID: r.ID, Hops: []string{}, ExitID: r.ExitID, Host: r.Host})
+	}
 	labels := make(map[string]string)
 	nodeLabels := make(map[string]string)
 	nodeIDs := make(map[string]string)
-	codedRoutes := make(map[string]codedRouteName)
-	relayExits := make(map[string][2]string)
-	for _, line := range lines[1:] {
-		if strings.HasPrefix(line, "@relay-exit\t") {
-			record := strings.Split(line, "\t")
-			if len(record) != 4 {
-				return stackTopology{}, errors.New("unexpected relay exit")
-			}
-			relayExits[record[1]] = [2]string{record[2], record[3]}
-			continue
-		}
-		if strings.HasPrefix(line, "@exit-route\t") {
-			record := strings.Split(line, "\t")
-			if len(record) != 4 {
-				return stackTopology{}, errors.New("unexpected exit route")
-			}
-			routes = append(routes, setupRoute{ID: record[1], Hops: []string{}, ExitID: record[2], Host: record[3]})
-			continue
-		}
-		if strings.HasPrefix(line, "@node-id\t") {
-			record := strings.Split(line, "\t")
-			if len(record) != 3 {
-				return stackTopology{}, errors.New("unexpected short node ID")
-			}
-			nodeIDs[record[1]] = record[2]
-			continue
-		}
-		if strings.HasPrefix(line, "@coded-route\t") {
-			record := strings.Split(line, "\t")
-			if len(record) != 4 {
-				return stackTopology{}, errors.New("unexpected generated route name")
-			}
-			codedRoutes[record[1]] = codedRouteName{Caption: record[2], Profile: record[3]}
-			continue
-		}
-		if strings.HasPrefix(line, "@node-label\t") {
-			record := strings.SplitN(line, "\t", 3)
-			if len(record) != 3 {
-				return stackTopology{}, errors.New("unexpected node label")
-			}
-			nodeLabels[record[1]] = record[2]
-			continue
-		}
-		if strings.HasPrefix(line, "@label\t") {
-			record := strings.SplitN(line, "\t", 3)
-			if len(record) != 3 {
-				return stackTopology{}, errors.New("unexpected route label")
-			}
-			labels[record[1]] = record[2]
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) < 2 {
-			return stackTopology{}, errors.New("unexpected route configuration")
-		}
-		routes = append(routes, setupRoute{ID: parts[0], Hops: parts[1:], ExitID: "local"})
+	for _, v := range catalog.Labels {
+		labels[v.Key] = v.Value
 	}
-	for i := range routes {
-		if target, ok := relayExits[routes[i].ID]; ok {
-			routes[i].ExitID, routes[i].Host = target[0], target[1]
-		}
+	for _, v := range catalog.NodeLabels {
+		nodeLabels[v.Key] = v.Value
 	}
-
-	return stackTopology{
-		Exit: fields[0], Relay: fields[1], Ingress: fields[2],
-		Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: codedRoutes, Enrollment: p.enrollment,
-		Revision: fmt.Sprintf("%x", sha256.Sum256(output)),
-	}, nil
+	for _, v := range catalog.NodeCodes {
+		nodeIDs[v.Key] = v.Value
+	}
+	return stackTopology{Exit: catalog.Host, Relay: relay, Ingress: catalog.Ingress, Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: catalog.Names, Enrollment: p.enrollment, Revision: fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))}, nil
 }
