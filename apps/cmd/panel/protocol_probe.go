@@ -90,6 +90,9 @@ func startProbeClient(ctx context.Context, ca, host string, entry netip.Addr, pr
 	local := reserved.Addr().(*net.TCPAddr).AddrPort()
 	reserved.Close()
 	tls := probeTLS{Enabled: true, ServerName: host, CertificatePath: ca, PublicKeySHA256: pins}
+	if len(pins) > 0 {
+		tls.CertificatePath = ""
+	}
 	outbound := probeOutbound{Type: protocol, Server: entry.String(), TLS: tls}
 	switch protocol {
 	case stackstate.VLESS:
