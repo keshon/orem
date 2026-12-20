@@ -136,6 +136,18 @@ def exercise(directory, args, start, udp):
            "-relay-image", "route-relay:proof", "-relay-probe-ca", local_ca], "panel")
     for port in (direct, issuer, gateway, panel):
         wait_for_port(port)
+    # Caddy can accept TCP before its internal CA has issued the leaf.
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            tls_context = ssl.create_default_context(cafile=str(local_ca))
+            with socket.create_connection(("127.0.0.1", direct), timeout=1) as tcp:
+                with tls_context.wrap_socket(tcp, server_hostname="127.0.0.1"):
+                    break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.1)
 
     cookie = ""
 
