@@ -32,6 +32,9 @@ func hostCommand(root string, args []string) error {
 	if action == "restore" && len(args) == 2 {
 		return backupCommand("restore", args[0], args[1])
 	}
+	if action == "bootstrap-exit" && len(args) == 0 {
+		return deployment.BootstrapExit(root, os.Stdin)
+	}
 	if action == "prepare-pki" && len(args) == 0 {
 		return deployment.PreparePKI(root)
 	}
