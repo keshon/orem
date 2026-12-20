@@ -67,8 +67,9 @@ project links, not an unrelated app with the same name.
 
 Import the share link, or enter the same hostname, port and credentials manually.
 Use HTTPS rather than QUIC for this stack, then enable Android VPN mode and grant
-the system VPN permission. HAPP's documented protocol list does not include
-NaiveProxy; this project does not generate a HAPP-compatible alternative.
+the system VPN permission. Native managed routes can also publish VLESS with
+REALITY, Trojan and Hysteria 2 profiles. Choose a client that supports the
+profile's protocol. The following Exclave instructions apply to Naive Proxy.
 
 For voice, open About and long-press the app version to enable developer mode.
 Open Settings → Misc settings → Experimental flags, add `singuot=true` on its own line, then

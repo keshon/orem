@@ -1,8 +1,10 @@
 # OREM
 
-OREM is a self-hosted NaiveProxy stack for building routes through one or more
-relays to an exit of your choice. Use the web panel or `ctl` to manage users
-and route access. Each user's subscription contains their allowed routes.
+OREM is a self-hosted proxy routing stack. Build direct and multi-hop routes
+between managed relay and exit nodes using Naive Proxy, VLESS with REALITY,
+Trojan, and Hysteria 2. Manage users, route access, health checks and traffic
+statistics in the web panel. Each user's subscription contains their allowed
+routes and enabled protocols.
 
 ![OREM Setup in Streamer mode, showing relay chains and two exits](assets/orem-setup.png)
 
@@ -17,6 +19,8 @@ sh ctl setup
 
 Enter your hostname and Let's Encrypt contact email when prompted. Setup
 starts Caddy and Traefik and creates the first account, `default`.
+Register native nodes from Setup to create routes with all four protocols.
+See [managed nodes](docs/exit-nodes.md) for private links and listener ports.
 
 ## Guides
 

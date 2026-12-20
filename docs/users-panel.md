@@ -36,7 +36,14 @@ Drag the canvas to pan. Use the wheel or zoom controls to change the scale,
 and **Fit** to show the whole graph. Select a node to open its details and
 routes. Select **Device** to see all configured paths. The node drawer also
 shows registered exits with no route and their policy status.
-**Copy profile**
+On native managed nodes, use **Add node** to register a host and copy its
+installation command. Use **Add route** to choose an ordered set of relays and
+the destination exit. Select all protocols to publish Naive Proxy, VLESS with
+REALITY, Trojan and Hysteria 2 together. Setup checks the public profiles before
+adding the route to subscriptions. Use **Reconfigure path** to verify a
+replacement on spare ports while preserving the route ID and subscription URL.
+
+The following legacy controls apply to older Compose deployments. **Copy profile**
 selects an individual route. Use **Add entry** for a relay that forwards to the
 exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
 change a relay route, including the original Two-hop profile. **Rename** on
