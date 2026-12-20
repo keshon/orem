@@ -1,4 +1,4 @@
-package main
+package panel
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/keshon/orem/apps/internal/controller"
 )
 
 func (p *panel) enableDirectProtocols(w http.ResponseWriter, r *http.Request, id string) {
@@ -39,7 +41,7 @@ func (p *panel) enableDirectProtocols(w http.ResponseWriter, r *http.Request, id
 		http.Error(w, "The native exit must be online and support all protocols.", http.StatusConflict)
 		return
 	}
-	path, err := p.exits.reserveProtocols(protocolReservation{ID: id, Nodes: []string{route.ExitID}}, true)
+	path, err := p.exits.reserveProtocols(controller.ProtocolReservation{ID: id, Nodes: []string{route.ExitID}}, true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

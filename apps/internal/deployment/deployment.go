@@ -1,4 +1,5 @@
-package main
+// Package deployment owns the host Compose lifecycle.
+package deployment
 
 import (
 	"errors"
@@ -7,13 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/gateway"
 )
 
-func deploy(root, action string) error {
+func Run(root, action string) error {
 	switch action {
 	case "setup", "generate", "client", "validate", "up":
 		lock, err := controller.PrepareDeployment(root)
@@ -92,11 +95,8 @@ func deploy(root, action string) error {
 			build = append(build, "panel")
 		}
 		if os.Getenv("STACK_ENROLLMENT") == "on" {
-			cmd := exec.Command("sh", filepath.Join(root, "deploy/exit/init-relay-pki.sh"))
-			cmd.Dir = root
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			if err = cmd.Run(); err != nil {
+			err = PreparePKI(root)
+			if err != nil {
 				return err
 			}
 			build = append(build, "enrollment-issuer")
@@ -177,4 +177,22 @@ func (d deployment) compose(args ...string) error {
 		base = append(base, "--profile", "bundled")
 	}
 	return d.docker(false, append(base, args...)...)
+}
+
+func PreparePKI(root string) error {
+	uid, gid := 0, 0
+	var err error
+	if value := os.Getenv("STACK_UID"); value != "" {
+		uid, err = strconv.Atoi(value)
+		if err != nil || uid < 0 {
+			return errors.New("invalid STACK_UID")
+		}
+	}
+	if value := os.Getenv("STACK_GID"); value != "" {
+		gid, err = strconv.Atoi(value)
+		if err != nil || gid < 0 {
+			return errors.New("invalid STACK_GID")
+		}
+	}
+	return gateway.PrepareCompose(root, os.Getenv("ENROLLMENT_GATEWAY_NAME"), uid, gid)
 }

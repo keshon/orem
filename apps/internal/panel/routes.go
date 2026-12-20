@@ -1,9 +1,8 @@
-package main
+package panel
 
 import (
 	"context"
 	"encoding/json"
-	"github.com/keshon/orem/apps/internal/controller"
 	"io"
 	"net/http"
 	"regexp"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/keshon/orem/apps/internal/controller"
 )
 
 var topologyNodeID = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]{0,62}|relay:[0-9.]+:[0-9]{1,5})$`)
@@ -209,7 +210,7 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 		http.Error(w, "Could not read the protocol reservations.", http.StatusServiceUnavailable)
 		return
 	}
-	var retire []protocolPath
+	var retire []controller.ProtocolPath
 	for _, path := range paths {
 		if path.Route == id || path.Engine.CredentialRoute == id {
 			retire = append(retire, path)

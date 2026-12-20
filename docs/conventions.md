@@ -8,13 +8,13 @@
 
 `ctl` loads the base Compose file, then the enrollment overlay when enabled,
 then the local `compose.override.yaml` when present. Put host-specific
-overrides in that last file. The Go deployment command enforces this order.
+overrides in that last file. The Go deployment package (`apps/internal/deployment/`) enforces this order.
 
 The production panel HTML owns the markup for the interactive UI kit preview.
 Run `python3 docs/uikit/sync-panel-preview.py` after changing the page or its
 404 template. CI checks the generated preview for drift.
 
-`apps/cmd/panel/` contains the Go panel and its embedded assets. It shares Go controller transactions with `oremctl` for account operations. `apps/cmd/authorizer/` checks new tunnels against the registry.
+`apps/cmd/panel/` is the HTTP server entrypoint. `apps/internal/panel/` owns HTTP handlers, sessions, coordination of policy publication and its embedded assets. Account and route transactions, exit grant projection and protocol path planning live in `apps/internal/controller/`. `apps/internal/health/` verifies authenticated HTTPS and UDP through public routes. `apps/cmd/authorizer/` checks new tunnels against the registry.
 `apps/internal/controller/` owns account and route publication and rollback. Go readers share the on-disk account and route record decoder in
 `apps/internal/stackstate/`. Consumers keep their own validation rules.
 `oremctl` owns setup and commands; it parses `.env` as data and never
@@ -22,7 +22,7 @@ sources it. Keep new settings in its allowlist and document them in `running.md`
 The renewal scheduler calls `apps/internal/alerts/` for SMTP and Telegram
 delivery. Relay and exit policy workers share `apps/internal/agent/`, with
 signed policy reception and installation in `apps/internal/nodepolicy/`.
-The relay uses `apps/internal/transport/` for opaque TCP forwarding. The
+The relay uses `apps/internal/transport/` for opaque TCP forwarding. `apps/internal/gateway/` owns the gateway CA, signer, issuer, renewal and certificate observations. The
 node executable (`apps/cmd/node`) selects relay operations or exit policy
 commands (`exit` subcommand). Both existing Docker targets use this binary.
 The legacy `cmd/route-relay` and `cmd/exit-node` entrypoints delegate to

@@ -64,6 +64,11 @@ COPY apps/cmd/oremctl ./cmd/oremctl
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/profiles ./internal/profiles
 COPY apps/internal/controller ./internal/controller
+COPY apps/internal/deployment ./internal/deployment
+COPY apps/internal/gateway ./internal/gateway
+COPY apps/internal/enrollment ./internal/enrollment
+COPY apps/internal/nodepolicy ./internal/nodepolicy
+COPY apps/internal/alerts ./internal/alerts
 RUN CGO_ENABLED=0 go build -trimpath -o /oremctl ./cmd/oremctl
 
 FROM alpine:3.24 AS ctl
@@ -74,6 +79,7 @@ FROM golang:1.26-alpine AS panel-builder
 WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
+COPY apps/internal/panel ./internal/panel
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/health ./internal/health
 COPY apps/internal/profiles ./internal/profiles

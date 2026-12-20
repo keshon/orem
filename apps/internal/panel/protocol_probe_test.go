@@ -1,8 +1,7 @@
-package main
+package panel
 
 import (
 	"context"
-	"github.com/keshon/orem/apps/internal/health"
 	"net"
 	"net/netip"
 	"net/url"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/health"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 

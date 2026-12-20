@@ -1,4 +1,4 @@
-package main
+package panel
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/keshon/orem/apps/internal/controller"
 	"io"
 	"net/http"
 	"net/netip"
@@ -16,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
@@ -194,7 +194,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	var protocols protocolPath
+	var protocols controller.ProtocolPath
 	if !draft.AllProtocols {
 		p.exits.mu.Lock()
 		paths, readErr := p.exits.protocolPaths()
@@ -217,7 +217,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		for _, hop := range hops {
 			endpoints = append(endpoints, hop.endpoint)
 		}
-		protocols, err = p.exits.reserveProtocols(protocolReservation{ID: draft.ID, StableID: draft.Replace, Replaces: previous, Nodes: path, Hops: endpoints}, action == "prepare")
+		protocols, err = p.exits.reserveProtocols(controller.ProtocolReservation{ID: draft.ID, StableID: draft.Replace, Replaces: previous, Nodes: path, Hops: endpoints}, action == "prepare")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return

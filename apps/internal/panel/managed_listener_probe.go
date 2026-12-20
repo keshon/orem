@@ -1,4 +1,4 @@
-package main
+package panel
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"github.com/keshon/orem/apps/internal/health"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/health"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 

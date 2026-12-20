@@ -54,3 +54,9 @@ deploy/exit/managed/*
 
 !apps/internal/gateway/
 !apps/internal/gateway/*.go
+
+!apps/internal/deployment/
+!apps/internal/deployment/*.go
+
+!apps/internal/panel/
+!apps/internal/panel/*

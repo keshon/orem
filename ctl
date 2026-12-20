@@ -12,7 +12,7 @@ oremctl() {
         command oremctl "$@"
         return
     fi
-    fingerprint=$({ sha256sum "$ROOT/apps/go.mod"; find "$ROOT/apps/cmd/oremctl" "$ROOT/apps/internal/stackstate" "$ROOT/apps/internal/profiles" "$ROOT/apps/internal/controller" -name '*.go' -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum)
+    fingerprint=$({ sha256sum "$ROOT/apps/go.mod"; find "$ROOT/apps/cmd/oremctl" "$ROOT/apps/internal/stackstate" "$ROOT/apps/internal/profiles" "$ROOT/apps/internal/controller" "$ROOT/apps/internal/deployment" "$ROOT/apps/internal/gateway" "$ROOT/apps/internal/enrollment" "$ROOT/apps/internal/nodepolicy" "$ROOT/apps/internal/alerts" -name '*.go' -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum)
     cache="$ROOT/.state/ctl-bin"
     [ ! -L "$ROOT/.state" ] && [ ! -L "$cache" ] || die 'Private controller cache must not be a symlink'
     mkdir -p "$cache"

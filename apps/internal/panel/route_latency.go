@@ -1,4 +1,4 @@
-package main
+package panel
 
 import (
 	"context"
@@ -9,8 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/keshon/orem/apps/internal/controller"
-	"github.com/keshon/orem/apps/internal/health"
 	"net"
 	"net/http"
 	"net/netip"
@@ -19,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/health"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )

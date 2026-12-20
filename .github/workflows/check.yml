@@ -142,7 +142,7 @@ jobs:
           chmod +x "$scratch/caddy" "$scratch/sing-box"
           OREM_TEST_CADDY="$scratch/caddy" go -C apps test ./internal/exitnode -run TestManagedExitACMEConfig -count=1
           go -C apps build -o "$scratch/oremctl" ./cmd/oremctl
-          go -C apps test -c -o "$scratch/panel.test" ./cmd/panel
+          go -C apps test -c -o "$scratch/panel.test" ./internal/panel
           sudo env OREM_CTL_BIN="$scratch/oremctl" python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
             --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
             --installer-image orem-node-check --all-protocols --probe-test "$scratch/panel.test"

@@ -1,4 +1,4 @@
-package main
+package panel
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/keshon/orem/apps/internal/controller"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 

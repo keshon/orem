@@ -1,11 +1,12 @@
-package main
+package panel
 
 import (
 	"context"
 	"fmt"
+	"net/netip"
+
 	"github.com/keshon/orem/apps/internal/health"
 	"github.com/keshon/orem/apps/internal/stackstate"
-	"net/netip"
 )
 
 func (p *panel) verifyProtocolTraffic(ctx context.Context, host string, entry netip.Addr, profiles stackstate.ProtocolProfiles, route string, probe routeProbe) error {

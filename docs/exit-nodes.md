@@ -123,7 +123,7 @@ the hostname in its direct route. Allow TCP `EXIT_RELAY_PORT` (default
 Initialize the exit's private relay CA and add the relay overlay:
 
 ```sh
-ENROLLMENT_GATEWAY_NAME=exit.example.com sh deploy/exit/init-relay-pki.sh
+ENROLLMENT_GATEWAY_NAME=exit.example.com sh ctl prepare-pki
 docker compose --env-file /srv/proxy-exit/.env.node \
   -f deploy/exit/managed/compose.yaml \
   -f deploy/exit/managed/relay.compose.yaml up -d --build

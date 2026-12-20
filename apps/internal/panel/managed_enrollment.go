@@ -1,10 +1,9 @@
-package main
+package panel
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/keshon/orem/apps/internal/controller"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/enrollment"
 )
 

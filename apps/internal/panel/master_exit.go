@@ -1,4 +1,4 @@
-package main
+package panel
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
@@ -38,7 +39,7 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "Register the native agent with the master hostname and wait for its policy.", http.StatusConflict)
 		return
 	}
-	path, err := p.exits.reserveProtocols(protocolReservation{ID: "direct", Nodes: []string{id}}, true)
+	path, err := p.exits.reserveProtocols(controller.ProtocolReservation{ID: "direct", Nodes: []string{id}}, true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

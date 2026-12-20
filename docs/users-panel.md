@@ -1,7 +1,7 @@
 # Optional users panel
 
 Set `STACK_PANEL=on` in the exit's `.env` and run `sh ctl up`. Compose builds
-the panel from `apps/cmd/panel/` and publishes it on host loopback. Set
+the panel from `apps/internal/panel/` and publishes it on host loopback. Set
 `STACK_UID` and `STACK_GID` to the numeric owner of `.state/` and `clients/`.
 The panel calls the same `ctl` commands as the operator.
 

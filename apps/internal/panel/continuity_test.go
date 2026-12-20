@@ -1,10 +1,9 @@
-package main
+package panel
 
 import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"github.com/keshon/orem/apps/internal/health"
 	"io"
 	"net"
 	"net/netip"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/health"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
