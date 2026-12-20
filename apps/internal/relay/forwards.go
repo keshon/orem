@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
@@ -33,7 +34,8 @@ func (s *forwardSocket) close() {
 }
 
 // reconcileForwards stages new sockets before releasing the previously applied listeners.
-func (r *nodeRuntime) reconcileForwards(ctx context.Context, plans []nodepolicy.Forward) error {
+func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy.Snapshot) error {
+	plans := snapshot.Forwards
 	next := make(map[nodepolicy.Forward]*forwardSocket, len(plans))
 	committed := false
 	defer func() {
@@ -49,16 +51,19 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, plans []nodepolicy.
 		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !links.Pool.Contains(plan.Target.Addr()) || plan.Target.Port() == 0 || plan.Bind == plan.Target || next[plan] != nil {
 			return errors.New("invalid private protocol forwarding plan")
 		}
+		bind, err := forwardBind(plan.Bind, snapshot)
+		if err != nil {
+			return err
+		}
 		if socket := r.forwards[plan]; socket != nil {
 			next[plan] = socket
 			continue
 		}
 		socket := &forwardSocket{}
-		var err error
 		if plan.UDP {
-			socket.udp, err = net.ListenUDP("udp", net.UDPAddrFromAddrPort(plan.Bind))
+			socket.udp, err = net.ListenUDP("udp4", net.UDPAddrFromAddrPort(bind))
 		} else {
-			socket.tcp, err = net.Listen("tcp", plan.Bind.String())
+			socket.tcp, err = net.Listen("tcp4", bind.String())
 		}
 		if err != nil {
 			return fmt.Errorf("route %s protocol listener %s: %w", plan.Route, plan.Bind, err)
@@ -95,4 +100,15 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, plans []nodepolicy.
 	r.forwards = next
 	committed = true
 	return nil
+}
+
+func forwardBind(endpoint netip.AddrPort, snapshot nodepolicy.Snapshot) (netip.AddrPort, error) {
+	if snapshot.Links != nil && endpoint.Addr() == snapshot.Links.Address {
+		return endpoint, nil
+	}
+	if snapshot.Relay == nil || endpoint.Addr().String() != snapshot.Relay.Address || links.Pool.Contains(endpoint.Addr()) {
+		return netip.AddrPort{}, errors.New("protocol listener does not belong to this node")
+	}
+	// The public address can be a provider NAT mapping, absent from local interfaces.
+	return netip.AddrPortFrom(netip.IPv4Unspecified(), endpoint.Port()), nil
 }

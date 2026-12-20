@@ -81,7 +81,7 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 			return 0, err
 		}
 	}
-	if err := r.reconcileForwards(ctx, saved.Forwards); err != nil {
+	if err := r.reconcileForwards(ctx, saved); err != nil {
 		return 0, err
 	}
 	if saved.Relay != nil {
@@ -117,7 +117,7 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 			return err
 		}
 	}
-	if err := r.reconcileForwards(ctx, next.Forwards); err != nil {
+	if err := r.reconcileForwards(ctx, next); err != nil {
 		return err
 	}
 	if next.Relay != nil {
