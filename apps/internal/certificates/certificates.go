@@ -19,7 +19,7 @@ type Source struct {
 	mu                  sync.Mutex
 }
 
-func (s *Source) Path() string { return filepath.Join(s.State, "exit", "tls.pem") }
+func (s *Source) Path() string { return filepath.Join(s.State, "exit", "tls", "certificate.pem") }
 
 // Refresh retains the last valid bundle during an incomplete source update.
 func (s *Source) Refresh() error {
@@ -62,6 +62,9 @@ func (s *Source) Refresh() error {
 	}
 	if currentErr == nil && (bytes.Equal(current, best) || currentPair.Leaf.NotAfter.After(latest)) {
 		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(s.Path()), 0700); err != nil {
+		return err
 	}
 	return nodepolicy.WritePrivate(s.Path(), best)
 }

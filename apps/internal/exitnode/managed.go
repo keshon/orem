@@ -246,7 +246,7 @@ func (m *Managed) writeConfigs(dir string) error {
 	// Caddy manages the public hostname once and shares that certificate across both TLS listeners.
 	tlsConfig := ""
 	if r.TLSDir != "" {
-		tlsConfig = fmt.Sprintf("tls {\n  get_certificate orem_file %q %q\n }", r.ExitHost, filepath.Join(dir, "tls.pem"))
+		tlsConfig = fmt.Sprintf("tls {\n  get_certificate orem_file %q %q\n }", r.ExitHost, filepath.Join(dir, "tls", "certificate.pem"))
 	}
 	publicPort := 443
 	options, httpSite := "", ""
@@ -254,6 +254,9 @@ func (m *Managed) writeConfigs(dir string) error {
 		publicPort = ingress.HTTPSPort
 		options = fmt.Sprintf("http_port %d\n https_port %d\n default_bind %s", ingress.HTTPPort, ingress.HTTPSPort, m.entry.Bridge)
 		httpSite = fmt.Sprintf("http://%s:%d {\n bind %s\n redir https://%s{uri}\n}\n", r.ExitHost, ingress.HTTPPort, m.entry.Bridge, r.ExitHost)
+	}
+	if r.TLSDir == "" {
+		options += "\n renewal_window_ratio {$OREM_TLS_RENEWAL_WINDOW:0.3333333333}\n renew_interval {$OREM_TLS_RENEW_INTERVAL:10m}"
 	}
 	web := "respond \"Welcome\" 200"
 	if r.WebUpstream != "" {
