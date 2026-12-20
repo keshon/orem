@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodes"
 )
 
@@ -55,4 +56,17 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Caddy validation: %v\n%s", err, output)
 	}
+	runtime.entry = ingress.Config{Bridge: "172.18.0.1"}
+	err = runtime.writeConfigs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(binary, "validate", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir)
+	output, err = cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Caddy Traefik validation: %v\n%s", err, output)
+	}
+
 }

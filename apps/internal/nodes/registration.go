@@ -25,6 +25,7 @@ type Registration struct {
 	StateDir    string `json:"stateDir,omitempty"`
 	ExitHost    string `json:"exitHost,omitempty"`
 	TLSDir      string `json:"tlsDir,omitempty"`
+	Ingress     string `json:"ingress,omitempty"`
 }
 
 func ValidID(id string) bool { return identifier.MatchString(id) && id != "local" && id != "direct" }
@@ -61,11 +62,18 @@ func (r Registration) Validate() error {
 	if r.GatewayPort != 0 && (r.GatewayPort < 1024 || r.ExitHost == "" && r.StateDir == "") {
 		return errors.New("exit registration requires a hostname or existing policy state directory and gateway port")
 	}
+	if r.Ingress != "" && (r.Ingress != "traefik" || r.ExitHost == "") {
+		return errors.New("invalid exit ingress mode")
+	}
 	if r.ExitHost != "" {
 		if r.GatewayPort == 0 || !ValidHost(r.ExitHost) {
 			return errors.New("invalid managed exit hostname")
 		}
-		for _, port := range []uint16{1080, 8081, 8082, 9444} {
+		ports := []uint16{1080, 8081, 8082, 9444}
+		if r.Ingress == "traefik" {
+			ports = append(ports, 28480, 28443)
+		}
+		for _, port := range ports {
 			if r.GatewayPort == port || r.FirstPort != 0 && port >= r.FirstPort && port <= r.LastPort {
 				return errors.New("exit engine and managed listener ports overlap")
 			}

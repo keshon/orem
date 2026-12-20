@@ -26,6 +26,7 @@ COPY apps/internal/relay ./internal/relay
 COPY apps/internal/links ./internal/links
 COPY apps/internal/nodes ./internal/nodes
 COPY apps/internal/nodeinstall ./internal/nodeinstall
+COPY apps/internal/ingress ./internal/ingress
 COPY apps/internal/alerts ./internal/alerts
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy

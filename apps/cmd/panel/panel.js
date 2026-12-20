@@ -335,6 +335,7 @@ $('#unified-node-form').addEventListener('submit', async event => {
     lastPort: relay ? Number($('#unified-last-port').value) : 0,
     gatewayPort: exit ? Number($('#unified-gateway-port').value) : 0,
     exitHost: exit ? $('#unified-exit-host').value.trim().toLowerCase() : '',
+    ingress: exit ? $('#unified-exit-ingress').value : '',
     users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
   };
   error.textContent = '';

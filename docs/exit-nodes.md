@@ -10,7 +10,15 @@ On a dedicated Debian or Ubuntu VPS with systemd, point a DNS hostname to its pu
 
 The native service is `orem-node-<id>.service`. Use `systemctl status orem-node-<id>` and `journalctl -u orem-node-<id>` to inspect it. The agent stores its registration, binaries, policy, keys and Caddy certificate state under `/opt/orem/nodes/<id>`. Repeating the same command preserves these identities. The controller need only distribute the updated node image (or a verified image archive) and maintain its policy endpoint, including `POST /exit-policy/<id>/enroll`.
 
-For hosts with existing Traefik or occupied public HTTP ports, keep the existing ingress integration until the managed shared-host adapter is available. The following sections describe the existing Compose deployment and legacy policy registration.
+### Existing Traefik
+
+Choose **Existing Traefik** for a node that already has a Docker-based Traefik ingress. The installer discovers the running container, its published HTTP and HTTPS entrypoints, its Docker bridge gateway and its watched, bind-mounted file-provider directory. It supports entrypoints and file-provider settings configured by Docker environment variables or command flags.
+
+The native exit binds its Caddy ingress to the bridge on TCP 28480 and 28443. The installer adds one `orem-<id>.toml` file to Traefik's dynamic directory. HTTP requests reach Caddy for ACME and redirects, while HTTPS and NaiveProxy CONNECT remain encrypted through TCP SNI passthrough. Traefik continues serving its other routes and Caddy obtains and renews the exit certificate. The chosen private gateway and engine ports must be free. Repeating the command verifies and reuses the same dynamic file.
+
+The public hostname must point to the host before installation. If the Traefik file provider is absent or ambiguous, the installer reports the configuration error before publishing. See [Caddy alternate ports](https://caddyserver.com/docs/caddyfile/options#http-port) and [Traefik file provider](https://doc.traefik.io/traefik/reference/dynamic-configuration/file/).
+
+The following sections describe the existing Compose deployment and legacy policy registration.
 
 ## Exit policy replication (legacy)
 

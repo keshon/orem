@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
 )
@@ -63,10 +64,17 @@ func Install(ctx context.Context, input io.Reader) error {
 	}
 
 	dir := filepath.Join(Base, registration.ID)
+	var entry ingress.Config
+	if registration.Ingress == "traefik" {
+		entry, err = ingress.Discover(ctx)
+		if err != nil {
+			return err
+		}
+	}
 	if registration.ExitHost != "" {
 		_, err = os.Stat(filepath.Join(dir, "registration.json"))
 		if errors.Is(err, os.ErrNotExist) {
-			err = checkExitPorts(registration.GatewayPort)
+			err = checkExitPorts(registration.GatewayPort, entry)
 		}
 		if err != nil {
 			return err
@@ -137,6 +145,21 @@ func Install(ctx context.Context, input io.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+
+	if registration.Ingress == "traefik" {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			return err
+		}
+		err = preserve(filepath.Join(dir, "ingress.json"), raw)
+		if err != nil {
+			return err
+		}
+		err = entry.Publish(registration)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -253,8 +276,14 @@ func preserveRegistration(path string, data []byte, registration nodes.Registrat
 	return true, nodepolicy.WritePrivate(path, data)
 }
 
-func checkExitPorts(gateway uint16) error {
-	for _, endpoint := range []string{":80", ":443", "127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:9444", ":" + strconv.Itoa(int(gateway))} {
+func checkExitPorts(gateway uint16, entry ingress.Config) error {
+	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:9444", ":" + strconv.Itoa(int(gateway))}
+	if entry.Bridge == "" {
+		endpoints = append(endpoints, ":80", ":443")
+	} else {
+		endpoints = append(endpoints, entry.HTTPAddress(), entry.TLSAddress())
+	}
+	for _, endpoint := range endpoints {
 		listener, err := net.Listen("tcp", endpoint)
 		if err != nil {
 			return fmt.Errorf("exit port %s unavailable: %w", endpoint, err)
@@ -270,10 +299,14 @@ func waitExit(ctx context.Context, registration nodes.Registration) error {
 	key, _ := hex.DecodeString(registration.PublicKey)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	endpoint := "127.0.0.1:443"
+	if registration.Ingress == "traefik" {
+		endpoint = net.JoinHostPort(registration.ExitHost, "443")
+	}
 	for {
 		_, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
 		if err == nil {
-			conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: registration.ExitHost, MinVersion: tls.VersionTLS12}, NetDialer: &net.Dialer{Timeout: 2 * time.Second}}).DialContext(ctx, "tcp", "127.0.0.1:443")
+			conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: registration.ExitHost, MinVersion: tls.VersionTLS12}, NetDialer: &net.Dialer{Timeout: 2 * time.Second}}).DialContext(ctx, "tcp", endpoint)
 			if err == nil {
 				conn.Close()
 				return nil

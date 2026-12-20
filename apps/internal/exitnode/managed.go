@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
 	"github.com/keshon/orem/apps/internal/relay"
@@ -30,6 +31,7 @@ type Managed struct {
 	done         sync.WaitGroup
 	failure      chan error
 	started      bool
+	entry        ingress.Config
 }
 
 func NewManaged(registration nodes.Registration, assets string, cancel context.CancelFunc) *Managed {
@@ -56,6 +58,12 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 		return err
 	}
 	r := m.registration
+	if r.Ingress == "traefik" {
+		m.entry, err = ingress.Load(m.assets)
+		if err != nil {
+			return err
+		}
+	}
 	dir := filepath.Join(r.StateDir, "exit")
 	pki := filepath.Join(dir, "pki")
 	peers := filepath.Join(dir, "peers")
@@ -183,8 +191,16 @@ func (m *Managed) writeConfigs(dir string) error {
 		}
 		tlsConfig = fmt.Sprintf("tls %q %q", cert, key)
 	}
+	publicPort := 443
+	options, httpSite := "", ""
+	if m.entry.Bridge != "" {
+		publicPort = ingress.HTTPSPort
+		options = fmt.Sprintf("http_port %d\n https_port %d\n default_bind %s", ingress.HTTPPort, ingress.HTTPSPort, m.entry.Bridge)
+		httpSite = fmt.Sprintf("http://%s:%d {\n bind %s\n redir https://%s{uri}\n}\n", r.ExitHost, ingress.HTTPPort, m.entry.Bridge, r.ExitHost)
+	}
 	caddy := fmt.Sprintf(`{
  admin off
+ %s
  servers 127.0.0.1:9444 {
   protocols h1 h2
   listener_wrappers {
@@ -202,7 +218,7 @@ func (m *Managed) writeConfigs(dir string) error {
  }
 }
 import connect.caddy
-:443, %s {
+:%d, %s {
  %s
  import naive_connect direct
  handle /relay-enroll {
@@ -232,7 +248,8 @@ https://:9444, https://%s:9444 {
  }
  respond 404
 }
-`, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig)
+ %s
+`, options, publicPort, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
 	return nodepolicy.WritePrivate(filepath.Join(dir, "Caddyfile"), []byte(caddy))
 }
 
@@ -240,7 +257,7 @@ https://:9444, https://%s:9444 {
 func (m *Managed) ready(ctx context.Context, address netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	for _, endpoint := range []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:443", "127.0.0.1:9444", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))} {
+	for _, endpoint := range []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))} {
 		for {
 			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", endpoint)
 			if err == nil {
@@ -254,7 +271,7 @@ func (m *Managed) ready(ctx context.Context, address netip.Addr) error {
 			}
 		}
 	}
-	conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: m.registration.ExitHost, MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", "127.0.0.1:443")
+	conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: m.registration.ExitHost, MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", m.entry.TLSAddress())
 	if err != nil {
 		return fmt.Errorf("public exit TLS is not ready: %w", err)
 	}
