@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/keshon/orem/apps/internal/controller"
@@ -28,10 +27,10 @@ func hostCommand(root string, args []string) error {
 	action := args[0]
 	args = args[1:]
 	if action == "backup" && len(args) == 1 {
-		return run([]string{"backup", root, args[0]})
+		return backupCommand("backup", root, args[0])
 	}
 	if action == "restore" && len(args) == 2 {
-		return run(append([]string{"restore"}, args...))
+		return backupCommand("restore", args[0], args[1])
 	}
 	if action == "prepare-pki" && len(args) == 0 {
 		return deployment.PreparePKI(root)
@@ -76,11 +75,7 @@ func hostCommand(root string, args []string) error {
 		if len(args) != 0 {
 			return errors.New("expected no arguments")
 		}
-		path := filepath.Join(root, ".state", "routes.conf")
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			path = filepath.Join(root, "routes.conf")
-		}
-		return run([]string{"feed", path, filepath.Join(root, ".state", "users")})
+		return subscriptionFeed(root)
 	case "setup", "generate", "client", "validate", "up", "down", "status", "logs", "check", "renewal-alert-test":
 		if len(args) != 0 {
 			return errors.New("expected one command")

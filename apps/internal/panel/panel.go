@@ -76,6 +76,7 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer listener.Close()
 	address := listener.Addr().String()
 	enrollment, err := configureEnrollment(*enrollmentURL, *gateway, *gatewayName, *relayImage, *relayArchive, *relayArchiveHash,
 		filepath.Join(rootPath, ".state", "relay-enrollment"))

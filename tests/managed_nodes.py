@@ -596,7 +596,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 backup = directory/"controller.orem"
                 ctl_binary = os.environ["OREM_CTL_BIN"]
                 backup_passphrase = b"isolated controller backup fixture\n"
-                subprocess.run([ctl_binary, "backup", str(checkout), str(backup)], input=backup_passphrase, check=True, timeout=30)
+                subprocess.run([ctl_binary, "host", str(checkout), "backup", str(backup)], input=backup_passphrase, check=True, timeout=30)
                 controller_process = start_controller("panel-before-recovery", checkout, policy_key)
                 wait(lambda: api("/session", {})[0]==204, "controller did not return after backup")
                 run("sh", str(checkout/"ctl"), "user", "disable", "default")
@@ -605,7 +605,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 verify(direct_profiles, True)
                 stop(controller_process)
                 restored = directory/"restored-controller"
-                subprocess.run([ctl_binary, "restore", str(backup), str(restored)], input=backup_passphrase, check=True, timeout=30)
+                subprocess.run([ctl_binary, "host", str(checkout), "restore", str(backup), str(restored)], input=backup_passphrase, check=True, timeout=30)
                 checkout = restored
                 controller_process = start_controller("panel-restored-backup", checkout, checkout/"data/node-policy/signing.key")
                 wait(lambda: api("/session", {})[0]==204, "restored controller did not start")
