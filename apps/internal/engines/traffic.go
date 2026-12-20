@@ -45,9 +45,13 @@ func (c *counters) observe(raw map[string]uint64) {
 // Collect samples each live engine once, at the exit where it authenticates
 // the account. Relay throughput does not contribute to account totals.
 func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var failures []error
+	xrayEpochs, hysteriaEpochs := make(map[string]bool), make(map[string]bool)
 	for _, engine := range r.active {
 		if engine.xrayProcess.alive() {
+			xrayEpochs[engine.xrayCounters.report.Epoch] = true
 			sample, cancel := context.WithTimeout(ctx, 2*time.Second)
 			xray, err := engine.reality.readTraffic(sample)
 			cancel()
@@ -58,6 +62,7 @@ func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 			failures = append(failures, err)
 		}
 		if engine.hysteriaProcess.alive() {
+			hysteriaEpochs[engine.hysteriaCounters.report.Epoch] = true
 			sample, cancel := context.WithTimeout(ctx, 2*time.Second)
 			hysteria, err := engine.hysteria.readTraffic(sample)
 			cancel()
@@ -68,6 +73,7 @@ func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 			failures = append(failures, err)
 		}
 	}
+	failures = append(failures, ledger.Compact("xray", xrayEpochs), ledger.Compact("hysteria", hysteriaEpochs))
 	return errors.Join(failures...)
 }
 

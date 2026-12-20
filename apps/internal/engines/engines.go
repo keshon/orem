@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
@@ -28,6 +29,7 @@ type Config struct {
 
 type Routes struct {
 	Config Config
+	mu     sync.Mutex // guards engines and their counters during sampling and reconciliation
 	active map[string]*routeEngine
 }
 
@@ -87,6 +89,8 @@ func (p *engineProcess) close() {
 }
 
 func (r *Routes) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for id, engine := range r.active {
 		engine.close()
 		delete(r.active, id)
@@ -94,11 +98,15 @@ func (r *Routes) Close() {
 }
 
 func (r *Routes) Prepare(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	_, err := r.apply(ctx, address, policy)
 	return err
 }
 
 func (r *Routes) Reconcile(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	failed, err := r.apply(ctx, address, policy)
 	for _, id := range failed {
 		engine := r.active[id]
@@ -109,7 +117,7 @@ func (r *Routes) Reconcile(ctx context.Context, address netip.Addr, policy nodep
 			delete(r.active, id)
 		}
 	}
-	r.Commit(policy)
+	r.retire(policy)
 	return err
 }
 
@@ -163,6 +171,12 @@ func (r *Routes) apply(ctx context.Context, address netip.Addr, policy nodepolic
 
 // Commit retires engines only after the durable policy has been published.
 func (r *Routes) Commit(policy nodepolicy.Snapshot) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.retire(policy)
+}
+
+func (r *Routes) retire(policy nodepolicy.Snapshot) {
 	seen := make(map[string]bool, len(policy.Engines))
 	for _, plan := range policy.Engines {
 		seen[plan.Route] = true

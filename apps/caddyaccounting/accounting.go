@@ -57,7 +57,7 @@ func (h *Handler) Provision(_ caddy.Context) error {
 func (h *Handler) Cleanup() error {
 	close(h.collector.stop)
 	<-h.collector.done
-	return h.collector.flush()
+	return h.collector.flush(true)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
@@ -120,19 +120,20 @@ func (c *collector) run() {
 		case <-c.stop:
 			return
 		case <-timer.C:
-			if err := c.flush(); err != nil {
+			if err := c.flush(false); err != nil {
 				log.Printf("OREM traffic accounting: %v", err)
 			}
 		}
 	}
 }
 
-func (c *collector) flush() error {
+func (c *collector) flush(closed bool) error {
 	c.mu.Lock()
 	report := struct {
-		Epoch string            `json:"epoch"`
-		Bytes map[string]uint64 `json:"bytes"`
-	}{Epoch: c.epoch, Bytes: make(map[string]uint64, len(c.accounts))}
+		Epoch  string            `json:"epoch"`
+		Bytes  map[string]uint64 `json:"bytes"`
+		Closed bool              `json:"closed,omitempty"`
+	}{Epoch: c.epoch, Bytes: make(map[string]uint64, len(c.accounts)), Closed: closed}
 	for login, counter := range c.accounts {
 		report.Bytes[login] = counter.Load()
 	}

@@ -56,19 +56,24 @@ func (m *Managed) prepare(ctx context.Context, address netip.Addr, policy nodepo
 	if err := m.Start(ctx, address); err != nil {
 		return err
 	}
-	m.collectTraffic(ctx)
+	m.startTraffic(ctx)
 	if len(policy.Engines) > 0 {
 		if err := m.certificate.Refresh(); err != nil {
 			return err
 		}
 	}
-	m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, Certificate: m.certificate.Path(), Fallback: "127.0.0.1:9445"}
+	if m.engines.Config.State == "" {
+		m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, Certificate: m.certificate.Path(), Fallback: "127.0.0.1:9445"}
+	}
 	return nil
 }
 
 func (m *Managed) Prepare(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
 	if err := m.prepare(ctx, address, policy); err != nil {
 		return err
+	}
+	if m.traffic != nil {
+		m.collectTraffic(ctx, m.traffic)
 	}
 	return m.engines.Prepare(ctx, address, policy)
 }

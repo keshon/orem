@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +41,7 @@ type state struct {
 	Epoch   string                       `json:"epoch"`
 	Bytes   map[string]uint64            `json:"bytes"`
 	Sources map[string]map[string]uint64 `json:"sources"`
+	Retired map[string]bool              `json:"retired,omitempty"`
 	Updated time.Time                    `json:"updated"`
 }
 
@@ -81,6 +83,9 @@ func (l *Ledger) Observe(source string, report Report) error {
 	defer l.mu.Unlock()
 
 	id := source + ":" + report.Epoch
+	if l.state.Retired[id] {
+		return nil
+	}
 	previous := l.state.Sources[id]
 	next := l.state
 	next.Bytes = maps.Clone(next.Bytes)
@@ -107,6 +112,55 @@ func (l *Ledger) Observe(source string, report Report) error {
 	next.Updated = time.Now().UTC()
 	err = l.save(next)
 	if err != nil {
+		return err
+	}
+	l.state = next
+	return nil
+}
+
+// Compact removes per-user high-water marks for terminated local engine epochs.
+// A tombstone prevents replayed final samples from inflating the total.
+func (l *Ledger) Compact(source string, active map[string]bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var retired []string
+	for id := range l.state.Sources {
+		epoch, match := strings.CutPrefix(id, source+":")
+		if match && !active[epoch] {
+			retired = append(retired, id)
+		}
+	}
+	return l.retire(retired)
+}
+
+func (l *Ledger) Retire(source, epoch string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.retire([]string{source + ":" + epoch})
+}
+
+func (l *Ledger) retire(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	next := l.state
+	next.Sources = maps.Clone(next.Sources)
+	next.Retired = maps.Clone(next.Retired)
+	if next.Retired == nil {
+		next.Retired = make(map[string]bool)
+	}
+	changed := false
+	for _, id := range ids {
+		if !next.Retired[id] {
+			next.Retired[id] = true
+			delete(next.Sources, id)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := l.save(next); err != nil {
 		return err
 	}
 	l.state = next

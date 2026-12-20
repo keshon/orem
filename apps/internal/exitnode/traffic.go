@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -14,18 +15,37 @@ import (
 	"github.com/keshon/orem/apps/internal/telemetry"
 )
 
-func (m *Managed) collectTraffic(ctx context.Context) {
-	if m.traffic == nil {
-		var err error
-		m.traffic, err = telemetry.Open(filepath.Join(m.registration.StateDir, "traffic.json"))
-		if err != nil {
-			log.Printf("open traffic ledger: %v", err)
-			return
-		}
-		m.done.Add(1)
-		go m.reportTraffic(ctx, m.traffic)
+func (m *Managed) startTraffic(ctx context.Context) {
+	if m.traffic != nil {
+		return
 	}
-	if err := m.engines.Collect(ctx, m.traffic); err != nil {
+	ledger, err := telemetry.Open(filepath.Join(m.registration.StateDir, "traffic.json"))
+	if err != nil {
+		log.Printf("open traffic ledger: %v", err)
+		return
+	}
+	m.traffic = ledger
+	m.done.Add(2)
+	go m.reportTraffic(ctx, ledger)
+	go m.sampleTraffic(ctx, ledger)
+}
+
+func (m *Managed) sampleTraffic(ctx context.Context, ledger *telemetry.Ledger) {
+	defer m.done.Done()
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		m.collectTraffic(ctx, ledger)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (m *Managed) collectTraffic(ctx context.Context, ledger *telemetry.Ledger) {
+	if err := m.engines.Collect(ctx, ledger); err != nil {
 		log.Printf("sample engine traffic: %v", err)
 	}
 	files, _ := filepath.Glob(filepath.Join(m.registration.StateDir, "exit", "traffic", "*.json"))
@@ -34,9 +54,21 @@ func (m *Managed) collectTraffic(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		var report telemetry.Report
+		var report struct {
+			telemetry.Report
+			Closed bool `json:"closed"`
+		}
 		if err = json.Unmarshal(raw, &report); err == nil {
-			err = m.traffic.Observe("caddy", report)
+			err = ledger.Observe("caddy", report.Report)
+		}
+		if err == nil && report.Closed {
+			err = ledger.Retire("caddy", report.Epoch)
+			if err == nil {
+				err = os.Remove(file)
+				if errors.Is(err, os.ErrNotExist) {
+					err = nil
+				}
+			}
 		}
 		if err != nil {
 			log.Printf("sample Naive traffic: %v", err)
