@@ -76,5 +76,7 @@ func (p *panel) subscriptionFeed(w http.ResponseWriter, r *http.Request, slots c
 	payload := base64.StdEncoding.EncodeToString([]byte(profiles.Links(links)))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Profile-Title", "OREM")
+	w.Header().Set("Content-Disposition", `attachment; filename="OREM"`)
 	io.WriteString(w, payload)
 }
