@@ -242,7 +242,7 @@ func (m *Managed) writeConfigs(dir string) error {
 		if net.ParseIP(name) != nil {
 			name = r.ExitHost
 		}
-		web = fmt.Sprintf("handle {\n  reverse_proxy %q {\n   header_up Host %q\n   transport http {\n    tls_server_name %q\n   }\n  }\n }", r.WebUpstream, name, name)
+		web = fmt.Sprintf("@web not method CONNECT\n handle @web {\n  reverse_proxy %q {\n   header_up Host %q\n   transport http {\n    tls_server_name %q\n   }\n  }\n }", r.WebUpstream, name, name)
 	}
 	caddy := fmt.Sprintf(`{
  admin off
