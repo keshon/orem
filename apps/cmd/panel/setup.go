@@ -52,7 +52,7 @@ func (t stackTopology) nodes(exits []exitStatus) []setupNode {
 	}
 	for _, status := range exits {
 		id := "exit:" + status.ID
-		if status.ID != "local" && status.Relay == nil {
+		if status.ID != "local" && (status.Exit || status.Relay == nil) {
 			nodes[id] = setupNode{ID: id, Name: status.ID, Role: "exit", Policy: &status}
 		}
 	}

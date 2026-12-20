@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-    Client["NaïveProxy client"]
+    Client["NaiveProxy client"]
     Entry["Entry relay"]
     Gateway["Exit relay gateway"]
     Caddy["Caddy · public TLS and CONNECT"]
@@ -36,7 +36,7 @@ the private CA trust bundle. See the [CA rotation runbook](relays.md#automatic-p
 
 
 Traefik uses a TCP HostSNI router for the configured hostname. It never terminates
-that TLS connection. Caddy terminates TLS and provides the NaГЇveProxy padding
+that TLS connection. Caddy terminates TLS and provides the NaiveProxy padding
 protocol through klzgrad's forwardproxy fork. An unauthenticated browser receives
 the public site. A CONNECT with rejected credentials falls through to the
 website handler without sending a proxy authentication challenge.

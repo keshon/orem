@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/transport"
 )
@@ -155,7 +157,14 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 			plan.Identity.URL != "" || plan.Identity.Token != "" || plan.Identity.Gateway != "" || plan.Identity.ServerName != "" {
 			return nil, errors.New("invalid transit listener policy")
 		}
-		socket, err := net.Listen("tcp", ":"+strconv.Itoa(int(plan.Port)))
+		bind := plan.Bind
+		if bind != "" {
+			address, err := netip.ParseAddr(bind)
+			if err != nil || !links.Pool.Contains(address) {
+				return nil, errors.New("transit bind is outside the private link pool")
+			}
+		}
+		socket, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(int(plan.Port))))
 		if err != nil {
 			return nil, fmt.Errorf("open transit listener: %w", err)
 		}

@@ -55,6 +55,9 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeout := 45 * time.Second
+	if action == "prepare" {
+		timeout += 45 * time.Second
+	}
 	if action == "prepare" && len(draft.Transits) > 1 {
 		timeout += time.Duration(min(len(draft.Transits), 7)-1) * 32 * time.Second
 	}
@@ -119,6 +122,13 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		p.exits.mu.Lock()
+		err = p.exits.removeLinks(draft.ID)
+		p.exits.mu.Unlock()
+		if err != nil {
+			http.Error(w, "Could not release private link reservation.", http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -127,21 +137,53 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	path := []string{node}
+	for _, hop := range hops {
+		path = append(path, hop.node)
+	}
+	path = append(path, draft.ExitID)
+	private, err := p.exits.privatePath(draft.ID, path, action == "prepare")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	gateway := target.gateway()
+	if private != nil {
+		gateway = netip.AddrPortFrom(private[draft.ExitID], target.port).String()
+	}
+	nextHop := func(hop transitHop) string {
+		if private != nil {
+			return netip.AddrPortFrom(private[hop.node], hop.endpoint.Port()).String()
+		}
+		return hop.endpoint.String()
+	}
+	bindHop := func(hop transitHop) string {
+		if private != nil {
+			return private[hop.node].String()
+		}
+		return ""
+	}
 	entryTarget := gateway
 	if len(hops) > 0 {
-		entryTarget = hops[0].endpoint.String()
+		entryTarget = nextHop(hops[0])
+	}
+	if private != nil && action == "prepare" {
+		err = p.exits.waitLinks(ctx, path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 	}
 	if action == "prepare" {
 		downstream := gateway
 		for i := len(hops) - 1; i >= 0; i-- {
 			hop := hops[i]
-			err := p.exits.queueTransit(ctx, hop.node, hop.endpoint.Port(), draft, downstream)
+			err := p.exits.queueTransit(ctx, hop.node, hop.endpoint.Port(), draft, downstream, bindHop(hop))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
-			downstream = hop.endpoint.String()
+			downstream = nextHop(hop)
 		}
 		if err := p.exits.queueListener(ctx, node, endpoint.Port(), draft, target, entryTarget); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
@@ -162,11 +204,11 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		hop := hops[i]
 		transit, transitExit := hop.record.listenerAt(hop.endpoint.Port())
 		if transit == nil || transit.Route != draft.ID || transit.Port != hop.endpoint.Port() ||
-			transitExit != draft.ExitID || transit.ForwardTo != downstream || !listenerApplied(hop.record, transit) {
+			transitExit != draft.ExitID || transit.ForwardTo != downstream || transit.Bind != bindHop(hop) || !listenerApplied(hop.record, transit) {
 			http.Error(w, "Transit relay "+hop.node+" has not acknowledged this path.", http.StatusConflict)
 			return
 		}
-		downstream = hop.endpoint.String()
+		downstream = nextHop(hop)
 	}
 	if !listenerApplied(record, listener) {
 		http.Error(w, "The entry relay has not acknowledged the new port yet. Check the downstream relay and retry.", http.StatusConflict)
@@ -452,7 +494,7 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 	return nil
 }
 
-func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint16, draft listenerDraft, gateway string) error {
+func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint16, draft listenerDraft, gateway, bind string) error {
 	p.mu.Lock()
 	record, err := p.load(node)
 	if err != nil || record.Relay == nil || record.Relay.Address == "" || !p.online(node) ||
@@ -462,7 +504,7 @@ func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint1
 	}
 	pending, listenerExit := record.listenerAt(port)
 	if pending != nil {
-		if pending.Route != draft.ID || pending.ForwardTo != gateway || listenerExit != draft.ExitID {
+		if pending.Route != draft.ID || pending.ForwardTo != gateway || pending.Bind != bind || listenerExit != draft.ExitID {
 			p.mu.Unlock()
 			return errors.New("the transit relay already has a different listener")
 		}
@@ -477,7 +519,7 @@ func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint1
 			return errors.New("could not create the transit generation")
 		}
 		record.addListener(nodepolicy.RelayListenerPlan{
-			Route: draft.ID, Port: port, ForwardTo: gateway,
+			Route: draft.ID, Port: port, ForwardTo: gateway, Bind: bind,
 			Identity: nodepolicy.RelayIdentityPlan{ID: hex.EncodeToString(generation[:])},
 		}, draft.ExitID)
 		data, err := json.Marshal(record)

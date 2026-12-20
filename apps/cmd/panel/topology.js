@@ -38,12 +38,28 @@ function topologyModel(config, routes) {
     if (node.status?.relay?.address) primary.managedEndpoint = node;
     nodes.delete(node.id);
   }
+  // A registered server may act as a relay and an exit. Keep one card,
+  // with separate endpoint rows and a stable alias for its exit role.
+  for (const node of [...nodes.values()]) {
+    if (node.type !== 'Exit' || !node.status?.relay) continue;
+    const primary = serverGroups.get(node.status.id)?.[0];
+    if (!primary) continue;
+    primary.exitKey = node.id;
+    primary.exitAddress = node.address;
+    primary.unattached = node.unattached;
+    primary.status = node.status;
+    if (node.address) primary.endpoints = [...new Set([...nodeEndpoints(primary), node.address])];
+    aliases.set(node.id, primary.id);
+    nodes.delete(node.id);
+  }
   for (const node of nodes.values()) {
     node.endpoints?.sort((a, b) => Number(a.slice(a.lastIndexOf(':') + 1)) - Number(b.slice(b.lastIndexOf(':') + 1)));
   }
   const links = new Map();
   const paths = routes.map(route => {
-    const id = 'exit:' + route.exitId;
+    const exitKey = 'exit:' + route.exitId;
+    const id = aliases.get(exitKey) ?? exitKey;
+    if (id !== exitKey) nodes.get(id).column = Math.max(nodes.get(id).column, route.hops.length + 1);
     const relays = route.hops.map((hop, index) => {
       const endpoint = 'relay:' + hop;
       const key = aliases.get(endpoint) ?? endpoint;
@@ -52,7 +68,7 @@ function topologyModel(config, routes) {
       return key;
     });
     const ordered = ['device', ...relays, id];
-    const endpoints = ['', ...route.hops, nodes.get(id)?.address ?? ''];
+    const endpoints = ['', ...route.hops, nodes.get(id)?.exitAddress ?? nodes.get(id)?.address ?? ''];
     const edges = ordered.slice(1).map((to, i) => {
       const link = [ordered[i], to, endpoints[i], endpoints[i + 1]];
       const key = JSON.stringify(link);
@@ -76,7 +92,7 @@ function topologyModel(config, routes) {
     if (!captions.has(key)) captions.set(key, []);
     captions.get(key).push(path);
   }
-  return { nodes, links: [...links.values()], paths, captions };
+  return { nodes, aliases, links: [...links.values()], paths, captions };
 }
 
 function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, onUserRouteError, display }) {
@@ -107,6 +123,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   let graph;
   let selected = null;
   let draft = null;
+  let draftRoleNode = null;
   let graphUsers = [];
   let activeUser = null;
   let userRoutes = null;
@@ -304,7 +321,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       path.slice(1).forEach((to, i) => {
         connections.push({
           from: port(path[i], 'out'),
-          to: port(to, 'in'),
+          to: port(to, 'in', to === draft.exit ? graph.nodes.get(to).exitAddress ?? graph.nodes.get(to).address : graph.nodes.get(to).address),
           kind: 'draft',
         });
       });
@@ -325,6 +342,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
 
   function renderDraft(message) {
     draftBar.hidden = !draft;
+    document.querySelector('#graph-draft-role').hidden = !draftRoleNode || !draft;
     root.toggleAttribute('data-drafting', Boolean(draft));
     const path = draft ? draftPath() : [];
     const included = new Set(path);
@@ -350,9 +368,15 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     drawWires();
   }
 
-  function pickDraftNode(id) {
+  function pickDraftNode(id, capability) {
     const node = graph.nodes.get(id);
-    if (node.type === 'Relay') {
+    if (!capability && node.exitKey && graph.draftExits.has(id) && draft.hops.length && !draft.hops.includes(id)) {
+      draftRoleNode = id;
+      renderDraft('Use this node as a relay or exit?');
+      return;
+    }
+    draftRoleNode = null;
+    if (node.type === 'Relay' && capability !== 'exit') {
       if (draft.hops.includes(id)) {
         renderDraft('This relay is already in the draft.');
         return;
@@ -367,6 +391,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
         renderDraft('Select at least one relay first.');
         return;
       }
+      if (draft.hops.includes(id)) { renderDraft('This node is already on the path.'); return; }
       draft.exit = id;
     } else {
       return;
@@ -375,13 +400,17 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   }
 
   function stopDraft() {
+    draftRoleNode = null;
     draft = null;
     renderDraft();
     document.querySelector('#compose-route').focus({ preventScroll: true });
   }
 
   draftBar.querySelector('#graph-draft-cancel').onclick = stopDraft;
+  document.querySelector('#graph-draft-as-relay').onclick = () => pickDraftNode(draftRoleNode, 'relay');
+  document.querySelector('#graph-draft-as-exit').onclick = () => pickDraftNode(draftRoleNode, 'exit');
   undoDraft.onclick = () => {
+    draftRoleNode = null;
     if (draft.exit) draft.exit = '';
     else draft.hops.pop();
     renderDraft();
@@ -389,7 +418,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   };
   reviewDraft.onclick = () => {
     const hops = draft.hops.map(id => graph.nodes.get(id).address);
-    const exitId = draft.exit.slice('exit:'.length);
+    const exitId = (graph.nodes.get(draft.exit).exitKey ?? draft.exit).slice('exit:'.length);
     stopDraft();
     configure(hops, exitId);
   };
@@ -428,7 +457,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
             ${node.type !== 'Client' ? dot('in', incoming) : ''}
             ${address || node.unattached ? `<span class="node-endpoint-address" title="${escape(display.endpoint(address))}">${escape(display.endpoint(address) || 'No route')}</span>` : ''}
             ${connected ? '<span class="node-latency" hidden></span>' : ''}
-            ${node.type !== 'Exit' ? dot('out', outgoing) : ''}
+            ${node.type !== 'Exit' && (!node.exitKey || address !== node.exitAddress || outgoing) ? dot('out', outgoing) : ''}
           </${tag}>`;
         }).join('')}`;
     element.querySelector('button').dataset.graphNode = node.id;
@@ -527,12 +556,13 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     code.hidden = !node.code || display.private();
     code.textContent = code.hidden ? '' : node.code;
     code.title = code.hidden ? '' : 'Node ID: ' + node.code;
-    $('#graph-node-type').textContent = node.name === node.type ? '' : node.type;
+    $('#graph-node-type').textContent = node.exitKey ? 'Relay / Exit' : node.name === node.type ? '' : node.type;
     $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
     const status = policyStatus(node.status);
     const facts = [
       ['Managed port', node.managedEndpoint && policyStatus(node.managedEndpoint.status)],
       ['Policy', status],
+      ['Private address', !display.private() && node.status?.privateAddress],
       ['Active upstream', display.endpoint(node.status?.activeUpstream)],
       ['Desired upstream', node.status?.pending && display.endpoint(node.status.relay?.upstream)],
       ['Preparing identity for', !display.private() && node.status?.preparingFor],
@@ -562,6 +592,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     let primary = '';
     let secondary = rename;
     if (node.type === 'Relay') {
+      if (node.exitKey && node.unattached) secondary += `<button type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>`;
       primary = `<button class="btn primary" type="button" data-compose-hop="${escape(node.address)}" aria-label="Add route from ${escape(node.name)}">Add route</button>`;
       if (graph.reconnect) {
         secondary = `<button type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` + secondary;
@@ -702,6 +733,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       renderDrawer();
       camera.stop();
       highlightRoutes([]);
+      draftRoleNode = null;
       draft = { hops: firstHop ? [firstHop] : [], exit: '' };
       renderDraft();
       const firstRelay = graph.nodes.get(firstHop) ?? [...graph.nodes.values()].find(node => node.type === 'Relay');
@@ -718,7 +750,8 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       pinned = false;
       timings.clear();
       graph.enrolled = Boolean(config.enrollment);
-      graph.draftExits = new Set(draftExits);
+      graph.draftExits = new Set(draftExits.map(id => graph.aliases.get(id) ?? id));
+      draftRoleNode = null;
       if (draft) {
         draft.hops = draft.hops.filter(id => graph.nodes.has(id));
         if (!graph.draftExits.has(draft.exit)) draft.exit = '';

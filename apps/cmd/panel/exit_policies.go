@@ -20,7 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/nodes"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
@@ -47,6 +49,7 @@ type stagedReconnect struct {
 }
 
 type registeredExit struct {
+	Node                 *registeredNode `json:"node,omitempty"`
 	TokenHash            string
 	Logins               []string
 	Applied              uint64
@@ -127,33 +130,49 @@ func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
 
 // issueRegistration runs under the registry lock and publishes a new identity once.
 func (p *exitPolicies) issueRegistration(w http.ResponseWriter, id string, record registeredExit) {
+	registration, err := p.newRegistration(id, record)
+	if err != nil {
+		http.Error(w, "Could not register the node.", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusCreated, registration)
+}
+
+func (p *exitPolicies) newRegistration(id string, record registeredExit) (nodes.Registration, error) {
 	random := make([]byte, 32)
 	_, err := rand.Read(random)
 	if err != nil {
-		http.Error(w, "Could not create an exit token.", http.StatusInternalServerError)
-		return
+		return nodes.Registration{}, err
 	}
 	token := hex.EncodeToString(random)
-	record.TokenHash = hashExitToken(token)
+	if record.Node != nil {
+		record.Node.InvitationHash = hashExitToken(token)
+		record.Node.InvitationExpires = time.Now().Add(30 * time.Minute)
+		record.TokenHash = ""
+	} else {
+		record.TokenHash = hashExitToken(token)
+	}
 	data, err := json.Marshal(record)
-	if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
-		http.Error(w, "Could not register the exit.", http.StatusInternalServerError)
-		return
+	if err != nil {
+		return nodes.Registration{}, err
+	}
+	err = nodepolicy.WritePrivate(p.registration(id), data)
+	if err != nil {
+		return nodes.Registration{}, err
 	}
 	public := p.key.Public().(ed25519.PublicKey)
 	policyURL := ""
 	if p.publicHost != "" {
 		policyURL = "https://" + p.publicHost + "/exit-policy/" + id
 	}
-	writeJSON(w, http.StatusCreated, struct {
-		ID        string `json:"id"`
-		Token     string `json:"token"`
-		PublicKey string `json:"publicKey"`
-		PolicyURL string `json:"policyURL,omitempty"`
-	}{id, token, hex.EncodeToString(public), policyURL})
+	return nodes.Registration{ID: id, Token: token, PublicKey: hex.EncodeToString(public), PolicyURL: policyURL}, nil
 }
 
+func (r registeredExit) isExit() bool { return r.Relay == nil || r.Node != nil && len(r.Logins) > 0 }
+
 type exitStatus struct {
+	Exit           bool                    `json:"exit,omitempty"`
+	PrivateAddress string                  `json:"privateAddress,omitempty"`
 	ID             string                  `json:"id"`
 	Applied        uint64                  `json:"applied"`
 	Published      uint64                  `json:"published"`
@@ -173,7 +192,7 @@ func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "Exit registry unavailable.", http.StatusServiceUnavailable)
 		return
 	}
-	exits = slices.DeleteFunc(exits, func(status exitStatus) bool { return status.Relay != nil })
+	exits = slices.DeleteFunc(exits, func(status exitStatus) bool { return !status.Exit })
 	writeJSON(w, http.StatusOK, exits)
 }
 
@@ -198,7 +217,10 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 		if err != nil {
 			return nil, err
 		}
-		status := exitStatus{ID: id, Applied: record.Applied, Published: record.Published, Online: p.online(id)}
+		status := exitStatus{ID: id, Exit: record.isExit(), Applied: record.Applied, Published: record.Published, Online: p.online(id)}
+		if record.Node != nil {
+			status.PrivateAddress = record.Node.PrivateAddress.String()
+		}
 		if record.Relay != nil {
 			// Setup advertises only the route and upstream. Invitations stay on the private policy channel.
 			status.Relay = &nodepolicy.RelayConfig{Route: record.Relay.Route, Upstream: record.Relay.Upstream, Address: record.Relay.Address}
@@ -256,8 +278,31 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden.", http.StatusForbidden)
 		return
 	}
+	var linkConfig *nodepolicy.LinkConfig
+	if record.Node != nil {
+		key := r.Header.Get("X-OREM-Link-Key")
+		if r.Header.Get("X-OREM-Node") != "1" || !links.ValidKey(key) || record.Node.PublicKey != key {
+			http.Error(w, "Node identity does not match the registration.", http.StatusConflict)
+			return
+		}
+		linkConfig, err = p.linksFor(id, record)
+		if err != nil {
+			http.Error(w, "Private link configuration unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+	} else if r.Header.Get("X-OREM-Node") != "" {
+		http.Error(w, "This registration uses a legacy policy channel.", http.StatusConflict)
+		return
+	}
 	if record.Relay != nil {
 		ports := r.Header.Get("X-Relay-Listen-Ports")
+		if record.Node != nil {
+			allowed := nodes.Registration{FirstPort: record.Node.FirstPort, LastPort: record.Node.LastPort}
+			if ports != allowed.Ports() {
+				http.Error(w, "Listener ports do not match registration.", http.StatusConflict)
+				return
+			}
+		}
 		if len(ports) > 1024 {
 			http.Error(w, "Invalid listener port list.", http.StatusBadRequest)
 			return
@@ -292,8 +337,10 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		p.publish(w, r, record, nodepolicy.Snapshot{Node: id, Relay: record.Relay}, 0, nil)
-		return
+		if !record.isExit() {
+			p.publish(w, r, record, nodepolicy.Snapshot{Node: id, Relay: record.Relay, Links: linkConfig}, 0, nil)
+			return
+		}
 	}
 	rows, err := os.ReadFile(p.registry)
 	if err != nil {
@@ -306,6 +353,10 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	port, _ := strconv.ParseUint(r.Header.Get("X-Relay-Gateway-Port"), 10, 16)
+	if record.Node != nil && uint16(port) != record.Node.GatewayPort {
+		http.Error(w, "Gateway port does not match registration.", http.StatusConflict)
+		return
+	}
 	if port != 0 && record.RelayControl == "" {
 		var secret [32]byte
 		_, err = rand.Read(secret[:])
@@ -333,7 +384,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 	if route.ID == "" {
 		registry = filterExitRegistry(registry, record.Logins)
 	}
-	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0)}
+	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0), Relay: record.Relay, Links: linkConfig}
 	if stage != nil && stage.exitID == id && port != 0 && route.ID != "" {
 		snapshot.Registry += stage.probeRegistry
 	}

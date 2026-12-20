@@ -100,6 +100,10 @@
           <div class="graph-draft-path">
             <ol class="route-path" id="graph-draft-hops" aria-label="Draft path"></ol>
             <p id="graph-draft-status" role="status"></p>
+            <div id="graph-draft-role" class="graph-draft-actions" hidden>
+              <button class="btn sm" type="button" id="graph-draft-as-relay">Use as relay</button>
+              <button class="btn sm" type="button" id="graph-draft-as-exit">Use as exit</button>
+            </div>
           </div>
           <div class="graph-draft-actions">
             <button class="btn sm" type="button" id="graph-draft-cancel">Cancel</button>
@@ -215,6 +219,38 @@
     <div class="dlg-foot">
       <button id="exit-route-cancel" class="btn" type="button">Cancel</button>
       <button class="btn primary" type="submit">Add route</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="unified-node-dialog" aria-labelledby="unified-node-title">
+  <form id="unified-node-form">
+    <h2 id="unified-node-title">Add node</h2>
+    <div id="unified-node-fields" class="route-form-fields">
+      <label>Node ID<input id="unified-node-id" required maxlength="32" pattern="[a-z][a-z0-9-]*" autocomplete="off"></label>
+      <label>Public IPv4 address<input id="unified-node-address" required placeholder="192.0.2.10" autocomplete="off"></label>
+      <label>Capabilities<select id="unified-node-role"><option value="relay">Relay</option><option value="exit">Exit</option><option value="both">Relay and exit</option></select></label>
+      <label>Private link UDP port<input id="unified-link-port" type="number" min="1024" max="65535" value="29546" required></label>
+      <div id="unified-relay-fields" class="route-form-fields">
+        <label>First TCP port<input id="unified-first-port" type="number" min="1024" max="65535" value="29443" required></label>
+        <label>Last TCP port<input id="unified-last-port" type="number" min="1024" max="65535" value="29450" required></label>
+      </div>
+      <div id="unified-exit-fields" class="route-form-fields" hidden>
+        <label>Existing exit policy state directory<input id="unified-state-dir" placeholder="/srv/orem/exit-state" autocomplete="off"></label>
+        <label>Exit relay gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
+        <fieldset id="unified-exit-users"><legend>Allowed users</legend></fieldset>
+        <p class="heading-note">The exit engine and its gateway must already be running. Use a dedicated policy state directory for this registration.</p>
+      </div>
+    </div>
+    <div id="unified-node-install" class="route-review" hidden>
+      <p>Run as root on the node. Allow the selected UDP port between nodes and the selected public entry ports.</p>
+      <pre id="unified-node-command" tabindex="0"></pre>
+      <button class="btn primary" id="unified-node-copy" type="button">Copy install command</button>
+      <p id="unified-node-copy-status" role="status" class="setup-status"></p>
+    </div>
+    <p id="unified-node-error" class="err" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn" id="unified-node-close" type="button">Close</button>
+      <button class="btn primary" id="unified-node-register" type="submit">Register node</button>
     </div>
   </form>
 </dialog>

@@ -85,11 +85,11 @@ const relays = {
   Central: '192.0.2.40:443',
 };
 const routes = [
-  { name: 'Direct A', exit: 'a', hops: [], protocols: ['NaïveProxy'] },
-  { name: 'Via North', exit: 'a', hops: ['North'], protocols: ['NaïveProxy'] },
-  { name: 'Direct B', exit: 'b', hops: [], protocols: ['NaïveProxy'] },
-  { name: 'Via West', exit: 'b', hops: ['West'], protocols: ['NaïveProxy'] },
-  { name: 'Via East', exit: 'b', hops: ['East', 'Central'], protocols: ['NaïveProxy'] },
+  { name: 'Direct A', exit: 'a', hops: [], protocols: ['NaiveProxy'] },
+  { name: 'Via North', exit: 'a', hops: ['North'], protocols: ['NaiveProxy'] },
+  { name: 'Direct B', exit: 'b', hops: [], protocols: ['NaiveProxy'] },
+  { name: 'Via West', exit: 'b', hops: ['West'], protocols: ['NaiveProxy'] },
+  { name: 'Via East', exit: 'b', hops: ['East', 'Central'], protocols: ['NaiveProxy'] },
 ];
 const nodeIcon = name => `<span class="node-icon"><i data-icon="${name}" aria-hidden="true"></i></span>`;
 const protocols = items => `<span class="protocols">${items.map(item => `<span>${item}</span>`).join('')}</span>`;

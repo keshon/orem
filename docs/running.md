@@ -75,7 +75,7 @@ The existing Traefik must have Docker discovery enabled, be attached to that
 network, accept HTTP on public 80 and TLS on public 443, and discover this
 project's labeled Caddy container. Account for any provider label constraints.
 No Caddy ports are published directly to the host. Existing Traefik owns its
-own certificates; Caddy owns the certificate for the NaïveProxy hostname.
+own certificates; Caddy owns the certificate for the NaiveProxy hostname.
 
 Do not create another router with the same hostname. Avoid global HTTP redirects
 that take priority over the ACME HTTP-01 challenge route, and avoid a catch-all
@@ -239,7 +239,7 @@ Complete the [authenticated client test](clients.md#verification) separately.
 - **Certificate issuance fails:** inspect Caddy logs; check A/AAAA records,
   public TCP 80, CAA records and competing HTTP routers. Fix the cause and retry.
   Avoid repeatedly deleting certificate data or restarting into issuance limits.
-- **Website works, tunnel fails:** verify the client actually supports NaïveProxy,
+- **Website works, tunnel fails:** verify the client actually supports NaiveProxy,
   imports the right credentials and uses HTTPS/HTTP2. Check another network to
   distinguish server configuration from ISP filtering.
 - **External mode gives 404 or the wrong certificate:** verify the Docker network,
@@ -280,7 +280,7 @@ Keep the release revision with the backup. If preparing a release from Windows,
 use the archive so the Linux shell scripts retain their LF line endings.
 
 Review dependency changes, update the image/plugin pins, then run `validate` and
-`up`. Keep NaïveProxy client cores updated independently. `up` rebuilds from the
+`up`. Keep NaiveProxy client cores updated independently. `up` rebuilds from the
 Dockerfile but does not automatically select newer dependency versions. For a
 rollback, restore the previous source/pins and run `up`; preserve certificate data.
 

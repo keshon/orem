@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,6 +26,7 @@ type Snapshot struct {
 	RelayControl string       `json:"relayControl,omitempty"`
 	RelayRoutes  []string     `json:"relayRoutes,omitempty"`
 	Relay        *RelayConfig `json:"relay,omitempty"`
+	Links        *LinkConfig  `json:"links,omitempty"`
 }
 
 // RelayConfig is applied only by an entry enrolled for Route.
@@ -51,6 +53,28 @@ type RelayListenerPlan struct {
 	Port      uint16            `json:"port"`
 	Identity  RelayIdentityPlan `json:"identity"`
 	ForwardTo string            `json:"forwardTo,omitempty"`
+	Bind      string            `json:"bind,omitempty"`
+}
+
+// LinkConfig describes the private address and adjacent authenticated peers of a node.
+type LinkConfig struct {
+	Address netip.Addr `json:"address"`
+	Port    uint16     `json:"port"`
+	Peers   []LinkPeer `json:"peers,omitempty"`
+}
+
+type LinkPeer struct {
+	Node      string         `json:"node"`
+	Address   netip.Addr     `json:"address"`
+	Endpoint  netip.AddrPort `json:"endpoint"`
+	PublicKey string         `json:"publicKey"`
+}
+
+func EqualLinks(a, b *LinkConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Address == b.Address && a.Port == b.Port && slices.Equal(a.Peers, b.Peers)
 }
 
 type RelayIdentityPlan struct {
@@ -144,7 +168,7 @@ func sign(snapshot Snapshot, key ed25519.PrivateKey) ([]byte, error) {
 
 func samePolicy(a, b Snapshot) bool {
 	sameRelay := equalRelayConfig(a.Relay, b.Relay)
-	return sameRelay && a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
+	return sameRelay && EqualLinks(a.Links, b.Links) && a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
 }
 
 func equalRelayConfig(a, b *RelayConfig) bool {

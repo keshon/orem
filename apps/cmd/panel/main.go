@@ -132,8 +132,10 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	if p.exits != nil {
 		mux.HandleFunc("GET /setup/exits", p.exits.list)
 		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
+		mux.HandleFunc("POST /setup/nodes/{id}", p.registerNode)
 		mux.HandleFunc("GET /setup/exits/{id}", p.exits.status)
 		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)
+		mux.HandleFunc("POST /exit-policy/{id}/enroll", p.exits.enrollNode)
 		mux.HandleFunc("POST /setup/relays/{id}", p.registerRelay)
 		mux.HandleFunc("POST /setup/relays/{id}/upstream", p.exits.setRelayUpstream)
 		mux.HandleFunc("POST /setup/relays/{id}/listener/{action}", p.manageListener)

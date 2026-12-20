@@ -49,6 +49,7 @@ const api = {
   availableUserRoutes: name => request('setup/user-routes/' + encodeURIComponent(name), {}),
   routeLatency: id => request('setup/routes/' + encodeURIComponent(id) + '/latency', {}),
   transportProfiles: name => request(userPath(name) + '/transport-profiles', {}),
+  registerNode: (id, data) => request('setup/nodes/' + encodeURIComponent(id), data),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   registerRelay: (id, route, upstream) => request('setup/relays/' + encodeURIComponent(id), { route, upstream }),
   registerManagedRelay: (id, address) => request('setup/relays/' + encodeURIComponent(id), { address }),
@@ -280,7 +281,80 @@ $('#test-routes').addEventListener('click', async event => {
 
 $('#refresh-exits').addEventListener('click', () => void refreshNodes());
 const addNodeDialog = $('#add-node-dialog');
-$('#add-node').addEventListener('click', () => addNodeDialog.showModal());
+const unifiedNodeDialog = $('#unified-node-dialog');
+function syncNodeCapabilities() {
+  const role = $('#unified-node-role').value;
+  const relay = role !== 'exit', exit = role !== 'relay';
+  $('#unified-relay-fields').hidden = !relay;
+  $('#unified-exit-fields').hidden = !exit;
+  $('#unified-relay-fields').querySelectorAll('input').forEach(input => { input.disabled = !relay; });
+  $('#unified-exit-fields').querySelectorAll('input').forEach(input => { input.disabled = !exit; });
+  $('#unified-state-dir').required = exit;
+  $('#unified-gateway-port').required = exit;
+}
+function openUnifiedNode() {
+  $('#unified-node-form').reset();
+  const list = $('#unified-exit-users');
+  list.querySelectorAll('label').forEach(label => label.remove());
+  for (const user of users) {
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox'; checkbox.value = user.name;
+    label.append(checkbox, document.createTextNode(user.name));
+    list.append(label);
+  }
+  $('#unified-node-title').textContent = 'Add node';
+  $('#unified-node-fields').hidden = false;
+  $('#unified-node-install').hidden = true;
+  $('#unified-node-register').hidden = false;
+  $('#unified-node-error').textContent = '';
+  $('#unified-node-copy-status').textContent = '';
+  syncNodeCapabilities();
+  unifiedNodeDialog.showModal();
+}
+$('#add-node').addEventListener('click', () => {
+  if (setupConfig?.nodeRegistration && setupConfig?.enrollment) openUnifiedNode();
+  else addNodeDialog.showModal();
+});
+$('#unified-node-role').addEventListener('change', syncNodeCapabilities);
+$('#unified-node-close').addEventListener('click', () => unifiedNodeDialog.close());
+unifiedNodeDialog.addEventListener('close', () => { $('#unified-node-command').textContent = ''; });
+$('#unified-node-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#unified-node-command').textContent); $('#unified-node-copy-status').textContent = 'Copied.'; }
+  catch { $('#unified-node-copy-status').textContent = 'Select and copy the command.'; }
+});
+$('#unified-node-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const role = $('#unified-node-role').value;
+  const relay = role !== 'exit', exit = role !== 'relay';
+  const button = $('#unified-node-register');
+  const error = $('#unified-node-error');
+  const payload = {
+    address: $('#unified-node-address').value.trim(), linkPort: Number($('#unified-link-port').value),
+    firstPort: relay ? Number($('#unified-first-port').value) : 0,
+    lastPort: relay ? Number($('#unified-last-port').value) : 0,
+    gatewayPort: exit ? Number($('#unified-gateway-port').value) : 0,
+    stateDir: exit ? $('#unified-state-dir').value.trim() : '',
+    users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
+  };
+  error.textContent = '';
+  if (relay && (payload.lastPort < payload.firstPort || payload.lastPort - payload.firstPort >= 32)) {
+    error.textContent = 'Choose a range of up to 32 TCP ports.'; return;
+  }
+  if (exit && !payload.users.length) { error.textContent = 'Select at least one user.'; return; }
+  button.disabled = true;
+  try {
+    const result = await api.registerNode($('#unified-node-id').value.trim(), payload);
+    if (!unifiedNodeDialog.open) return;
+    $('#unified-node-command').textContent = result.command;
+    $('#unified-node-title').textContent = 'Node registered';
+    $('#unified-node-fields').hidden = true;
+    $('#unified-node-install').hidden = false;
+    button.hidden = true;
+    void refreshNodes();
+  } catch (failure) { error.textContent = failure.message; }
+  finally { button.disabled = false; }
+});
 $('#add-exit').addEventListener('click', () => {
   addNodeDialog.close();
   const list = $('#exit-users');
@@ -1374,7 +1448,7 @@ async function pickProfile(user, subscription = false) {
     const profiles = configuredRoutes(config)
       .filter(({ id, host }) => !host && (!user.routes || user.routes.includes(id)))
       .map(({ id, label, profileLabel, hops }) => ({
-        protocol: 'NaïveProxy', label: profileLabel ?? label, endpoint: hops[0] ?? config.exit + ':443',
+        protocol: 'NaiveProxy', label: profileLabel ?? label, endpoint: hops[0] ?? config.exit + ':443',
         getLink: () => api.link(user.name, id),
       }));
     const remoteRoutes = new Map(configuredRoutes(config).filter(route => route.host && !route.hops.length).map(route => [route.host, route]));
@@ -1384,7 +1458,7 @@ async function pickProfile(user, subscription = false) {
       const remote = remoteRoutes.get(url.hostname) ?? remoteEntries.get(url.hostname + ':' + (url.port || '443'));
       if (!remote) continue;
       profiles.push({
-        protocol: 'NaïveProxy', label: remote.profileLabel ?? remote.label,
+        protocol: 'NaiveProxy', label: remote.profileLabel ?? remote.label,
         endpoint, getLink: () => Promise.resolve({ link }),
       });
     }

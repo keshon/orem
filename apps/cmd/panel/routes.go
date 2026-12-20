@@ -83,7 +83,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		record, err := p.exits.load(input.ExitID)
-		if err != nil || record.Relay != nil || len(record.Logins) == 0 {
+		if err != nil || !record.isExit() || len(record.Logins) == 0 {
 			http.Error(w, "Register the exit and grant access first.", http.StatusConflict)
 			return
 		}
@@ -202,6 +202,11 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 			http.Error(w, "Route removed but a relay reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
 			return
 		}
+	}
+	err = p.exits.removeLinks(id)
+	if err != nil {
+		http.Error(w, "Route removed but private link reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

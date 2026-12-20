@@ -81,7 +81,7 @@ type relayRuntime struct {
 }
 
 func (r relayRuntime) Restore(ctx context.Context) (uint64, error) {
-	current := filepath.Join(r.source.Dir, "relay-active.json")
+	current := activePolicyPath(r.source)
 	saved, err := nodepolicy.ReadVerified(current, r.source.Node, r.source.Key)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
@@ -105,10 +105,22 @@ func (r relayRuntime) Apply(ctx context.Context, policy nodepolicy.Candidate, ap
 	if err != nil || next.Version <= applied {
 		return err
 	}
+	return r.applySnapshot(ctx, next)
+}
+
+func activePolicyPath(source nodepolicy.Source) string {
+	name := "relay-active.json"
+	if source.Unified {
+		name = "node-active.json"
+	}
+	return filepath.Join(source.Dir, name)
+}
+
+func (r relayRuntime) applySnapshot(ctx context.Context, next nodepolicy.Snapshot) error {
 	if !relayPolicyMatchesMode(next.Relay, r.active == nil) {
 		return errors.New("signed policy does not match the relay mode")
 	}
-	current := filepath.Join(r.source.Dir, "relay-active.json")
+	current := activePolicyPath(r.source)
 	candidate := filepath.Join(r.source.Dir, "node-policy.json")
 	plans := next.Relay.ListenerPlans()
 	if r.active == nil && r.entries.matches(plans) {
@@ -117,7 +129,7 @@ func (r relayRuntime) Apply(ctx context.Context, policy nodepolicy.Candidate, ap
 	if r.active == nil || len(plans) > 0 && !r.entries.matches(plans) {
 		return r.entries.apply(ctx, next.Relay, *r.target.Load(), candidate, current, r.httpsCA)
 	}
-	err = applyRelayPolicy(ctx, next, r.active, r.target, r.prepared, candidate, current, r.httpsCA)
+	err := applyRelayPolicy(ctx, next, r.active, r.target, r.prepared, candidate, current, r.httpsCA)
 	if err == nil && len(plans) == 0 {
 		r.entries.close()
 	}

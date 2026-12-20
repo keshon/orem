@@ -128,6 +128,13 @@
       topology.labels[id] = label;
       return empty();
     }
+    if (post && path.startsWith('setup/nodes/')) {
+      const id = path.split('/').at(-1);
+      if (relays.some(node => node.id === id) || exits.some(node => node.id === id)) return new Response('Node already registered.', { status: 409 });
+      if (inputData.firstPort) relays.push({ id, relay: { route: id, address: inputData.address }, online: false, pending: true });
+      if (inputData.gatewayPort) exits.push({ id, applied: 0, published: 0 });
+      return reply({ id, command: 'orem-node install < registration.json' }, 201);
+    }
     if (post && path.startsWith('setup/relays/')) {
       const [, , id, action] = path.split('/');
       const record = relays.find(node => node.id === id);

@@ -57,9 +57,9 @@ were selected during registration. Select a node in Setup and use
 URLs and subscriptions keep their IDs.
 
 Direct routes use the default protocol ports. Relay routes to managed exits
-carry NaïveProxy HTTPS and UDP over TCP.
+carry NaiveProxy HTTPS and UDP over TCP.
 
-## Headless NaïveProxy exit
+## Headless NaiveProxy exit
 
 Use [the managed exit Compose file](../deploy/exit/managed/compose.yaml) on a
 dedicated exit host. Register it from **Setup → Add node → Exit** on the
@@ -74,7 +74,7 @@ named state volume. The installer refuses to overwrite a different
 registration.
 
 Place the exit hostname's TLS certificate chain and key in the configured
-TLS directory as `cert.pem` and `key.pem`. The NaïveProxy listener binds to loopback on TCP 443 by default. Set
+TLS directory as `cert.pem` and `key.pem`. The NaiveProxy listener binds to loopback on TCP 443 by default. Set
 `EXIT_BIND` to the exit's serving IP for a public deployment.
 
 From the checkout:

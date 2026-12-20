@@ -198,7 +198,7 @@ body { --bm-max: 1120px; }
         <div class="bm-panel"><dl class="bm-kv" style="margin:0">
           <dt>Entry node</dt><dd>proxy.example.com:443</dd>
           <dt>Relay node</dt><dd>relay.example.com:443</dd>
-          <dt>Protocol</dt><dd>HTTPS (Naïve)</dd>
+          <dt>Protocol</dt><dd>HTTPS (Naive)</dd>
         </dl></div>
         <div class="bm-codebox"><code id="codeText">naive+https://alice:••••••@proxy.example.com:443#alice</code><button class="bm-btn bm-sm" id="copyBtn" aria-live="polite"><i data-icon="copy"></i>Copy</button></div>
       </div><div class="bm-cap">dl.bm-kv, .bm-codebox</div></div>
@@ -324,7 +324,7 @@ body { --bm-max: 1120px; }
 
 <dialog class="bm-dialog" id="shareDlg" aria-labelledby="shName"><div class="bm-share">
   <div class="bm-share-head">
-    <div class="bm-who"><span class="bm-av" id="shAv"></span><div><b id="shName"></b><div class="bm-hint">Scan with a Naïve client to import</div></div></div>
+    <div class="bm-who"><span class="bm-av" id="shAv"></span><div><b id="shName"></b><div class="bm-hint">Scan with a Naive client to import</div></div></div>
     <button class="bm-icon-btn" id="shClose" aria-label="Close"><i data-icon="x"></i></button>
   </div>
   <div class="bm-seg" id="shSeg" role="group" aria-label="Link type" style="justify-self:center"><button data-k="direct" aria-pressed="true">Direct</button><button data-k="relay" aria-pressed="false">Relay</button></div>
@@ -547,7 +547,7 @@ let evLines = [];
 /* Connection map: direct vs relay (two-hop), with a simulated health state */
 const MAP = { mode: 'direct', health: 'ok' };
 const NODES = {
-  device: { ic: 'laptop', t: 'Your device', sub: 'Naïve client' },
+  device: { ic: 'laptop', t: 'Your device', sub: 'Naive client' },
   relay: { ic: 'swap', t: 'Relay', sub: 'relay.example.com', srv: true },
   proxy: { ic: 'server', t: 'Proxy', sub: 'proxy.example.com', srv: true },
   net: { ic: 'globe', t: 'Internet', sub: 'destination', ext: true },

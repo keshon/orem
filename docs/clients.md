@@ -3,7 +3,7 @@
 The helper writes private profiles under `clients/NAME/`. Direct access
 produces `naive.json` and `share-link.txt`. Run `sh ctl user link NAME` to display
 the account's allowed links, or pass a route ID to show one link. Transfer
-profiles privately. The JSON is the upstream NaïveProxy command-
+profiles privately. The JSON is the upstream NaiveProxy command-
 line configuration; the share link uses `naive+https://` for compatible GUI clients.
 Import support can vary by client release; use manual entry when needed.
 
@@ -31,8 +31,8 @@ route and **Subscription** imports the allowed set.
 ## Desktop
 
 Use [v2rayN releases](https://github.com/2dust/v2rayN/releases), which supports the
-NaïveProxy core. Install or update that core through the client's supported
-mechanism, then import `share-link.txt` or add a NaïveProxy profile manually:
+NaiveProxy core. Install or update that core through the client's supported
+mechanism, then import `share-link.txt` or add a NaiveProxy profile manually:
 
 - Server: your `NAIVE_DOMAIN` value.
 - Port: `443`.
@@ -40,13 +40,13 @@ mechanism, then import `share-link.txt` or add a NaïveProxy profile manually:
 - Username and password: embedded in that person's private client export.
 
 Select the profile and enable the appropriate proxy or TUN mode. System proxy
-mode only covers applications that honor the system proxy. For Discord voice, use TUN mode and a Naïve profile with the sing-box core.
+mode only covers applications that honor the system proxy. For Discord voice, use TUN mode and a Naive profile with the sing-box core.
 Enable UDP over TCP (UoT v2) in the profile and keep the HTTPS transport.
 The public connection uses TCP 443. Caddy authenticates the request and
 forwards the UoT stream to the internal relay. The relay needs nftables
 support in the host kernel and sends UDP packets to their public destinations.
 
-Alternatively download the current [upstream NaïveProxy binary](https://github.com/klzgrad/naiveproxy/releases),
+Alternatively download the current [upstream NaiveProxy binary](https://github.com/klzgrad/naiveproxy/releases),
 place the JSON alongside it and run:
 
 ```sh
@@ -60,19 +60,19 @@ remain available for the default account on existing installations.
 
 ## Android
 
-The [upstream project](https://github.com/klzgrad/naiveproxy#download-naïveproxy)
+The [upstream project](https://github.com/klzgrad/naiveproxy#download-naiveproxy)
 links Exclave, husi and NekoBox as Android integrations. Install a compatible
-client and its NaïveProxy plugin where required. Obtain downloads from those
+client and its NaiveProxy plugin where required. Obtain downloads from those
 project links, not an unrelated app with the same name.
 
 Import the share link, or enter the same hostname, port and credentials manually.
 Use HTTPS rather than QUIC for this stack, then enable Android VPN mode and grant
 the system VPN permission. HAPP's documented protocol list does not include
-NaïveProxy; this project does not generate a HAPP-compatible alternative.
+NaiveProxy; this project does not generate a HAPP-compatible alternative.
 
 For voice, open About and long-press the app version to enable developer mode.
 Open Settings → Misc settings → Experimental flags, add `singuot=true` on its own line, then
-turn on **Enable UDP over TCP** in the Naïve profile and reconnect the VPN.
+turn on **Enable UDP over TCP** in the Naive profile and reconnect the VPN.
 
 ## Subscriptions
 
@@ -88,7 +88,7 @@ and after refreshing the group. Client-side routing rules remain in the client.
 
 ## Split tunneling for Russian sites
 
-Apply these rules on the device after importing your NaïveProxy profiles. The
+Apply these rules on the device after importing your NaiveProxy profiles. The
 same rules work with the one-hop and two-hop profiles. Destinations matched by
 a direct rule see your ISP's public IP. Proxied destinations see the exit VPS IP.
 

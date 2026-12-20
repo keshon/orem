@@ -1,6 +1,6 @@
 # OREM
 
-OREM is a self-hosted NaïveProxy stack for building routes through one or more
+OREM is a self-hosted NaiveProxy stack for building routes through one or more
 relays to an exit of your choice. Use the web panel or `ctl` to manage users
 and route access. Each user's subscription contains their allowed routes.
 

@@ -21,6 +21,8 @@ type Source struct {
 	RelayRoute    string
 	ListenerPorts string
 	MultiListener bool
+	Unified       bool
+	LinkKey       string
 }
 
 // Candidate is a verified policy received from the controller.
@@ -46,6 +48,10 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 	if s.MultiListener {
 		request.Header.Set("X-Relay-Multi-Listener", "1")
 	}
+	if s.Unified {
+		request.Header.Set("X-OREM-Node", "1")
+		request.Header.Set("X-OREM-Link-Key", s.LinkKey)
+	}
 	if s.RelayPort != 0 {
 		request.Header.Set("X-Relay-Gateway-Port", fmt.Sprint(s.RelayPort))
 	}
@@ -68,6 +74,15 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 	}
 	if snapshot.Version < applied {
 		return Candidate{}, errors.New("policy version moved backwards")
+	}
+	if s.Unified {
+		if snapshot.Links == nil || (snapshot.Relay != nil && snapshot.Relay.Route != s.Node) {
+			return Candidate{}, errors.New("policy does not belong to this node")
+		}
+		return Candidate{Snapshot: snapshot, signed: signed}, nil
+	}
+	if snapshot.Links != nil {
+		return Candidate{}, errors.New("received private links on a legacy policy channel")
 	}
 	if s.RelayRoute == "" && snapshot.Relay != nil {
 		return Candidate{}, errors.New("received relay configuration on an exit policy channel")
