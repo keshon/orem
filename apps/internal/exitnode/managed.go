@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"log"
 	"net"
 	"net/netip"
@@ -24,7 +25,6 @@ import (
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
-	"github.com/keshon/orem/apps/internal/relay"
 	"github.com/keshon/orem/apps/internal/telemetry"
 )
 
@@ -120,7 +120,7 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 	if r.GatewayName != "" {
 		gatewayName = r.GatewayName
 	}
-	err = relay.EnsureGatewayIdentity(pki, gatewayName)
+	err = gateway.EnsureIdentity(pki, gatewayName)
 	if err != nil {
 		return err
 	}

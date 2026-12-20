@@ -48,3 +48,9 @@ deploy/exit/managed/*
 !caddy/certificates/*.go
 !apps/internal/telemetry/
 !apps/internal/telemetry/*.go
+
+!apps/internal/health/
+!apps/internal/health/*.go
+
+!apps/internal/gateway/
+!apps/internal/gateway/*.go

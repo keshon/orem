@@ -90,17 +90,6 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 	p.writeRoute(w, append(args, protocolArgs(path.Public)...))
 }
 
-func masterProjection(catalog stackstate.Catalog) exitRoute {
-	master := exitRoute{ID: "direct", Host: catalog.Host, Logins: "*", RelayMembers: make(map[string]string), DirectProtocols: true}
-	for _, route := range catalog.Relays {
-		if route.ExitID == "local" {
-			master.Relays = append(master.Relays, route.ID)
-			master.RelayMembers[route.ID] = "*"
-		}
-	}
-	return master
-}
-
 func (p *panel) verifyMasterSubscription(ctx context.Context, catalog stackstate.Catalog, address netip.Addr) error {
 	accounts, err := stackstate.LoadAccounts(p.exits.registry)
 	if err != nil {

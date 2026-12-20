@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"bytes"
@@ -22,8 +22,8 @@ import (
 
 func TestIssuerUsesAtomicSignerWithoutRestart(t *testing.T) {
 	dir := t.TempDir()
-	files := signerFiles{cert: filepath.Join(dir, "ca.pem"), key: filepath.Join(dir, "ca.key"), active: filepath.Join(dir, "active.pem")}
-	oldCA := makeTestSigner(t, files.cert, files.key, 1)
+	files := Signer{Cert: filepath.Join(dir, "ca.pem"), Key: filepath.Join(dir, "ca.key"), Active: filepath.Join(dir, "active.pem")}
+	oldCA := makeTestSigner(t, files.Cert, files.Key, 1)
 	newCert, newKey := filepath.Join(dir, "next.pem"), filepath.Join(dir, "next.key")
 	newCA := makeTestSigner(t, newCert, newKey, 2)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -85,13 +85,13 @@ func TestIssuerUsesAtomicSignerWithoutRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = publishCertificate(files.active, append(next, private...))
+	err = PublishCertificate(files.Active, append(next, private...))
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(http.StatusOK, newCA)
 
-	err = publishCertificate(files.active, next)
+	err = PublishCertificate(files.Active, next)
 	if err != nil {
 		t.Fatal(err)
 	}

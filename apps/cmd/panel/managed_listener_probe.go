@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -9,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/keshon/orem/apps/internal/health"
 	"io"
 	"net"
 	"net/http"
@@ -89,7 +89,7 @@ func (e *relayEnrollment) measureRouteTraffic(ctx context.Context, host string, 
 	if err != nil {
 		return 0, errors.New("HTTPS tunnel check failed at the public entry")
 	}
-	err = probeHTTPS(ctx, https)
+	err = health.HTTPS(ctx, https)
 	https.Close()
 	if err != nil {
 		return 0, errors.New("HTTPS traffic did not pass through the new route")
@@ -168,25 +168,6 @@ func openProbeTunnel(ctx context.Context, transport *http.Transport, host, desti
 		return nil, errors.New("entry did not open an authenticated HTTP/2 tunnel")
 	}
 	return &probeTunnel{read: response.Body, write: write}, nil
-}
-
-func probeHTTPS(ctx context.Context, tunnel net.Conn) error {
-	conn := tls.Client(tunnel, &tls.Config{ServerName: "example.com", MinVersion: tls.VersionTLS12})
-	if err := conn.HandshakeContext(ctx); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(conn, "HEAD / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"); err != nil {
-		return err
-	}
-	response, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodHead})
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return errors.New("unexpected HTTPS response")
-	}
-	return nil
 }
 
 func probeDNS(tunnel io.ReadWriter) error {

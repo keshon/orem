@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"crypto"
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func renewGatewayWithSigner(certPath, keyPath string, signer signerFiles, name string, lifetime time.Duration, force bool) error {
+func Renew(certPath, keyPath string, signer Signer, name string, lifetime time.Duration, force bool) error {
 	if name == "" || lifetime < time.Minute || lifetime > 90*24*time.Hour {
 		return errors.New("gateway renewal requires a DNS name and a lifetime from one minute to 90 days")
 	}
@@ -28,7 +28,7 @@ func renewGatewayWithSigner(certPath, keyPath string, signer signerFiles, name s
 		return err
 	}
 
-	ca, err := signer.load(now)
+	ca, err := signer.Load(now)
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func renewGatewayWithSigner(certPath, keyPath string, signer signerFiles, name s
 	if err != nil {
 		return err
 	}
-	err = publishCertificate(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	err = PublishCertificate(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	if err != nil {
 		return err
 	}

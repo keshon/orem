@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"crypto/x509"
@@ -12,7 +12,7 @@ import (
 func TestRelayCertificateWarningTracksRegisteredKeyAndPresentedLeaf(t *testing.T) {
 	store := enrollment.Store(t.TempDir())
 	dir := t.TempDir()
-	observations := relayObservations{dir: dir, routes: make(map[string]relayObservation)}
+	observations := Observations{dir: dir, routes: make(map[string]relayObservation)}
 	now := time.Now().UTC()
 	key := []byte("first-key")
 	err := store.Register("entry-a", key)
@@ -24,10 +24,10 @@ func TestRelayCertificateWarningTracksRegisteredKeyAndPresentedLeaf(t *testing.T
 		t.Fatal(err)
 	}
 
-	observations.record("entry-a", &x509.Certificate{
+	observations.Record("entry-a", &x509.Certificate{
 		Raw: []byte("old"), RawSubjectPublicKeyInfo: key, NotAfter: now.Add(20 * 24 * time.Hour),
 	}, nil)
-	observations.record("entry-b", &x509.Certificate{
+	observations.Record("entry-b", &x509.Certificate{
 		Raw: []byte("different key"), RawSubjectPublicKeyInfo: key, NotAfter: now.Add(time.Hour),
 	}, nil)
 	warning, unknown := checkRelayCertificates(store, dir, now)
@@ -38,7 +38,7 @@ func TestRelayCertificateWarningTracksRegisteredKeyAndPresentedLeaf(t *testing.T
 		t.Fatalf("want coverage warning for key mismatch, got %v", unknown)
 	}
 
-	observations.record("entry-a", &x509.Certificate{
+	observations.Record("entry-a", &x509.Certificate{
 		Raw: []byte("renewed"), RawSubjectPublicKeyInfo: key, NotAfter: now.Add(90 * 24 * time.Hour),
 	}, nil)
 	warning, _ = checkRelayCertificates(store, dir, now)

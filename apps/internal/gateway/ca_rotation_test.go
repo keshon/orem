@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"crypto/ecdsa"
@@ -19,15 +19,15 @@ import (
 func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now().UTC()
-	files := signerFiles{cert: filepath.Join(dir, "ca.pem"), key: filepath.Join(dir, "ca.key"), active: filepath.Join(dir, "active.pem")}
-	old := makeTestSigner(t, files.cert, files.key, 1)
+	files := Signer{Cert: filepath.Join(dir, "ca.pem"), Key: filepath.Join(dir, "ca.key"), Active: filepath.Join(dir, "active.pem")}
+	old := makeTestSigner(t, files.Cert, files.Key, 1)
 	gatewayCert, gatewayKey := filepath.Join(dir, "gateway.pem"), filepath.Join(dir, "gateway.key")
 	gateway, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeTestKey(t, gatewayKey, gateway)
-	original, err := files.load(now)
+	original, err := files.Load(now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {
 	}
 
 	r := caRotation{dir: exchange, observations: observations, gatewayCert: gatewayCert, gatewayKey: gatewayKey,
-		gatewayName: name, signer: files, store: store, lifetime: 90 * 24 * time.Hour, overlap: rotationOverlapAfterSwitch}
+		gatewayName: name, signer: files, store: store, lifetime: 90 * 24 * time.Hour, overlap: RotationOverlap}
 	candidatePath := filepath.Join(dir, "rotation-next.pem")
 	_, err = r.prepare(original, candidatePath, now)
 	if err != nil {
@@ -86,7 +86,7 @@ func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := publishCertificate(filepath.Join(exchange, route+".json"), raw); err != nil {
+		if err := PublishCertificate(filepath.Join(exchange, route+".json"), raw); err != nil {
 			t.Fatal(err)
 		}
 		if leafPEM != nil {
@@ -94,7 +94,7 @@ func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := publishCertificate(filepath.Join(observations, route+".json"), raw); err != nil {
+			if err := PublishCertificate(filepath.Join(observations, route+".json"), raw); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -102,12 +102,12 @@ func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {
 	proof("entry-a", overlap, "", "", nil)
 	proof("entry-b", overlap, "", "", nil)
 	advance()
-	if _, err := os.Stat(files.active); !os.IsNotExist(err) {
+	if _, err := os.Stat(files.Active); !os.IsNotExist(err) {
 		t.Fatal("switched signer before the third relay acknowledged overlap")
 	}
 	proof("entry-c", overlap, "", "", nil)
 	advance()
-	next, err := files.load(now)
+	next, err := files.Load(now)
 	if err != nil || next.Leaf.Equal(old) {
 		t.Fatalf("new signer not activated: %v", err)
 	}
@@ -116,8 +116,8 @@ func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {
 	if err != nil || pair.Leaf.CheckSignatureFrom(next.Leaf) != nil {
 		t.Fatalf("gateway still on old CA: %v", err)
 	}
-	past := now.Add(-rotationOverlapAfterSwitch - time.Minute)
-	if err := os.Chtimes(files.active, past, past); err != nil {
+	past := now.Add(-RotationOverlap - time.Minute)
+	if err := os.Chtimes(files.Active, past, past); err != nil {
 		t.Fatal(err)
 	}
 	advance()

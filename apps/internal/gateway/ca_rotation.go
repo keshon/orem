@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"bytes"
@@ -25,24 +25,24 @@ import (
 
 const rotationWindow = 180 * 24 * time.Hour
 const rotationProofAge = 3 * time.Hour
-const rotationOverlapAfterSwitch = 24 * time.Hour
+const RotationOverlap = 24 * time.Hour
 
 type caRotation struct {
 	dir, observations                    string
 	gatewayCert, gatewayKey, gatewayName string
-	signer                               signerFiles
+	signer                               Signer
 	store                                enrollment.Store
 	overlap                              time.Duration
 	lifetime                             time.Duration
 }
 
 func (r caRotation) advance(now time.Time) error {
-	current, err := r.signer.load(now)
+	current, err := r.signer.Load(now)
 	if err != nil {
 		return err
 	}
-	candidatePath := filepath.Join(filepath.Dir(r.signer.active), "rotation-next.pem")
-	if r.signer.active == "" || r.observations == "" || r.store == "" {
+	candidatePath := filepath.Join(filepath.Dir(r.signer.Active), "rotation-next.pem")
+	if r.signer.Active == "" || r.observations == "" || r.store == "" {
 		return errors.New("CA rotation requires atomic signer, gateway observations and enrollment state")
 	}
 	candidate, err := os.ReadFile(candidatePath)
@@ -109,13 +109,13 @@ func (r caRotation) advance(now time.Time) error {
 		if err != nil || !ready {
 			return wait(ready, err, "trust overlap")
 		}
-		return publishCertificate(r.signer.active, candidate)
+		return PublishCertificate(r.signer.Active, candidate)
 	case !bytes.Equal(published, nextRoot):
 		err := r.ensureGateway(next.Leaf)
 		if err != nil {
 			return err
 		}
-		activated, err := os.Stat(r.signer.active)
+		activated, err := os.Stat(r.signer.Active)
 		if err != nil {
 			return err
 		}
@@ -150,7 +150,7 @@ func (r caRotation) prepare(current tls.Certificate, candidatePath string, now t
 	if err != nil {
 		return nil, err
 	}
-	err = publishCertificate(filepath.Join(r.dir, "previous-root.pem"), encodeRoot(current.Leaf))
+	err = PublishCertificate(filepath.Join(r.dir, "previous-root.pem"), encodeRoot(current.Leaf))
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (r caRotation) prepare(current tls.Certificate, candidatePath string, now t
 	if err != nil {
 		return nil, err
 	}
-	err = publishCertificate(candidatePath, candidate)
+	err = PublishCertificate(candidatePath, candidate)
 	if err != nil {
 		return nil, err
 	}
@@ -175,11 +175,11 @@ func publishTrust(gateway, exchange string, trust []byte, signer tls.Certificate
 	if err != nil {
 		return err
 	}
-	err = publishCertificate(gateway, trust)
+	err = PublishCertificate(gateway, trust)
 	if err != nil {
 		return err
 	}
-	return publishCertificate(exchange, data)
+	return PublishCertificate(exchange, data)
 }
 
 func (r caRotation) ensureGateway(root *x509.Certificate) error {
@@ -190,7 +190,7 @@ func (r caRotation) ensureGateway(root *x509.Certificate) error {
 	if pair.Leaf.CheckSignatureFrom(root) == nil {
 		return nil
 	}
-	return renewGatewayWithSigner(r.gatewayCert, r.gatewayKey, r.signer, r.gatewayName, r.lifetime, true)
+	return Renew(r.gatewayCert, r.gatewayKey, r.signer, r.gatewayName, r.lifetime, true)
 }
 
 func (r caRotation) confirmed(bundle []byte, requireObserved bool, now time.Time) (bool, error) {
@@ -209,7 +209,7 @@ func (r caRotation) confirmed(bundle []byte, requireObserved bool, now time.Time
 		}
 		sum := sha256.Sum256(gateway.Leaf.Raw)
 		gatewayID = hex.EncodeToString(sum[:])
-		signer, err = r.signer.load(now)
+		signer, err = r.signer.Load(now)
 		if err != nil {
 			return false, err
 		}

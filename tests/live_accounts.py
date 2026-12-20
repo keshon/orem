@@ -605,7 +605,6 @@ def main():
         (directory / ".env").write_text(settings)
         # ctl resolves its own directory, so the fixture needs a scratch checkout.
         shutil.copy(ROOT / "ctl", directory)
-        shutil.copytree(ROOT / "lib", directory / "lib")
         prepare_ctl(ROOT, directory)
         for command in (("generate",), ("user", "add", "temporary")):
             subprocess.run([args.shell, str(directory / "ctl"), *command],

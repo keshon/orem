@@ -25,6 +25,7 @@ WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/node ./cmd/node
 COPY apps/internal/relay ./internal/relay
+COPY apps/internal/gateway ./internal/gateway
 COPY apps/internal/links ./internal/links
 COPY apps/internal/nodes ./internal/nodes
 COPY apps/internal/nodeinstall ./internal/nodeinstall
@@ -74,6 +75,7 @@ WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
 COPY apps/internal/stackstate ./internal/stackstate
+COPY apps/internal/health ./internal/health
 COPY apps/internal/profiles ./internal/profiles
 COPY apps/internal/controller ./internal/controller
 COPY apps/internal/enrollment ./internal/enrollment

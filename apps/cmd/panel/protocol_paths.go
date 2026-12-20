@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/controller"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -327,7 +328,7 @@ func (p *exitPolicies) cleanupPublishedReplacements() error {
 	if len(pending) == 0 {
 		return nil
 	}
-	routes, err := readExitRoutes(p.registry)
+	routes, err := controller.ReadExitRoutes(p.registry)
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/controller"
 	"io"
 	"net"
 	"net/http"
@@ -200,7 +201,7 @@ func (p *panel) stageReconnect(ctx context.Context, exitID string, args []string
 	if err != nil {
 		return nil, errors.New("the exact route could not be prepared; review Setup again")
 	}
-	routes, err := parseExitRoutes(string(config))
+	routes, err := controller.ParseExitRoutes(string(config))
 	if err != nil {
 		return nil, errors.New("the candidate route configuration is invalid")
 	}

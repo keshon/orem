@@ -3,12 +3,12 @@ package nodeinstall
 import (
 	"bytes"
 	"encoding/pem"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/keshon/orem/apps/internal/nodes"
-	"github.com/keshon/orem/apps/internal/relay"
 )
 
 func TestImportLegacyMasterKeepsIssuerAndPeers(t *testing.T) {
@@ -16,7 +16,7 @@ func TestImportLegacyMasterKeepsIssuerAndPeers(t *testing.T) {
 	state := t.TempDir()
 	source := filepath.Join(root, "fixture-pki")
 	name := "route-gateway.internal"
-	err := relay.EnsureGatewayIdentity(source, name)
+	err := gateway.EnsureIdentity(source, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestImportLegacyMasterKeepsIssuerAndPeers(t *testing.T) {
 	if err != nil || string(raw) != "identity" {
 		t.Fatal("retry replaced imported enrollment state")
 	}
-	err = relay.EnsureGatewayIdentity(filepath.Join(state, "exit", "pki"), name)
+	err = gateway.EnsureIdentity(filepath.Join(state, "exit", "pki"), name)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package main
+package controller
 
 import (
 	"os"
@@ -23,11 +23,11 @@ func TestManagedExitUsesItsRouteGrant(t *testing.T) {
 		"unregistered:u4444444444444444:secret-four:enabled::\n" +
 		"newrelay:u5555555555555555:secret-five:enabled:::second\n" +
 		"newdirect:u6666666666666666:secret-six:enabled:::other-exit\n"
-	routes, err := readExitRoutes(path)
+	routes, err := ReadExitRoutes(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	relayEnabled := routes["remote"].project(registry, true)
+	relayEnabled := routes["remote"].Project(registry, true)
 	want := "allowed:u1111111111111111:secret-one:enabled:::direct\n" +
 		"relay:u2222222222222222:secret-two:enabled:::via-b\n" +
 		"all:u3333333333333333:secret-three:enabled:::direct,via-b,second\n" +
@@ -36,16 +36,16 @@ func TestManagedExitUsesItsRouteGrant(t *testing.T) {
 	if relayEnabled != want {
 		t.Fatal("exit did not receive its own direct and relay grants")
 	}
-	if strings.Contains(routes["remote"].project(registry, false), "via-b") {
+	if strings.Contains(routes["remote"].Project(registry, false), "via-b") {
 		t.Fatal("exit without relay ingress received a relay grant")
 	}
-	if routes["before-routes"].project(registry, true) != registry {
+	if routes["before-routes"].Project(registry, true) != registry {
 		t.Fatal("unattached node policy changed")
 	}
 }
 
 func TestMasterProjectionKeepsGrants(t *testing.T) {
-	routes, err := parseExitRoutes("first 192.0.2.10:443\n# master-exit native master.example.com\n")
+	routes, err := ParseExitRoutes("first 192.0.2.10:443\n# master-exit native master.example.com\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestMasterProjectionKeepsGrants(t *testing.T) {
 		"relay:u2222222222222222:secret-two:enabled:::first\n" +
 		"all:u3333333333333333:secret-three:enabled::\n"
 	want := strings.Replace(registry, "enabled::\n", "enabled:::direct,first\n", 1)
-	if got := routes["native"].project(registry, true); got != want {
+	if got := routes["native"].Project(registry, true); got != want {
 		t.Fatalf("master projection changed grants: %q", got)
 	}
 }

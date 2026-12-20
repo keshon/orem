@@ -281,7 +281,6 @@ def main():
         directory = Path(temp)
         (directory / ".env").write_text("NAIVE_DOMAIN=proxy.example.com\nACME_EMAIL=admin@example.com\n")
         shutil.copy(ROOT / "ctl", directory)
-        shutil.copytree(ROOT / "lib", directory / "lib")
         prepare_ctl(ROOT, directory)
         subprocess.run([args.shell, "ctl", "generate"], cwd=directory, check=True, capture_output=True)
         udp.bind(("127.0.0.1", 0))

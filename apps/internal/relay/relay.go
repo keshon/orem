@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"io"
 	"net"
 	"os"
@@ -38,8 +39,8 @@ func Run(args []string) error {
 	peerKey := flags.String("peer-key-sha256", "", "hex SHA-256 of the entry public key DER (exit mode)")
 	limit := flags.Int("max-connections", 256, "maximum simultaneous connections or datagram sessions")
 	state := flags.String("state", "", "enrollment state directory")
-	gatewayInterval := flags.Duration("gateway-check-interval", gatewayCheckInterval, "time between gateway certificate checks")
-	rotationOverlap := flags.Duration("rotation-overlap", rotationOverlapAfterSwitch, "minimum CA overlap after switching the signer")
+	gatewayInterval := flags.Duration("gateway-check-interval", gateway.CheckInterval, "time between gateway certificate checks")
+	rotationOverlap := flags.Duration("rotation-overlap", gateway.RotationOverlap, "minimum CA overlap after switching the signer")
 	rotation := flags.String("rotation-state", "", "private CA rotation exchange directory")
 	observations := flags.String("relay-observations", "", "directory for authenticated relay certificate observations")
 	route := flags.String("route", "", "enrolled route ID (entry mode)")
@@ -60,7 +61,7 @@ func Run(args []string) error {
 	}
 
 	store := enrollment.Store(*state)
-	signer := signerFiles{cert: *signerCert, key: *signerKey, active: *activeSigner}
+	signer := gateway.Signer{Cert: *signerCert, Key: *signerKey, Active: *activeSigner}
 	switch *mode {
 	case "udp-transit":
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -70,7 +71,7 @@ func Run(args []string) error {
 		if *gatewayInterval <= 0 || *rotationOverlap <= 0 {
 			return errors.New("gateway check interval and CA rollback window must be positive")
 		}
-		runGatewayRenewal(*cert, *key, signer, *serverName, *lifetime, store, *observations, *rotation, *gatewayInterval, *rotationOverlap)
+		gateway.RunRenewal(*cert, *key, signer, *serverName, *lifetime, store, *observations, *rotation, *gatewayInterval, *rotationOverlap)
 		return nil
 	case "renewal-alert-test":
 		if os.Getenv("SMTP_URL") == "" && os.Getenv("TELEGRAM_TOKEN") == "" {
@@ -78,9 +79,9 @@ func Run(args []string) error {
 		}
 		return alerts.Send(context.Background(), "NaiveProxy gateway renewal test")
 	case "renew-gateway":
-		return renewGatewayWithSigner(*cert, *key, signer, *serverName, *lifetime, *force)
+		return gateway.Renew(*cert, *key, signer, *serverName, *lifetime, *force)
 	case "issuer":
-		return serveIssuer(*listen, signerFiles{cert: *cert, key: *key, active: *activeSigner}, store, *lifetime, *rotation, *exitPolicy)
+		return gateway.ServeIssuer(*listen, gateway.Signer{Cert: *cert, Key: *key, Active: *activeSigner}, store, *lifetime, *rotation, *exitPolicy)
 	case "managed":
 		if *limit < 1 || os.Getenv("NODE_POLICY_URL") == "" || os.Getenv("NODE_POLICY_LISTEN_PORTS") == "" {
 			return errors.New("managed mode requires a policy source, explicit listener ports and a positive connection limit")
@@ -143,7 +144,7 @@ func Run(args []string) error {
 	if *mode == "gateway" {
 		relay.store = store
 		if *observations != "" {
-			relay.observations = &relayObservations{dir: *observations, routes: make(map[string]relayObservation)}
+			relay.observations = gateway.NewObservations(*observations)
 		}
 	}
 	return relay.serve(listener, slots)
@@ -202,7 +203,7 @@ type tcpRelay struct {
 	tls          *atomic.Pointer[tls.Config]
 	route        string
 	store        enrollment.Store
-	observations *relayObservations
+	observations *gateway.Observations
 }
 
 func (r tcpRelay) serve(listener net.Listener, slots chan struct{}) error {
@@ -280,7 +281,7 @@ func (r tcpRelay) readRoute(conn *tls.Conn, gateway *x509.Certificate) string {
 		return ""
 	}
 	if r.observations != nil {
-		r.observations.record(route, cert, gateway)
+		r.observations.Record(route, cert, gateway)
 	}
 	return route
 }

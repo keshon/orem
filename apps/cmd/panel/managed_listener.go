@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/keshon/orem/apps/internal/controller"
 	"io"
 	"net/http"
 	"net/netip"
@@ -309,7 +310,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		grants: map[string]string{draft.ID: ""}, probeRegistry: probe.registry,
 	}
 	if draft.Replace != "" {
-		routes, err := readExitRoutes(p.exits.registry)
+		routes, err := controller.ReadExitRoutes(p.exits.registry)
 		if err != nil {
 			http.Error(w, "Could not read the previous route grants.", http.StatusServiceUnavailable)
 			return
@@ -503,7 +504,7 @@ func (p *exitPolicies) discardListener(node string, port uint16, draft listenerD
 	if p.staged != nil && slices.Contains(p.staged.routes, draft.ID) {
 		return errors.New("wait for the current route checks to finish")
 	}
-	routes, err := readExitRoutes(p.registry)
+	routes, err := controller.ReadExitRoutes(p.registry)
 	if err != nil {
 		return errors.New("could not read published routes")
 	}

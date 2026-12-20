@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/controller"
 	"io"
 	"net"
 	"net/http"
@@ -141,7 +142,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		record.Logins = previous.Logins
 	}
 	if err == nil && previous.Node == nil && previous.Relay == nil && input.LegacyRoot != "" {
-		routes, readErr := readExitRoutes(p.exits.registry)
+		routes, readErr := controller.ReadExitRoutes(p.exits.registry)
 		if readErr != nil || routes[id].Host != input.ExitHost || previous.RelayPort != input.GatewayPort {
 			http.Error(w, "Legacy exit migration must retain its hostname and gateway port.", http.StatusConflict)
 			return

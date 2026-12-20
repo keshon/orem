@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/keshon/orem/apps/internal/controller"
 	"net"
 	"net/http"
 	"net/netip"
@@ -90,7 +91,7 @@ func (p *panel) retireListenerIdentity(ctx context.Context, id, route string) er
 		}
 		return p.enrollment.store.Retire(route)
 	}
-	routes, err := readExitRoutes(p.exits.registry)
+	routes, err := controller.ReadExitRoutes(p.exits.registry)
 	if err != nil {
 		return err
 	}
@@ -107,7 +108,7 @@ func (p *panel) relayExit(id string) (relayExit, error) {
 	if p.exits == nil || !exitID.MatchString(id) || id == "local" {
 		return relayExit{}, errors.New("choose a registered exit with an active relay gateway")
 	}
-	routes, err := readExitRoutes(p.exits.registry)
+	routes, err := controller.ReadExitRoutes(p.exits.registry)
 	if err != nil {
 		return relayExit{}, errors.New("could not read exit routes")
 	}

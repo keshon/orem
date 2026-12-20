@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"context"
@@ -13,11 +13,11 @@ import (
 	"github.com/keshon/orem/apps/internal/enrollment"
 )
 
-const gatewayCheckInterval = 24 * time.Hour
+const CheckInterval = 24 * time.Hour
 const gatewayRetryInterval = time.Hour
 const signerWarningWindow = 90 * 24 * time.Hour
 
-func runGatewayRenewal(cert, key string, signer signerFiles, name string, lifetime time.Duration, store enrollment.Store, observations, rotation string, checkInterval, overlap time.Duration) {
+func RunRenewal(cert, key string, signer Signer, name string, lifetime time.Duration, store enrollment.Store, observations, rotation string, checkInterval, overlap time.Duration) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
@@ -30,7 +30,7 @@ func runGatewayRenewal(cert, key string, signer signerFiles, name string, lifeti
 				gatewayName: name, signer: signer, store: store, lifetime: lifetime, overlap: overlap}
 			rotationErr = job.advance(time.Now())
 		}
-		renewal := renewGatewayWithSigner(cert, key, signer, name, lifetime, false)
+		renewal := Renew(cert, key, signer, name, lifetime, false)
 		signerHealth := checkSigner(signer, time.Now())
 		if observations != "" {
 			reportRelayCertificates(ctx, store, observations, &lastRelayAlert, &lastRelayAlertAt)
@@ -49,8 +49,8 @@ func runGatewayRenewal(cert, key string, signer signerFiles, name string, lifeti
 	checkGatewayOnSchedule(ctx, checkInterval, gatewayRetryInterval, check, report)
 }
 
-func checkSigner(signer signerFiles, now time.Time) error {
-	pair, err := signer.load(now)
+func checkSigner(signer Signer, now time.Time) error {
+	pair, err := signer.Load(now)
 	if err != nil {
 		return fmt.Errorf("load relay CA: %w", err)
 	}
@@ -96,7 +96,7 @@ func reportRelayCertificates(ctx context.Context, store enrollment.Store, dir st
 	}
 
 	message := "NaiveProxy relay certificate warning\n" + warning.Error()
-	if *lastAlert == message && now.Sub(*lastAlertAt) < gatewayCheckInterval {
+	if *lastAlert == message && now.Sub(*lastAlertAt) < CheckInterval {
 		return
 	}
 	log.Print(message)

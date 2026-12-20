@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"crypto/sha256"
@@ -29,13 +29,13 @@ type relayObservation struct {
 	retryAfter  time.Time
 }
 
-type relayObservations struct {
+type Observations struct {
 	dir    string
 	mu     sync.Mutex
 	routes map[string]relayObservation
 }
 
-func (o *relayObservations) record(route string, cert, gateway *x509.Certificate) {
+func (o *Observations) Record(route string, cert, gateway *x509.Certificate) {
 	fingerprint := sha256.Sum256(cert.Raw)
 	key := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	current := relayObservation{
@@ -100,4 +100,8 @@ func checkRelayCertificates(store enrollment.Store, dir string, now time.Time) (
 		}
 	}
 	return errors.Join(warnings...), errors.Join(unknown...)
+}
+
+func NewObservations(dir string) *Observations {
+	return &Observations{dir: dir, routes: make(map[string]relayObservation)}
 }

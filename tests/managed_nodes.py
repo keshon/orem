@@ -120,7 +120,6 @@ def exercise(args):
         checkout.mkdir()
         for name in ("ctl", "compose.yaml"):
             shutil.copy(ROOT / name, checkout / name)
-        shutil.copytree(ROOT / "lib", checkout / "lib")
         prepare_ctl(ROOT, checkout)
         (checkout / ".env").write_text("NAIVE_DOMAIN=controller.test\nACME_EMAIL=lab@example.test\nROUTE_ACCESS=on\n")
         run("sh", str(checkout / "ctl"), "generate")

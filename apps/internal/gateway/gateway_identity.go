@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"crypto/ecdsa"
@@ -15,11 +15,11 @@ import (
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
-// EnsureGatewayIdentity creates a complete local issuer and gateway identity atomically.
-func EnsureGatewayIdentity(dir, host string) error {
+// EnsureIdentity creates a complete local issuer and gateway identity atomically.
+func EnsureIdentity(dir, host string) error {
 	_, err := os.Stat(dir)
 	if err == nil {
-		return renewGatewayWithSigner(filepath.Join(dir, "gateway.pem"), filepath.Join(dir, "gateway.key"), signerFiles{cert: filepath.Join(dir, "signer.pem"), key: filepath.Join(dir, "signer.pem"), active: filepath.Join(dir, "active.pem")}, host, 90*24*time.Hour, false)
+		return Renew(filepath.Join(dir, "gateway.pem"), filepath.Join(dir, "gateway.key"), Signer{Cert: filepath.Join(dir, "signer.pem"), Key: filepath.Join(dir, "signer.pem"), Active: filepath.Join(dir, "active.pem")}, host, 90*24*time.Hour, false)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return err

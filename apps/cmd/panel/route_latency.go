@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/health"
 	"net"
 	"net/http"
 	"net/netip"
@@ -113,7 +115,7 @@ func (p *panel) checkRoute(ctx context.Context, route stackstate.Route) routeHea
 	for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
 		credential, err := account.CredentialFor(route, protocol)
 		if err == nil {
-			err = verifyProtocol(ctx, probeCA, route.Host, endpoint.Addr(), *route.Protocols, protocol, credential.Secret)
+			err = health.VerifyProtocol(ctx, probeCA, route.Host, endpoint.Addr(), *route.Protocols, protocol, credential.Secret)
 		}
 		if err != nil {
 			result.Status = "Traffic check failed"
@@ -155,7 +157,7 @@ func (p *exitPolicies) healthProbe(id, physical string) routeProbe {
 	return routeProbe{login: login, password: password, registry: "probe-" + login + ":" + login + ":" + password + ":enabled:::" + grants + "\n"}
 }
 
-func (p *exitPolicies) healthProbeRows(route exitRoute) string {
+func (p *exitPolicies) healthProbeRows(route controller.ExitRoute) string {
 	if len(p.probeKey) == 0 || route.ID == "" {
 		return ""
 	}

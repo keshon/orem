@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"bytes"
@@ -24,8 +24,8 @@ func TestReplaceInactiveRelayKey(t *testing.T) {
 	dir := t.TempDir()
 	state := t.TempDir()
 	store := enrollment.Store(dir)
-	files := signerFiles{cert: filepath.Join(dir, "ca.pem"), key: filepath.Join(dir, "ca.key")}
-	root := makeTestSigner(t, files.cert, files.key, 1)
+	files := Signer{Cert: filepath.Join(dir, "ca.pem"), Key: filepath.Join(dir, "ca.key")}
+	root := makeTestSigner(t, files.Cert, files.Key, 1)
 	const node = "exit-b"
 	control := strings.Repeat("a", 64)
 	public, policyKey, err := ed25519.GenerateKey(rand.Reader)

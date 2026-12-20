@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"log"
 	"net"
 	"net/url"
@@ -125,7 +126,7 @@ func (r *renewal) check(now time.Time) error {
 		if err != nil {
 			return err
 		}
-		err = publishCertificate(r.caPath, identity.Trust.Bundle)
+		err = gateway.PublishCertificate(r.caPath, identity.Trust.Bundle)
 		if err != nil {
 			return err
 		}
@@ -141,7 +142,7 @@ func (r *renewal) check(now time.Time) error {
 		return r.probeDuringRotation(identity.Trust != nil)
 	}
 
-	err = publishCertificate(r.certPath, identity.Certificate)
+	err = gateway.PublishCertificate(r.certPath, identity.Certificate)
 	if err != nil {
 		return err
 	}
@@ -169,21 +170,4 @@ func (r *renewal) probeDuringRotation(pending bool) error {
 		return errors.New("could not send rotation probe route")
 	}
 	return nil
-}
-
-func publishCertificate(path string, pem []byte) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".renew-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.Write(pem)
-	closeErr := file.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(file.Name(), path)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
+	"github.com/keshon/orem/apps/internal/health"
 	"io"
 	"net"
 	"net/netip"
@@ -70,14 +71,14 @@ func TestPublishedProfileContinuity(t *testing.T) {
 		if pin := os.Getenv("OREM_TEST_PUBLIC_KEY_PIN"); pin != "" && protocol != stackstate.VLESS {
 			pins = []string{pin}
 		}
-		local, closeClient, err := startProbeClient(ctx, os.Getenv("SSL_CERT_FILE"), host, entry.Addr(), plan, protocol, link.User.Username(), pins)
+		local, closeClient, err := health.StartClient(ctx, os.Getenv("SSL_CERT_FILE"), host, entry.Addr(), plan, protocol, link.User.Username(), pins)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer closeClient()
 		addr := destination.Addr().As4()
 		socksTarget := binary.BigEndian.AppendUint16(append([]byte{1}, addr[:]...), destination.Port())
-		conn, _, err = socksRequest(ctx, local, 1, socksTarget)
+		conn, _, err = health.SOCKSRequest(ctx, local, 1, socksTarget)
 		if err != nil {
 			t.Fatal(err)
 		}

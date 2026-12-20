@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"context"
@@ -37,7 +37,7 @@ func TestGatewaySchedule(t *testing.T) {
 		}
 		report := func(context.Context, error) { alerts++ }
 
-		checkGatewayOnSchedule(ctx, gatewayCheckInterval, gatewayRetryInterval, check, report)
+		checkGatewayOnSchedule(ctx, CheckInterval, gatewayRetryInterval, check, report)
 		if len(checks) != 3 || checks[0] != 0 || checks[1] != time.Hour || checks[2] != 25*time.Hour || alerts != 1 {
 			t.Fatalf("check times %v, sent %d alerts", checks, alerts)
 		}
@@ -80,7 +80,7 @@ func TestGatewayRenewalUsesExistingKey(t *testing.T) {
 	writeTestPEM(t, cert, "CERTIFICATE", der)
 	writeTestKey(t, key, gateway)
 
-	err = renewGatewayWithSigner(cert, key, signerFiles{cert: caCert, key: caKey}, name, 90*24*time.Hour, false)
+	err = Renew(cert, key, Signer{Cert: caCert, Key: caKey}, name, 90*24*time.Hour, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestGatewayRenewalUsesExistingKey(t *testing.T) {
 	if err != nil || !renewed.Leaf.NotAfter.After(before) || !gateway.PublicKey.Equal(renewed.Leaf.PublicKey) {
 		t.Fatalf("unexpected renewed certificate: %v", err)
 	}
-	err = checkSigner(signerFiles{cert: caCert, key: caKey}, now.Add(11*24*time.Hour))
+	err = checkSigner(Signer{Cert: caCert, Key: caKey}, now.Add(11*24*time.Hour))
 	if err == nil {
 		t.Fatal("expected near-expiry CA warning")
 	}

@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"math/big"
 	"net"
 	"net/http/httptest"
@@ -23,12 +24,17 @@ import (
 func TestPrepareRelayIdentityEnrollsAndAuthenticatesWithoutActivation(t *testing.T) {
 	dir := t.TempDir()
 	state := t.TempDir()
-	files := signerFiles{cert: filepath.Join(dir, "ca.pem"), key: filepath.Join(dir, "ca.key")}
-	root := makeTestSigner(t, files.cert, files.key, 1)
-	pair, err := files.load(time.Now())
+	pki := filepath.Join(dir, "pki")
+	err := gateway.EnsureIdentity(pki, "gateway.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	files := gateway.Signer{Cert: filepath.Join(pki, "signer.pem"), Key: filepath.Join(pki, "signer.pem")}
+	pair, err := files.Load(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := pair.Leaf
 	store := enrollment.Store(dir)
 	const route = "route-a"
 	token, err := store.Invite(route, time.Now())

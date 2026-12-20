@@ -434,7 +434,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Registry unavailable.", http.StatusServiceUnavailable)
 		return
 	}
-	routes, err := readExitRoutes(p.registry)
+	routes, err := controller.ReadExitRoutes(p.registry)
 	if err != nil {
 		http.Error(w, "Exit routing unavailable.", http.StatusServiceUnavailable)
 		return
@@ -461,7 +461,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if catalog.Master.ID == "" && catalog.Host == record.Node.ExitHost {
-			route = masterProjection(catalog)
+			route = controller.MasterProjection(catalog)
 		}
 	}
 	probeRows := p.healthProbeRows(route)
@@ -489,7 +489,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 	if route.ID == "" {
 		registry = filterExitRegistry(registry, record.Logins)
 	}
-	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0) + probeRows, Relay: record.Relay, Links: linkConfig, Forwards: forwards, Engines: engines}
+	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.Project(registry, port != 0) + probeRows, Relay: record.Relay, Links: linkConfig, Forwards: forwards, Engines: engines}
 	if stage != nil && stage.exitID == id && port != 0 && route.ID != "" {
 		snapshot.Registry += stage.probeRegistry
 	}

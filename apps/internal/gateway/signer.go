@@ -1,4 +1,4 @@
-package relay
+package gateway
 
 import (
 	"crypto/tls"
@@ -7,26 +7,26 @@ import (
 	"time"
 )
 
-type signerFiles struct {
-	cert   string
-	key    string
-	active string
+type Signer struct {
+	Cert   string
+	Key    string
+	Active string
 }
 
-func (s signerFiles) load(now time.Time) (tls.Certificate, error) {
+func (s Signer) Load(now time.Time) (tls.Certificate, error) {
 	var pair tls.Certificate
 	var err error
-	if s.active != "" {
+	if s.Active != "" {
 		var bundle []byte
-		bundle, err = os.ReadFile(s.active)
+		bundle, err = os.ReadFile(s.Active)
 		switch {
 		case err == nil:
 			pair, err = tls.X509KeyPair(bundle, bundle)
 		case errors.Is(err, os.ErrNotExist):
-			pair, err = tls.LoadX509KeyPair(s.cert, s.key)
+			pair, err = tls.LoadX509KeyPair(s.Cert, s.Key)
 		}
 	} else {
-		pair, err = tls.LoadX509KeyPair(s.cert, s.key)
+		pair, err = tls.LoadX509KeyPair(s.Cert, s.Key)
 	}
 	if err != nil {
 		return tls.Certificate{}, err
