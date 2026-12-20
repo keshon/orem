@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/keshon/orem/apps/internal/stackstate"
@@ -82,10 +83,26 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Choose a registered exit and enter its DNS hostname.", http.StatusBadRequest)
 			return
 		}
+		p.exits.mu.Lock()
 		record, err := p.exits.load(input.ExitID)
+		online := p.exits.online(input.ExitID)
+		p.exits.mu.Unlock()
 		if err != nil || !record.isExit() || len(record.Logins) == 0 {
 			http.Error(w, "Register the exit and grant access first.", http.StatusConflict)
 			return
+		}
+		if record.Node != nil && record.Node.ExitHost != "" && (host != record.Node.ExitHost || !online || record.Applied == 0) {
+			http.Error(w, "Use the registered exit hostname after the node applies its first policy.", http.StatusConflict)
+			return
+		}
+		if record.Node != nil && record.Node.ExitHost != "" {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			defer cancel()
+			err = p.verifyExitIngress(ctx, record.Node)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 		}
 		p.writeRoute(w, []string{"route", "exit", input.ID, label, input.ExitID, host, strings.Join(record.Logins, ",")})
 		return

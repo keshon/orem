@@ -172,6 +172,7 @@ func (r registeredExit) isExit() bool { return r.Relay == nil || r.Node != nil &
 
 type exitStatus struct {
 	Exit           bool                    `json:"exit,omitempty"`
+	ExitHost       string                  `json:"exitHost,omitempty"`
 	PrivateAddress string                  `json:"privateAddress,omitempty"`
 	ID             string                  `json:"id"`
 	Applied        uint64                  `json:"applied"`
@@ -220,6 +221,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 		status := exitStatus{ID: id, Exit: record.isExit(), Applied: record.Applied, Published: record.Published, Online: p.online(id)}
 		if record.Node != nil {
 			status.PrivateAddress = record.Node.PrivateAddress.String()
+			status.ExitHost = record.Node.ExitHost
 		}
 		if record.Relay != nil {
 			// Setup advertises only the route and upstream. Invitations stay on the private policy channel.

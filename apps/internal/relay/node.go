@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -19,9 +20,10 @@ type nodeRuntime struct {
 	relay       relayRuntime
 	links       *links.Device
 	activeLinks *nodepolicy.LinkConfig
+	startExit   func(context.Context, netip.Addr) error
 }
 
-func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration) error {
+func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, startExit func(context.Context, netip.Addr) error) error {
 	device, err := links.Open(ctx, source.Dir, source.Node)
 	if err != nil {
 		return err
@@ -42,7 +44,7 @@ func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string,
 	source.LinkKey = device.PublicKey
 	source.ListenerPorts = entries.advertisedPorts()
 	source.MultiListener = true
-	runtime := &nodeRuntime{source: source, links: device, relay: relayRuntime{source: source, target: target, entries: entries}}
+	runtime := &nodeRuntime{source: source, links: device, startExit: startExit, relay: relayRuntime{source: source, target: target, entries: entries}}
 	agent.Run(ctx, source, runtime, interval)
 	return nil
 }
@@ -67,6 +69,12 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if r.startExit != nil {
+		err = r.startExit(ctx, saved.Links.Address)
+		if err != nil {
+			return 0, err
+		}
+	}
 	if saved.Relay != nil {
 		return r.relay.Restore(ctx)
 	}
@@ -87,6 +95,12 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 			return err
 		}
 		r.activeLinks = next.Links
+	}
+	if r.startExit != nil {
+		err = r.startExit(ctx, next.Links.Address)
+		if err != nil {
+			return err
+		}
 	}
 	if next.Relay != nil {
 		return r.relay.applySnapshot(ctx, next)

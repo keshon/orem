@@ -34,9 +34,15 @@ COPY apps/internal/exitnode ./internal/exitnode
 COPY apps/internal/transport ./internal/transport
 RUN CGO_ENABLED=0 go build -trimpath -o /orem-node ./cmd/node
 
+FROM ghcr.io/sagernet/sing-box:v1.14.5 AS uot-binary
+
 FROM alpine:3.24 AS route-relay
 RUN apk add --no-cache ca-certificates
 COPY --from=node-builder /orem-node /usr/local/bin/route-relay
+COPY --from=builder /usr/bin/caddy /usr/local/share/orem/orem-caddy
+COPY --from=auth-builder /naive-auth /usr/local/share/orem/orem-auth
+COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/share/orem/orem-uot
+COPY deploy/exit/caddy/connect.caddy deploy/exit/managed/egress.json /usr/local/share/orem/
 ENTRYPOINT ["/usr/local/bin/route-relay"]
 
 FROM golang:1.26-alpine AS panel-builder

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -157,4 +159,30 @@ func (x relayExit) control(ctx context.Context, method, operation, route string,
 		return errors.New("exit relay control request was rejected")
 	}
 	return json.NewDecoder(http.MaxBytesReader(nil, response.Body, 4096)).Decode(dst)
+}
+
+func (p *panel) verifyExitIngress(ctx context.Context, node *registeredNode) error {
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", node.ExitHost)
+	if err != nil || !slices.ContainsFunc(addresses, func(address netip.Addr) bool { return address.Unmap() == node.Address }) {
+		return errors.New("the exit hostname does not resolve to the registered VPS")
+	}
+	endpoint := netip.AddrPortFrom(node.Address, 443)
+	transport, err := p.enrollment.routeProbeTransport(endpoint.String())
+	if err != nil {
+		return err
+	}
+	defer transport.CloseIdleConnections()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+node.ExitHost+"/", nil)
+	if err != nil {
+		return err
+	}
+	response, err := transport.RoundTrip(request)
+	if err != nil {
+		return errors.New("the exit public HTTPS listener is unavailable or has an invalid certificate")
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return errors.New("the exit public HTTPS listener is not ready")
+	}
+	return nil
 }

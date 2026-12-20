@@ -132,7 +132,7 @@
       const id = path.split('/').at(-1);
       if (relays.some(node => node.id === id) || exits.some(node => node.id === id)) return new Response('Node already registered.', { status: 409 });
       if (inputData.firstPort) relays.push({ id, relay: { route: id, address: inputData.address }, online: false, pending: true });
-      if (inputData.gatewayPort) exits.push({ id, applied: 0, published: 0 });
+      if (inputData.gatewayPort) exits.push({ id, exitHost: inputData.exitHost, applied: 0, published: 0 });
       return reply({ id, command: 'orem-node install < registration.json' }, 201);
     }
     if (post && path.startsWith('setup/relays/')) {
@@ -152,7 +152,7 @@
     if (post && path.startsWith('setup/exits/')) {
       const id = path.split('/').at(-1);
       if (exits.some(exit => exit.id === id)) return new Response('Exit already registered.', { status: 409 });
-      exits.push({ id, applied: 0, published: 0 });
+      exits.push({ id, exitHost: inputData.exitHost, applied: 0, published: 0 });
       return reply({ id, policyURL: 'https://proxy.example.com/exit-policy/' + id,
         token: '0'.repeat(64), publicKey: '1'.repeat(64) }, 201);
     }

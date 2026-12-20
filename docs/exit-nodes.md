@@ -1,4 +1,18 @@
-# Exit policy replication
+# Exit nodes
+
+## Install a managed exit
+
+On a dedicated Debian or Ubuntu VPS with systemd, point a DNS hostname to its public IPv4 address. Allow inbound TCP 80 and 443 for the public Caddy listener and certificate issuance, and the selected WireGuard UDP port between nodes. TCP 17442 is the default private gateway port and is bound to the WireGuard address by the agent. The public HTTP ports and the loopback engine ports must be free.
+
+1. In Setup, select **Add node**, choose **Exit** (or **Relay and exit**), enter the public address and hostname, and select the allowed users.
+2. Copy the install command and run it as root on the VPS. The command obtains the controller's node image, installs system dependencies if needed, and starts the native agent through systemd. The Go agent creates its private issuer, gateway identity, Caddy configuration, authorization and UoT engines. Caddy obtains the public TLS certificate automatically. The installation waits for a verified local TLS listener and applied policy.
+3. Refresh node status in Setup and add a direct route. The hostname is filled from the registration. For a relay route, choose the order of the managed relays and the new exit. Setup creates the adjacent private links and checks HTTPS and UoT through the public entry before publishing the profile.
+
+The native service is `orem-node-<id>.service`. Use `systemctl status orem-node-<id>` and `journalctl -u orem-node-<id>` to inspect it. The agent stores its registration, binaries, policy, keys and Caddy certificate state under `/opt/orem/nodes/<id>`. Repeating the same command preserves these identities. The controller need only distribute the updated node image (or a verified image archive) and maintain its policy endpoint, including `POST /exit-policy/<id>/enroll`.
+
+For hosts with existing Traefik or occupied public HTTP ports, keep the existing ingress integration until the managed shared-host adapter is available. The following sections describe the existing Compose deployment and legacy policy registration.
+
+## Exit policy replication (legacy)
 
 An exit can consume a signed registry from a master and keep authorizing
 traffic if the master is unavailable. The authorizer still reads
@@ -50,7 +64,7 @@ data changed. `GET /setup/exits/{id}` reports the latest version the node
 acknowledged. Exit ID and user selection are set at registration. Re-enrollment is not yet available.
 
 Attach the registered exit in **Setup → Add direct route**. Select the
-node and enter its public hostname. The four profiles appear in **Copy
+node and enter its public hostname. The NaiveProxy profile appears in **Copy
 profile** and in the subscription for users who can use that route and
 were selected during registration. Select a node in Setup and use
 **Rename node** in its drawer to change its display name. Existing profile

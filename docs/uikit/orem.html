@@ -235,10 +235,10 @@
         <label>Last TCP port<input id="unified-last-port" type="number" min="1024" max="65535" value="29450" required></label>
       </div>
       <div id="unified-exit-fields" class="route-form-fields" hidden>
-        <label>Existing exit policy state directory<input id="unified-state-dir" placeholder="/srv/orem/exit-state" autocomplete="off"></label>
+        <label>Exit hostname<input id="unified-exit-host" placeholder="exit.example.com" autocomplete="off"></label>
         <label>Exit relay gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
         <fieldset id="unified-exit-users"><legend>Allowed users</legend></fieldset>
-        <p class="heading-note">The exit engine and its gateway must already be running. Use a dedicated policy state directory for this registration.</p>
+        <p class="heading-note">Point the hostname to this VPS. The installer provisions the exit engine, TLS certificates and gateway. TCP 80 and 443 must be available.</p>
       </div>
     </div>
     <div id="unified-node-install" class="route-review" hidden>

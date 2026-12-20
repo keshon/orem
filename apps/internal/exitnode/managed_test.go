@@ -1,0 +1,58 @@
+package exitnode
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/keshon/orem/apps/internal/nodes"
+)
+
+func TestManagedExitACMEConfig(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join("..", "..", "..", "deploy", "exit")
+	assets := map[string]string{"connect.caddy": filepath.Join(root, "caddy", "connect.caddy"), "egress.json": filepath.Join(root, "managed", "egress.json")}
+	for name, source := range assets {
+		raw, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, name), raw, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime := &Managed{registration: nodes.Registration{ExitHost: "exit.example.com"}, assets: dir}
+	err := runtime.writeConfigs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caddy, err := os.ReadFile(filepath.Join(dir, "Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(caddy), ":443, exit.example.com") || !strings.Contains(string(caddy), "https://exit.example.com:9444") {
+		t.Fatal("exit must manage the same public hostname on both TLS listeners")
+	}
+	egress, err := os.ReadFile(filepath.Join(dir, "egress.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(egress), `"listen": "127.0.0.1"`) || !strings.Contains(string(egress), `"0.0.0.0/8"`) {
+		t.Fatal("UoT must bind loopback and retain destination ACLs")
+	}
+
+	binary := os.Getenv("OREM_TEST_CADDY")
+	if binary == "" {
+		return
+	}
+	cmd := exec.Command(binary, "validate", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Caddy validation: %v\n%s", err, output)
+	}
+}

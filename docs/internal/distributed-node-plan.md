@@ -116,9 +116,9 @@ The reproducible Linux test `tests/wireguard_transport.py` uses isolated network
 
 ## Managed node pilot
 
-Setup now registers relay, exit and combined nodes through a common registration API. An invitation enrolls a native Linux agent, which keeps its credentials and applied policy on disk. The agent reconciles authenticated WireGuard peer links for adjacent nodes and binds transit listeners to private addresses. New NaiveProxy routes are published only after the public HTTPS and UoT checks succeed. The existing gateway and policy directory are required for an exit registration at this stage.
+Setup now registers relay, exit and combined nodes through a common registration API. An invitation enrolls a native Linux agent, which keeps its credentials and applied policy on disk. The agent reconciles authenticated WireGuard peer links for adjacent nodes and binds transit listeners to private addresses. New NaiveProxy routes are published only after the public HTTPS and UoT checks succeed. A dedicated exit now starts its own Caddy, authorization, UoT, issuer, gateway and certificate renewal processes from the same native agent installation. The public hostname is pinned in the node registration. A direct route can only be attached once the node acknowledges a policy and its public HTTPS ingress is verified.
 
-The Linux fixture `tests/managed_nodes.py` exercises registration, automatic links, two relays, both probes, failed publication during a middle relay outage, recovery and stable subscription URLs. Fresh exit engine provisioning, existing node migration and public-network acceptance remain part of the delivery sequence below.
+The Linux fixture `tests/managed_nodes.py` exercises registration, automatic links, two relays, both probes, failed publication during a middle relay outage, recovery and stable subscription URLs. The fixture also exercises the exact Setup installation command with systemd, repeated installation, generated exit identities and exit restart. Public ACME issuance, shared-host Traefik integration, existing node migration and public-network acceptance remain part of the delivery sequence below.
 
 ## Delivery sequence
 

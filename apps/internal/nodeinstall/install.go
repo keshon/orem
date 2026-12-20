@@ -5,16 +5,20 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
@@ -37,24 +41,37 @@ func Install(ctx context.Context, input io.Reader) error {
 	if err != nil {
 		return err
 	}
-	for _, tool := range []string{"ip", "systemctl"} {
-		_, err = exec.LookPath(tool)
-		if err != nil {
-			return fmt.Errorf("required host tool %s is unavailable", tool)
-		}
+	_, err = exec.LookPath("systemctl")
+	if err != nil {
+		return errors.New("node installation requires systemd")
 	}
-	if _, err = exec.LookPath("wg"); err != nil {
+	_, ipErr := exec.LookPath("ip")
+	_, wgErr := exec.LookPath("wg")
+	if ipErr != nil || wgErr != nil {
 		_, err = exec.LookPath("apt-get")
 		if err != nil {
-			return errors.New("install wireguard-tools on this host")
+			return errors.New("install iproute2 and wireguard-tools on this host")
 		}
-		err = run(ctx, "apt-get", "install", "-y", "--no-install-recommends", "wireguard-tools")
+		err = run(ctx, "apt-get", "update")
+		if err != nil {
+			return err
+		}
+		err = run(ctx, "apt-get", "install", "-y", "--no-install-recommends", "iproute2", "wireguard-tools")
 		if err != nil {
 			return err
 		}
 	}
 
 	dir := filepath.Join(Base, registration.ID)
+	if registration.ExitHost != "" {
+		_, err = os.Stat(filepath.Join(dir, "registration.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			err = checkExitPorts(registration.GatewayPort)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	err = secureDirectory(dir)
 	if err != nil {
 		return err
@@ -103,6 +120,26 @@ func Install(ctx context.Context, input io.Reader) error {
 	if err != nil {
 		return err
 	}
+	if registration.ExitHost != "" {
+		for _, name := range []string{"orem-caddy", "orem-auth", "orem-uot", "connect.caddy", "egress.json"} {
+			asset, err := os.ReadFile(filepath.Join(filepath.Dir(executable), name))
+			if err != nil {
+				return fmt.Errorf("read exit asset %s: %w", name, err)
+			}
+			target := filepath.Join(dir, name)
+			err = preserve(target, asset)
+			if err != nil {
+				return err
+			}
+			if strings.HasPrefix(name, "orem-") {
+				err = os.Chmod(target, 0700)
+				if err != nil {
+					return err
+				}
+			}
+		}
+	}
+
 	unit := "orem-node-" + registration.ID + ".service"
 	unitPath := filepath.Join("/etc/systemd/system", unit)
 	body := fmt.Sprintf("[Unit]\nDescription=OREM node %s\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nExecStart=%s run -config %s\nRestart=always\nRestartSec=5\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n", registration.ID, binaryPath, path)
@@ -128,7 +165,11 @@ func Install(ctx context.Context, input io.Reader) error {
 			return err
 		}
 	}
-	return run(ctx, "systemctl", "is-active", unit)
+	err = run(ctx, "systemctl", "is-active", unit)
+	if err != nil || registration.ExitHost == "" {
+		return err
+	}
+	return waitExit(ctx, registration)
 }
 
 func preserve(path string, data []byte) error {
@@ -210,4 +251,38 @@ func preserveRegistration(path string, data []byte, registration nodes.Registrat
 		return false, errors.New("node already enrolled")
 	}
 	return true, nodepolicy.WritePrivate(path, data)
+}
+
+func checkExitPorts(gateway uint16) error {
+	for _, endpoint := range []string{":80", ":443", "127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:9444", ":" + strconv.Itoa(int(gateway))} {
+		listener, err := net.Listen("tcp", endpoint)
+		if err != nil {
+			return fmt.Errorf("exit port %s unavailable: %w", endpoint, err)
+		}
+		listener.Close()
+	}
+	return nil
+}
+
+func waitExit(ctx context.Context, registration nodes.Registration) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	key, _ := hex.DecodeString(registration.PublicKey)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		_, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+		if err == nil {
+			conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: registration.ExitHost, MinVersion: tls.VersionTLS12}, NetDialer: &net.Dialer{Timeout: 2 * time.Second}}).DialContext(ctx, "tcp", "127.0.0.1:443")
+			if err == nil {
+				conn.Close()
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("exit has not applied its policy and obtained a trusted TLS certificate; inspect journalctl -u orem-node-" + registration.ID)
+		case <-ticker.C:
+		}
+	}
 }

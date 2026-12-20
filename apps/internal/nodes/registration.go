@@ -4,6 +4,7 @@ package nodes
 import (
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/url"
 	"path"
 	"regexp"
@@ -22,6 +23,8 @@ type Registration struct {
 	LastPort    uint16 `json:"lastPort,omitempty"`
 	GatewayPort uint16 `json:"gatewayPort,omitempty"`
 	StateDir    string `json:"stateDir,omitempty"`
+	ExitHost    string `json:"exitHost,omitempty"`
+	TLSDir      string `json:"tlsDir,omitempty"`
 }
 
 func ValidID(id string) bool { return identifier.MatchString(id) && id != "local" && id != "direct" }
@@ -55,8 +58,21 @@ func (r Registration) Validate() error {
 	if r.StateDir != "" && (!path.IsAbs(r.StateDir) || path.Clean(r.StateDir) != r.StateDir) {
 		return errors.New("state directory must be an absolute, clean path")
 	}
-	if r.GatewayPort != 0 && (r.GatewayPort < 1024 || r.StateDir == "" || !path.IsAbs(r.StateDir)) {
-		return errors.New("exit registration requires its existing policy state directory and gateway port")
+	if r.GatewayPort != 0 && (r.GatewayPort < 1024 || r.ExitHost == "" && r.StateDir == "") {
+		return errors.New("exit registration requires a hostname or existing policy state directory and gateway port")
+	}
+	if r.ExitHost != "" {
+		if r.GatewayPort == 0 || !ValidHost(r.ExitHost) {
+			return errors.New("invalid managed exit hostname")
+		}
+		for _, port := range []uint16{1080, 8081, 8082, 9444} {
+			if r.GatewayPort == port || r.FirstPort != 0 && port >= r.FirstPort && port <= r.LastPort {
+				return errors.New("exit engine and managed listener ports overlap")
+			}
+		}
+	}
+	if r.TLSDir != "" && (r.ExitHost == "" || !path.IsAbs(r.TLSDir) || path.Clean(r.TLSDir) != r.TLSDir || strings.ContainsAny(r.TLSDir, "\r\n\t\"{}")) {
+		return errors.New("invalid exit TLS directory")
 	}
 	if r.GatewayPort != 0 && r.FirstPort != 0 && r.GatewayPort >= r.FirstPort && r.GatewayPort <= r.LastPort {
 		return errors.New("gateway and relay TCP ports overlap")
@@ -65,4 +81,22 @@ func (r Registration) Validate() error {
 		return errors.New("select at least one node capability")
 	}
 	return nil
+}
+
+// ValidHost accepts a DNS hostname suitable for Caddy and public subscriptions.
+func ValidHost(host string) bool {
+	if len(host) > 253 || net.ParseIP(host) != nil || !strings.Contains(host, ".") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

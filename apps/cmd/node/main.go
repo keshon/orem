@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -71,5 +72,11 @@ func runNode(args []string) error {
 	source := nodepolicy.Source{URL: endpoint, Token: registration.Token, Node: registration.ID, Dir: registration.StateDir, Key: ed25519.PublicKey(key), RelayPort: registration.GatewayPort}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	return relay.RunNode(ctx, source, registration.Ports(), *interval)
+	if registration.ExitHost == "" {
+		return relay.RunNode(ctx, source, registration.Ports(), *interval, nil)
+	}
+	engineCtx, stopEngines := context.WithCancel(ctx)
+	runtime := exitnode.NewManaged(registration, filepath.Dir(*path), stopEngines)
+	err = relay.RunNode(engineCtx, source, registration.Ports(), *interval, runtime.Start)
+	return errors.Join(err, runtime.Close())
 }

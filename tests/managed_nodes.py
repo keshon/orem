@@ -22,7 +22,7 @@ from wireguard_transport import run, stop, interrupt
 
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = {"controller": "198.18.55.1", "entry": "198.18.55.2", "middle": "198.18.55.3", "exit": "198.18.55.4"}
-NAMES = "198.18.55.1 controller.test\n198.18.55.4 exit.test example.com\n127.0.0.1 localhost\n"
+NAMES = "198.18.55.1 controller.test example.com\n198.18.55.4 exit.test\n127.0.0.1 localhost\n"
 
 
 def namespace(stack, name):
@@ -54,16 +54,17 @@ def network(stack, prefix):
         run("ip", "-n", fabric, "link", "set", peer, "master", "bridge0")
         run("ip", "-n", fabric, "link", "set", peer, "up")
     run("ip", "-n", result["exit"], "addr", "add", "1.1.1.1/32", "dev", "lo")
+    run("ip", "-n", result["exit"], "addr", "add", "8.8.8.8/32", "dev", "lo")
     return result
 
 
 def certificates(directory):
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=OREM lab TLS",
         "-addext", "subjectAltName=DNS:controller.test,DNS:exit.test,DNS:example.com", "-keyout", str(directory / "tls.key"), "-out", str(directory / "tls.pem"))
-    run("openssl", "req", "-x509", "-newkey", "ed25519", "-nodes", "-days", "90", "-subj", "/CN=OREM lab relay CA",
-        "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign", "-keyout", str(directory / "ca.key"), "-out", str(directory / "ca.pem"))
-    run("openssl", "req", "-new", "-newkey", "ed25519", "-nodes", "-subj", "/CN=exit.test", "-addext", "subjectAltName=DNS:exit.test", "-addext", "extendedKeyUsage=serverAuth", "-keyout", str(directory / "gateway.key"), "-out", str(directory / "gateway.csr"))
-    run("openssl", "x509", "-req", "-in", str(directory / "gateway.csr"), "-CA", str(directory / "ca.pem"), "-CAkey", str(directory / "ca.key"), "-set_serial", "1", "-days", "30", "-copy_extensions", "copy", "-out", str(directory / "gateway.pem"))
+    tls_dir = directory / "tls"
+    tls_dir.mkdir(mode=0o700)
+    shutil.copy(directory / "tls.pem", tls_dir / "cert.pem")
+    shutil.copy(directory / "tls.key", tls_dir / "key.pem")
     run("openssl", "genpkey", "-algorithm", "ED25519", "-out", str(directory / "policy.pem"))
     seed = subprocess.check_output(["openssl", "pkey", "-in", directory / "policy.pem", "-outform", "DER"])[-32:]
     public = subprocess.check_output(["openssl", "pkey", "-in", directory / "policy.pem", "-pubout", "-outform", "DER"])[-32:]
@@ -81,21 +82,20 @@ https://controller.test {{
  {tls}
  reverse_proxy 127.0.0.1:8090
 }}
+https://example.com {{
+ {tls}
+ respond "origin"
+}}
 """.replace("servers { protocols h1 h2 }", "servers {\n protocols h1 h2\n }"))
-    connect = (ROOT / "deploy/exit/caddy/connect.caddy").read_text().replace("auth:8081", "127.0.0.1:8081").replace("uot:1080", "127.0.0.1:1080")
-    config = (ROOT / "deploy/exit/managed/relay.Caddyfile").read_text().replace("import connect.caddy", connect).replace("tls /tls/cert.pem /tls/key.pem", tls).replace("https://:8443", "https://exit.test").replace("enrollment-issuer:8082", "127.0.0.1:8082").replace("auth:8081", "127.0.0.1:8081")
-    config += f"\nhttps://example.com {{\n {tls}\n respond \"origin\"\n}}\n"
-    (directory / "exit.Caddyfile").write_text(config)
-    (directory / "uot.json").write_text(json.dumps({"log":{"level":"warn"},"inbounds":[{"type":"http","tag":"uot","listen":"127.0.0.1","listen_port":1080}],"outbounds":[{"type":"direct","tag":"direct"}]}))
 
 
 DNS = r"""
 import socket,struct
-s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('1.1.1.1',53))
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind((__import__('sys').argv[1],53))
 while True:
  q,a=s.recvfrom(4096)
  if len(q)>=12:
-  reply=q[:2]+b'\x81\x80'+q[4:6]+b'\x00\x01\x00\x00\x00\x00'+q[12:]+b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04\xc6\x12\x37\x04'
+  reply=q[:2]+b'\x81\x80'+q[4:6]+b'\x00\x01\x00\x00\x00\x00'+q[12:]+b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04\xc6\x12\x37\x01'
   s.sendto(reply,a)
 """
 
@@ -113,10 +113,34 @@ def exercise(args):
         shutil.copytree(ROOT / "lib", checkout / "lib")
         (checkout / ".env").write_text("NAIVE_DOMAIN=controller.test\nACME_EMAIL=lab@example.test\nROUTE_ACCESS=on\n")
         run("sh", str(checkout / "ctl"), "generate")
-        state = directory / "exit-state"
-        state.mkdir(mode=0o700)
-        peers = directory / "exit-peers"
-        peers.mkdir(mode=0o700)
+        exit_id = "lab-exit-" + secrets.token_hex(4) if args.installer_image else "exit"
+        install_dir = Path("/opt/orem/nodes") / exit_id
+        state = install_dir / "state" if args.installer_image else directory / "exit-state"
+        if not args.installer_image:
+            state.mkdir(mode=0o700)
+        else:
+            unit = "orem-node-" + exit_id + ".service"
+            unit_file = Path("/etc/systemd/system") / unit
+            dropin = unit_file.with_suffix(".service.d")
+            assert not any(path.exists() for path in (install_dir, unit_file, dropin))
+            dropin.mkdir(mode=0o755)
+            (dropin / "lab.conf").write_text(f"""[Service]
+NetworkNamespacePath=/run/netns/{ns['exit']}
+BindReadOnlyPaths=/etc/netns/{ns['exit']}/hosts:/etc/hosts
+Environment=SSL_CERT_FILE={directory / 'tls.pem'}
+ExecStart=
+ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -interval 1s
+""")
+            def remove_installation():
+                subprocess.run(["systemctl","disable","--now",unit],capture_output=True)
+                unit_file.unlink(missing_ok=True)
+                shutil.rmtree(dropin)
+                subprocess.run(["systemctl","daemon-reload"],check=True)
+                subprocess.run(["systemctl","reset-failed",unit],capture_output=True)
+                if install_dir.exists(): shutil.rmtree(install_dir)
+            stack.callback(remove_installation)
+        for name, source in (("orem-caddy",args.caddy),("orem-auth",args.authorizer),("orem-uot",args.sing_box),("connect.caddy",ROOT/"deploy/exit/caddy/connect.caddy"),("egress.json",ROOT/"deploy/exit/managed/egress.json")):
+            shutil.copy(source,directory/name)
         env = {**os.environ, "SSL_CERT_FILE": str(directory / "tls.pem"), "XDG_DATA_HOME": str(directory / "data"), "XDG_CONFIG_HOME": str(directory / "config")}
 
         def start(role, name, *command):
@@ -147,23 +171,34 @@ def exercise(args):
             return {file.stem:json.loads(file.read_text()) for file in (checkout/".state/exit-policy").glob("*.registration")}
 
         try:
-            start("controller", "panel", args.panel, "-stack", checkout, "-port", "8090", "-public-host", "controller.test", "-exit-policy-key", directory/"policy.key", "-relay-enrollment-url", "https://controller.test/relay-enroll", "-relay-gateway", "controller.test:17442", "-relay-gateway-name", "controller.test", "-relay-image", "orem-test:local", "-relay-probe-ca", directory/"tls.pem")
+            start("controller", "panel", args.panel, "-stack", checkout, "-port", "8090", "-public-host", "controller.test", "-exit-policy-key", directory/"policy.key", "-relay-enrollment-url", "https://controller.test/relay-enroll", "-relay-gateway", "controller.test:17442", "-relay-gateway-name", "controller.test", "-relay-image", args.installer_image or "orem-test:local", "-relay-probe-ca", directory/"tls.pem")
             start("controller", "controller-caddy", args.caddy, "run", "--config", directory/"controller.Caddyfile", "--adapter", "caddyfile")
-            start("exit", "exit-caddy", args.caddy, "run", "--config", directory/"exit.Caddyfile", "--adapter", "caddyfile")
-            start("exit", "authorizer", args.authorizer, "-registry", state/"users", "-enrollment-state", peers, "-exit-policy-state", state)
-            start("exit", "issuer", args.node, "-mode", "issuer", "-listen", "127.0.0.1:8082", "-state", peers, "-cert", directory/"ca.pem", "-key", directory/"ca.key", "-exit-policy-state", state)
-            start("exit", "gateway", args.node, "-mode", "gateway", "-listen", ":17442", "-target", "127.0.0.1:9444", "-state", peers, "-cert", directory/"gateway.pem", "-key", directory/"gateway.key", "-ca", directory/"ca.pem")
-            start("exit", "uot", args.sing_box, "run", "-c", directory/"uot.json")
-            start("exit", "dns", sys.executable, "-c", DNS)
+            start("exit", "dns", sys.executable, "-c", DNS, "1.1.1.1")
+            start("exit", "resolver", sys.executable, "-c", DNS, "8.8.8.8")
             wait(lambda: api("/session", {})[0]==204, "controller did not start")
             wait(lambda: bool(run("ip","netns","exec",ns["entry"],"curl","--silent","--show-error","--fail","--noproxy","*","--max-time","2","--cacert",str(directory/"tls.pem"),"https://controller.test/session")),"controller TLS did not start")
             agents = {}
             for role in ("entry", "middle", "exit"):
                 is_exit = role=="exit"
-                payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29445,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit else "","users":["default"] if is_exit else []}
-                status,body=api("/setup/nodes/"+role,payload)
+                payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29445,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
+                status,body=api("/setup/nodes/"+(exit_id if is_exit else role),payload)
                 assert status==201, (role,status,body)
                 command=json.loads(body)["command"]
+                if is_exit and args.installer_image:
+                    install = ["ip","netns","exec",ns[role],"sh"]
+                    for attempt in range(2):
+                        result = subprocess.run(install,input=command,env=env,text=True,capture_output=True,timeout=210)
+                        if result.returncode:
+                            print(result.stdout,result.stderr,file=sys.stderr)
+                            print(run("journalctl","-u",unit,"-n","80","--no-pager"),file=sys.stderr)
+                            raise RuntimeError(f"exit installation attempt {attempt+1} failed")
+                        if attempt==0:
+                            signin=(state/"node-token").read_bytes()
+                            signer=(state/"exit/pki/signer.pem").read_bytes()
+                        else:
+                            assert (state/"node-token").read_bytes()==signin
+                            assert (state/"exit/pki/signer.pem").read_bytes()==signer
+                    continue
                 registration=json.loads(command.split("<<'OREM_REGISTRATION'\n",1)[1].split("\nOREM_REGISTRATION",1)[0])
                 if not is_exit:
                     node_state=directory/(role+"-state"); node_state.mkdir(mode=0o700)
@@ -171,9 +206,11 @@ def exercise(args):
                 config=directory/(role+".json");config.write_text(json.dumps(registration));config.chmod(0o600)
                 agents[role] = start(role,role+"-agent",args.node,"run","-config",config,"-interval","1s")
             wait(lambda: len(records())==3 and all(record.get("Applied",0)>0 and record.get("node",{}).get("publicKey") for record in records().values()), "nodes did not acknowledge registration")
-            status,body=api("/setup/routes",{"action":"exit","id":"archive","label":"Archive","exitId":"exit","host":"exit.test"})
+            status,body=api("/setup/routes",{"action":"exit","id":"archive","label":"Archive","exitId":exit_id,"host":"exit.test"})
             assert status==204,(status,body)
-            route={"id":"pilot","label":"Private chain","exitId":"exit","hop":HOSTS["entry"]+":29443","transits":[{"node":"middle","hop":HOSTS["middle"]+":29443"}]}
+            assert (state/"exit/pki/gateway.pem").exists(), "exit identity was not provisioned"
+            assert (state/"exit/Caddyfile").exists(), "exit engine was not provisioned"
+            route={"id":"pilot","label":"Private chain","exitId":exit_id,"hop":HOSTS["entry"]+":29443","transits":[{"node":"middle","hop":HOSTS["middle"]+":29443"}]}
             status,body=api("/setup/relays/entry/listener/prepare",route)
             assert status==202,(status,body)
             def entry_ready():
@@ -187,7 +224,7 @@ def exercise(args):
                 peers_raw=run("ip","netns","exec",ns[role],"wg","show","orem0","latest-handshakes").splitlines()
                 assert len(peers_raw)==count and all(line.split()[-1]!="0" for line in peers_raw), (role,peers_raw)
             middle_private=snapshots["middle"]["node"]["privateAddress"]
-            exit_private=snapshots["exit"]["node"]["privateAddress"]
+            exit_private=snapshots[exit_id]["node"]["privateAddress"]
             entry_plan=snapshots["entry"]["Relay"]["listeners"][0]
             middle_plan=snapshots["middle"]["Relay"]["listeners"][0]
             assert entry_plan["identity"]["gateway"]==middle_private+":29443"
@@ -218,6 +255,21 @@ def exercise(args):
             assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
             assert run("sh",str(checkout/"ctl"),"user","link","default","pilot")==profile
             assert HOSTS["entry"]+":29444" in run("sh",str(checkout/"ctl"),"user","link","default","pilot-fail")
+            def healthy(route_id):
+                status,body=api("/setup/routes/"+route_id+"/latency",{})
+                return status==200 and "milliseconds" in json.loads(body)
+            wait(lambda: healthy("archive") and healthy("pilot"),"direct and relay HTTPS not ready")
+            if args.installer_image:
+                run("systemctl","restart",unit)
+            else:
+                stop(agents["exit"])
+                agents["exit"]=start("exit","exit-restored",args.node,"run","-config",directory/"exit.json","-interval","1s")
+            wait(lambda: healthy("archive") and healthy("pilot") and healthy("pilot-fail"),"exit restart did not restore routes",60)
+            assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+            if args.installer_image:
+                assert (state/"node-token").read_bytes()==signin
+                assert (state/"exit/pki/signer.pem").read_bytes()==signer
+                print("PASS: exact Setup install command and repeat invocation; systemd exit restart preserved enrollment and working routes")
             print("PASS: Setup registered three nodes, reconciled adjacent WireGuard links and published two-relay NaiveProxy routes after HTTPS and UoT checks; missing middle blocked publication; restart recovered both routes and subscription URL")
         except BaseException:
             for log in directory.glob("*.log"):
@@ -229,6 +281,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("node","panel","caddy","authorizer","sing-box"):
         parser.add_argument("--"+name,type=lambda path:Path(path).resolve(strict=True),required=True)
+    parser.add_argument("--installer-image",help="test actual Setup installation using an image with exit assets and host systemd")
     args=parser.parse_args()
     if os.geteuid()!=0: parser.error("network namespace lab requires root")
     signal.signal(signal.SIGTERM,interrupt)

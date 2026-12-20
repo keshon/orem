@@ -25,3 +25,14 @@
 !apps/internal/nodepolicy/*.go
 !apps/internal/stackstate/
 !apps/internal/stackstate/*.go
+
+!deploy/
+deploy/*
+!deploy/exit/
+deploy/exit/*
+!deploy/exit/caddy/
+deploy/exit/caddy/*
+!deploy/exit/caddy/connect.caddy
+!deploy/exit/managed/
+deploy/exit/managed/*
+!deploy/exit/managed/egress.json

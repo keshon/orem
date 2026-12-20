@@ -102,16 +102,18 @@ jobs:
           docker run --rm --network none --entrypoint sh tobyxdd/hysteria:v2.14.0 -c 'cat /usr/local/bin/hysteria' > "$scratch/hysteria"
           chmod +x "$scratch/hysteria"
           sudo python3 tests/wireguard_transport.py --node "$scratch/orem-node" --hysteria "$scratch/hysteria"
-      - name: Test Setup provisioning of a private NaiveProxy route
+      - name: Install fresh exit from Setup and test private NaiveProxy routes
         run: |
           scratch=$(mktemp -d)
           trap 'rm -rf "$scratch"' EXIT
           go -C apps build -o "$scratch/orem-node" ./cmd/node
           go -C apps build -o "$scratch/panel" ./cmd/panel
           go -C apps build -o "$scratch/authorizer" ./cmd/authorizer
-          docker build -t orem-caddy-check .
-          docker run --rm --entrypoint sh orem-caddy-check -c 'cat "$(command -v caddy)"' > "$scratch/caddy"
-          docker run --rm --entrypoint sh ghcr.io/sagernet/sing-box:v1.14.5 -c 'cat "$(command -v sing-box)"' > "$scratch/sing-box"
+          docker build --target route-relay -t orem-node-check .
+          docker run --rm --entrypoint cat orem-node-check /usr/local/share/orem/orem-caddy > "$scratch/caddy"
+          docker run --rm --entrypoint cat orem-node-check /usr/local/share/orem/orem-uot > "$scratch/sing-box"
           chmod +x "$scratch/caddy" "$scratch/sing-box"
+          OREM_TEST_CADDY="$scratch/caddy" go -C apps test ./internal/exitnode -run TestManagedExitACMEConfig -count=1
           sudo python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
-            --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box"
+            --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
+            --installer-image orem-node-check

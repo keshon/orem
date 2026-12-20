@@ -289,7 +289,7 @@ function syncNodeCapabilities() {
   $('#unified-exit-fields').hidden = !exit;
   $('#unified-relay-fields').querySelectorAll('input').forEach(input => { input.disabled = !relay; });
   $('#unified-exit-fields').querySelectorAll('input').forEach(input => { input.disabled = !exit; });
-  $('#unified-state-dir').required = exit;
+  $('#unified-exit-host').required = exit;
   $('#unified-gateway-port').required = exit;
 }
 function openUnifiedNode() {
@@ -334,7 +334,7 @@ $('#unified-node-form').addEventListener('submit', async event => {
     firstPort: relay ? Number($('#unified-first-port').value) : 0,
     lastPort: relay ? Number($('#unified-last-port').value) : 0,
     gatewayPort: exit ? Number($('#unified-gateway-port').value) : 0,
-    stateDir: exit ? $('#unified-state-dir').value.trim() : '',
+    exitHost: exit ? $('#unified-exit-host').value.trim().toLowerCase() : '',
     users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
   };
   error.textContent = '';
@@ -502,11 +502,17 @@ function openExitRoute(id) {
   $('#exit-route-node').replaceChildren(...availableExits.map(exit =>
     new Option(nodeLabel(setupConfig, 'exit:' + exit.id, exit.id), exit.id)));
   if (availableExits.some(exit => exit.id === id)) $('#exit-route-node').value = id;
-  $('#exit-route-host').value = '';
+  syncExitRouteHost();
   $('#exit-route-name').value = '';
   $('#exit-route-error').textContent = '';
   exitRouteDialog.showModal();
 }
+function syncExitRouteHost() {
+  const node = availableExits.find(exit => exit.id === $('#exit-route-node').value);
+  $('#exit-route-host').value = node?.exitHost ?? '';
+  $('#exit-route-host').readOnly = Boolean(node?.exitHost);
+}
+$('#exit-route-node').addEventListener('change', syncExitRouteHost);
 $('#add-exit-route').addEventListener('click', () => openExitRoute());
 $('#exit-route-cancel').addEventListener('click', () => exitRouteDialog.close());
 $('#exit-route-form').addEventListener('submit', async event => {

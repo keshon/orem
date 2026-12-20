@@ -28,6 +28,9 @@ type registeredNode struct {
 	PublicKey         string     `json:"publicKey,omitempty"`
 	InvitationHash    string     `json:"invitationHash,omitempty"`
 	InvitationExpires time.Time  `json:"invitationExpires,omitempty"`
+	ExitHost          string     `json:"exitHost,omitempty"`
+	ExitStateDir      string     `json:"exitStateDir,omitempty"`
+	ExitTLSDir        string     `json:"exitTLSDir,omitempty"`
 	GatewayPort       uint16     `json:"gatewayPort,omitempty"`
 	FirstPort         uint16     `json:"firstPort,omitempty"`
 	LastPort          uint16     `json:"lastPort,omitempty"`
@@ -42,6 +45,8 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		LastPort    uint16     `json:"lastPort"`
 		GatewayPort uint16     `json:"gatewayPort"`
 		StateDir    string     `json:"stateDir"`
+		ExitHost    string     `json:"exitHost"`
+		TLSDir      string     `json:"tlsDir"`
 		Users       []string   `json:"users"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
@@ -52,7 +57,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Validate all installer settings before issuing the one-time registration response.
-	registration := nodes.Registration{ID: id, PolicyURL: "https://" + p.exits.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir}
+	registration := nodes.Registration{ID: id, PolicyURL: "https://" + p.exits.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir}
 	err = registration.Validate()
 	if err != nil || input.GatewayPort != 0 && len(input.Users) == 0 || input.GatewayPort == 0 && len(input.Users) != 0 {
 		http.Error(w, "Choose valid capabilities and exit users.", http.StatusBadRequest)
@@ -60,7 +65,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	}
 	p.exits.mu.Lock()
 	defer p.exits.mu.Unlock()
-	record := registeredExit{Node: &registeredNode{Address: input.Address, LinkPort: input.LinkPort, GatewayPort: input.GatewayPort, FirstPort: input.FirstPort, LastPort: input.LastPort}}
+	record := registeredExit{Node: &registeredNode{Address: input.Address, LinkPort: input.LinkPort, GatewayPort: input.GatewayPort, ExitHost: input.ExitHost, ExitStateDir: input.StateDir, ExitTLSDir: input.TLSDir, FirstPort: input.FirstPort, LastPort: input.LastPort}}
 	if input.FirstPort != 0 {
 		record.Relay = &nodepolicy.RelayConfig{Route: id, Address: input.Address.String()}
 	}
@@ -79,7 +84,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	previous, err := p.exits.load(id)
 	if err == nil {
 		node := previous.Node
-		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
+		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.ExitHost != input.ExitHost || node.ExitHost != "" && (node.ExitStateDir != input.StateDir || node.ExitTLSDir != input.TLSDir) || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
 			http.Error(w, "This node ID is already registered.", http.StatusConflict)
 			return
 		}
@@ -121,11 +126,18 @@ func nodeInstallCommand(registration nodes.Registration, enrollment *relayEnroll
 		return "", err
 	}
 	var script strings.Builder
-	script.WriteString("sh <<'OREM_INSTALL'\nset -eu\numask 077\nscratch=$(mktemp -d)\ntrap 'rm -f -- \"$scratch/node\" \"$scratch/image.tar\"; rmdir -- \"$scratch\"' EXIT\n")
+	script.WriteString("sh <<'OREM_INSTALL'\nset -eu\numask 077\nscratch=$(mktemp -d)\ntrap 'rm -f -- \"$scratch/node\" \"$scratch/image.tar\" \"$scratch/orem-caddy\" \"$scratch/orem-auth\" \"$scratch/orem-uot\" \"$scratch/connect.caddy\" \"$scratch/egress.json\"; rmdir -- \"$scratch\"' EXIT\n")
+	script.WriteString("if [ \"$(id -u)\" -ne 0 ]; then printf '%s\\n' 'Run as root.' >&2; exit 1; fi\n")
+	script.WriteString("if ! command -v docker >/dev/null 2>&1; then\n  apt-get update\n  apt-get install -y --no-install-recommends docker.io ca-certificates curl\n  systemctl enable --now docker\nfi\n")
 	if enrollment.ArchiveURL != "" {
 		fmt.Fprintf(&script, "curl --proto '=https' -fsS -o \"$scratch/image.tar\" %s\nprintf '%%s  %%s\\n' %s \"$scratch/image.tar\" | sha256sum --check --status\ndocker load -i \"$scratch/image.tar\"\n", shellWord(enrollment.ArchiveURL), shellWord(enrollment.ArchiveHash))
 	} else {
 		fmt.Fprintf(&script, "docker image inspect %s >/dev/null 2>&1 || docker pull %s\n", shellWord(enrollment.Image), shellWord(enrollment.Image))
+	}
+	if registration.ExitHost != "" {
+		for _, asset := range []string{"orem-caddy", "orem-auth", "orem-uot", "connect.caddy", "egress.json"} {
+			fmt.Fprintf(&script, "docker run --rm --network none --entrypoint cat %s /usr/local/share/orem/%s > \"$scratch/%s\"\n", shellWord(enrollment.Image), asset, asset)
+		}
 	}
 	fmt.Fprintf(&script, "docker run --rm --network none --entrypoint cat %s /usr/local/bin/route-relay > \"$scratch/node\"\nchmod 700 \"$scratch/node\"\n\"$scratch/node\" install <<'OREM_REGISTRATION'\n%s\nOREM_REGISTRATION\nOREM_INSTALL\n", shellWord(enrollment.Image), data)
 	return script.String(), nil
