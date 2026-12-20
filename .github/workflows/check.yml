@@ -26,6 +26,18 @@ jobs:
         run: |
           go test ./...
           go vet ./...
+      - name: Test Hysteria through private UDP relay chain
+        run: |
+          if ! command -v wg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends wireguard-tools
+          fi
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          go -C apps build -o "$scratch/orem-node" ./cmd/node
+          docker run --rm --network none --entrypoint sh tobyxdd/hysteria:v2.14.0 -c 'cat /usr/local/bin/hysteria' > "$scratch/hysteria"
+          chmod +x "$scratch/hysteria"
+          sudo python3 tests/wireguard_transport.py --node "$scratch/orem-node" --hysteria "$scratch/hysteria"
       - name: Check generated panel preview
         run: |
           python3 docs/uikit/sync-panel-preview.py

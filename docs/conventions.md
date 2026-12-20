@@ -116,6 +116,16 @@ different route during connection and renewal. It also checks gateway
 certificate reload, overlapping CA bundles, and new handshakes after the
 old CA is removed while the original streams remain open.
 
+Run the isolated Hysteria transport test on a Linux host with root access,
+WireGuard, iproute2, OpenSSL and curl. Supply the official Hysteria 2 binary
+and the built node executable. The fixture creates and removes its own
+network namespaces, with no public listeners.
+
+```sh
+go -C apps build -o /tmp/orem-node ./cmd/node
+sudo python3 tests/wireguard_transport.py --node /tmp/orem-node --hysteria /path/to/hysteria
+```
+
 Keep the forwardproxy reference pinned to a reviewed commit on its `naive`
 branch. A stock Caddy image or the original forwardproxy module is not a substitute
 for the padding-enabled fork. After dependency changes, repeat image build and
