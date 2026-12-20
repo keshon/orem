@@ -19,11 +19,18 @@ type nodeRuntime struct {
 	relay       relayRuntime
 	links       *links.Device
 	activeLinks *nodepolicy.LinkConfig
-	startExit   func(context.Context, netip.Addr, nodepolicy.Snapshot) error
+	exit        ExitRuntime
 	forwards    map[forwardKey]*forwardSocket
 }
 
-func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, startExit func(context.Context, netip.Addr, nodepolicy.Snapshot) error) error {
+// ExitRuntime stages candidate engines and retires old engines at publication.
+type ExitRuntime interface {
+	Prepare(context.Context, netip.Addr, nodepolicy.Snapshot) error
+	Reconcile(context.Context, netip.Addr, nodepolicy.Snapshot) error
+	Commit(nodepolicy.Snapshot)
+}
+
+func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, exit ExitRuntime) error {
 	device, err := links.Open(ctx, source.Dir, source.Node)
 	if err != nil {
 		return err
@@ -44,7 +51,7 @@ func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string,
 	source.LinkKey = device.PublicKey
 	source.ListenerPorts = entries.advertisedPorts()
 	source.MultiListener = true
-	runtime := &nodeRuntime{source: source, links: device, startExit: startExit, relay: relayRuntime{source: source, target: target, entries: entries}}
+	runtime := &nodeRuntime{source: source, links: device, exit: exit, relay: relayRuntime{source: source, target: target, entries: entries}}
 	defer func() {
 		for _, socket := range runtime.forwards {
 			socket.close()
@@ -75,8 +82,8 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	var failures error
-	if r.startExit != nil {
-		failures = r.startExit(ctx, saved.Links.Address, saved)
+	if r.exit != nil {
+		failures = r.exit.Reconcile(ctx, saved.Links.Address, saved)
 	}
 	failures = errors.Join(failures, r.reconcileForwards(ctx, saved))
 	if saved.Relay != nil {
@@ -110,8 +117,8 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 				// There is no committed policy on a fresh node. Retire any
 				// candidate listeners and engines before retrying enrollment.
 				r.relay.entries.close()
-				if r.startExit != nil && r.activeLinks != nil {
-					recoveryErr = r.startExit(ctx, r.activeLinks.Address, nodepolicy.Snapshot{})
+				if r.exit != nil && r.activeLinks != nil {
+					recoveryErr = r.exit.Reconcile(ctx, r.activeLinks.Address, nodepolicy.Snapshot{})
 				}
 				recoveryErr = errors.Join(recoveryErr, r.reconcileForwards(ctx, nodepolicy.Snapshot{}))
 			}
@@ -140,20 +147,30 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 			}
 		}()
 	}
-	if r.startExit != nil {
-		err = r.startExit(ctx, next.Links.Address, next)
+	forwards, err := r.stageForwards(next)
+	if err != nil {
+		r.discardForwards(forwards)
+		return err
+	}
+	defer func() {
+		if err != nil {
+			r.discardForwards(forwards)
+		}
+	}()
+	if r.exit != nil {
+		err = r.exit.Prepare(ctx, next.Links.Address, next)
 		if err != nil {
 			return err
 		}
-	}
-	err = r.reconcileForwards(ctx, next)
-	if err != nil {
-		return err
 	}
 	err = r.source.Commit(candidate)
 	if err != nil {
 		return err
 	}
 	r.relay.entries.activate(entries)
+	r.activateForwards(ctx, forwards)
+	if r.exit != nil {
+		r.exit.Commit(next)
+	}
 	return nodepolicy.WriteRegistry(r.source.Dir, next)
 }

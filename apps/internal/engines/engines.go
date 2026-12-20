@@ -32,13 +32,20 @@ type Routes struct {
 }
 
 type routeEngine struct {
+	config           Config
+	dir              string
 	plan             nodepolicy.Engine
 	address          netip.Addr
 	reality, trojan  Xray
 	hysteria         *Hysteria
-	processes        []*engineProcess
+	xrayProcess      *engineProcess
+	hysteriaProcess  *engineProcess
 	auth             *http.Server
+	authAddress      string
+	authDone         chan struct{}
 	lastRegistry     string
+	needsApply       bool
+	dirty            bool
 	xrayCounters     counters
 	hysteriaCounters counters
 }
@@ -60,6 +67,9 @@ func startProcess(ctx context.Context, binary string, args ...string) (*enginePr
 }
 
 func (p *engineProcess) alive() bool {
+	if p == nil {
+		return false
+	}
 	select {
 	case <-p.done:
 		return false
@@ -69,6 +79,9 @@ func (p *engineProcess) alive() bool {
 }
 
 func (p *engineProcess) close() {
+	if p == nil {
+		return
+	}
 	_ = p.command.Process.Kill()
 	<-p.done
 }
@@ -80,43 +93,79 @@ func (r *Routes) Close() {
 	}
 }
 
-func (r *Routes) Apply(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+func (r *Routes) Prepare(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+	_, err := r.apply(ctx, address, policy)
+	return err
+}
+
+func (r *Routes) Reconcile(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+	failed, err := r.apply(ctx, address, policy)
+	for _, id := range failed {
+		engine := r.active[id]
+		if engine != nil && (engine.dirty || engine.lastRegistry != "" && engine.lastRegistry != policy.Registry) {
+			// If the old grants cannot be confirmed after a partially applied
+			// candidate, fail closed for that route and recreate it on retry.
+			engine.close()
+			delete(r.active, id)
+		}
+	}
+	r.Commit(policy)
+	return err
+}
+
+func (r *Routes) apply(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) ([]string, error) {
 	if r.active == nil {
 		r.active = make(map[string]*routeEngine)
 	}
-	seen := make(map[string]bool, len(policy.Engines))
+	binds := make(map[string]netip.Addr, len(policy.Engines))
 	for _, plan := range policy.Engines {
-		if (plan.Route != "direct" && !enrollment.ValidRoute(plan.Route)) || seen[plan.Route] || plan.RealityPort < 1024 || plan.TrojanPort < 1024 || plan.HysteriaPort < 1024 || plan.RealityPort == plan.TrojanPort {
-			return errors.New("invalid route engine plan")
+		if (plan.Route != "direct" && !enrollment.ValidRoute(plan.Route)) || binds[plan.Route].IsValid() || plan.RealityPort < 1024 || plan.TrojanPort < 1024 || plan.HysteriaPort < 1024 || plan.RealityPort == plan.TrojanPort {
+			return nil, errors.New("invalid route engine plan")
 		}
-		seen[plan.Route] = true
 		bind := address
 		if plan.Bind.IsValid() {
 			if !plan.Bind.Is4() || plan.Bind.IsUnspecified() {
-				return errors.New("invalid public engine bind")
+				return nil, errors.New("invalid public engine bind")
 			}
 			bind = plan.Bind
 		}
 		engine := r.active[plan.Route]
 		if engine != nil && (engine.plan != plan || engine.address != bind) {
-			return fmt.Errorf("retire the previous engine for route %s first", plan.Route)
+			return nil, fmt.Errorf("retire the previous engine for route %s first", plan.Route)
 		}
-		if engine != nil && !engine.alive() {
-			engine.close()
-			delete(r.active, plan.Route)
-			engine = nil
-		}
+		binds[plan.Route] = bind
+	}
+	var failures error
+	var failed []string
+	for _, plan := range policy.Engines {
+		engine := r.active[plan.Route]
 		if engine == nil {
 			var err error
-			engine, err = r.start(ctx, bind, plan)
+			engine, err = r.start(ctx, binds[plan.Route], plan)
 			if err != nil {
-				return fmt.Errorf("route %s: %w", plan.Route, err)
+				failed = append(failed, plan.Route)
+				failures = errors.Join(failures, fmt.Errorf("route %s: %w", plan.Route, err))
+				continue
 			}
 			r.active[plan.Route] = engine
+		} else if err := engine.recover(ctx); err != nil {
+			failed = append(failed, plan.Route)
+			failures = errors.Join(failures, fmt.Errorf("route %s: %w", plan.Route, err))
+			continue
 		}
 		if err := engine.apply(ctx, policy.Registry); err != nil {
-			return fmt.Errorf("route %s: %w", plan.Route, err)
+			failed = append(failed, plan.Route)
+			failures = errors.Join(failures, fmt.Errorf("route %s: %w", plan.Route, err))
 		}
+	}
+	return failed, failures
+}
+
+// Commit retires engines only after the durable policy has been published.
+func (r *Routes) Commit(policy nodepolicy.Snapshot) {
+	seen := make(map[string]bool, len(policy.Engines))
+	for _, plan := range policy.Engines {
+		seen[plan.Route] = true
 	}
 	for id, engine := range r.active {
 		if !seen[id] {
@@ -124,34 +173,24 @@ func (r *Routes) Apply(ctx context.Context, address netip.Addr, policy nodepolic
 			delete(r.active, id)
 		}
 	}
-	return nil
-}
-
-func (r *routeEngine) alive() bool {
-	for _, p := range r.processes {
-		if !p.alive() {
-			return false
-		}
-	}
-	return true
 }
 
 func (r *routeEngine) close() {
-	for _, p := range r.processes {
-		p.close()
-	}
+	r.xrayProcess.close()
+	r.hysteriaProcess.close()
 	if r.auth != nil {
 		_ = r.auth.Close()
+		<-r.authDone
 	}
 }
 
 func (r *routeEngine) apply(ctx context.Context, registry string) error {
-	if r.lastRegistry == registry && registry != "" {
+	if r.lastRegistry == registry && registry != "" && !r.needsApply && !r.dirty {
 		return nil
 	}
 	// An interrupted update may have changed one engine. Force the next
 	// reconciliation to restore all credentials even if the old registry returns.
-	r.lastRegistry = ""
+	r.dirty = true
 	allowed := map[stackstate.Protocol]map[string]string{stackstate.VLESS: {}, stackstate.Trojan: {}, stackstate.Hysteria2: {}}
 	for row := range strings.SplitSeq(registry, "\n") {
 		a := stackstate.ParseAccount(row)
@@ -183,86 +222,150 @@ func (r *routeEngine) apply(ctx context.Context, registry string) error {
 		return err
 	}
 	r.lastRegistry = registry
+	r.dirty, r.needsApply = false, false
 	return nil
 }
 
 func (r *Routes) start(ctx context.Context, address netip.Addr, plan nodepolicy.Engine) (*routeEngine, error) {
-	cert, key := r.Config.Certificate, r.Config.Certificate
 	dir := filepath.Join(r.Config.State, "engines", plan.Route)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	engine := &routeEngine{plan: plan, address: address, xrayCounters: newCounters(), hysteriaCounters: newCounters()}
+	engine := &routeEngine{config: r.Config, dir: dir, plan: plan, address: address}
 	success := false
 	defer func() {
 		if !success {
 			engine.close()
 		}
 	}()
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return nil, err
+	}
+	engine.hysteria = &Hysteria{Secret: hex.EncodeToString(secret[:])}
+	err := engine.recover(ctx)
+	if err != nil {
+		return nil, err
+	}
+	success = true
+	return engine, nil
+}
+
+func (r *routeEngine) recover(ctx context.Context) error {
+	var failures error
+	if !r.xrayProcess.alive() {
+		r.needsApply = true
+		failures = r.startXray(ctx)
+	}
+	authErr := r.recoverAuth()
+	failures = errors.Join(failures, authErr)
+	if authErr == nil && !r.hysteriaProcess.alive() {
+		r.needsApply = true
+		failures = errors.Join(failures, r.startHysteria(ctx))
+	}
+	return failures
+}
+
+func (r *routeEngine) recoverAuth() error {
+	if r.auth != nil {
+		select {
+		case <-r.authDone:
+		default:
+			return nil
+		}
+	}
+	address := r.authAddress
+	if address == "" {
+		address = "127.0.0.1:0"
+	}
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	r.authAddress = listener.Addr().String()
+	server := &http.Server{Handler: r.hysteria, ReadHeaderTimeout: 5 * time.Second}
+	done := make(chan struct{})
+	r.auth, r.authDone = server, done
+	go func() {
+		defer close(done)
+		_ = server.Serve(listener)
+	}()
+	return nil
+}
+
+func (r *routeEngine) startXray(ctx context.Context) error {
 	api, err := freeAddress()
 	if err != nil {
-		return nil, err
+		return err
 	}
+	path := filepath.Join(r.dir, "xray.json")
+	config := xrayConfig(r.address, r.plan, api, r.config.Host, r.config.Fallback, r.config.Certificate, r.config.Certificate)
+	if err = writeConfig(path, config); err != nil {
+		return err
+	}
+	binary := filepath.Join(r.config.Assets, "orem-xray")
+	process, err := startProcess(ctx, binary, "run", "-config", path)
+	if err != nil {
+		return err
+	}
+	err = waitProcess(ctx, process, api, netip.AddrPortFrom(r.address, r.plan.RealityPort).String(), netip.AddrPortFrom(r.address, r.plan.TrojanPort).String())
+	if err != nil {
+		process.close()
+		return err
+	}
+	r.xrayProcess = process
+	r.reality = Xray{Binary: binary, Address: api, Tag: "reality", Protocol: "vless"}
+	r.trojan = Xray{Binary: binary, Address: api, Tag: "trojan", Protocol: "trojan"}
+	r.xrayCounters = newCounters()
+	return nil
+}
+
+func (r *routeEngine) startHysteria(ctx context.Context) error {
 	stats, err := freeAddress()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	path := filepath.Join(r.dir, "hysteria.json")
+	config := hysteriaConfig(r.address, r.plan.HysteriaPort, r.config.Certificate, r.config.Certificate, "http://"+r.authAddress+"/auth", stats, r.hysteria.Secret)
+	if err = writeConfig(path, config); err != nil {
+		return err
+	}
+	process, err := startProcess(ctx, filepath.Join(r.config.Assets, "orem-hysteria"), "server", "-c", path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var secret [32]byte
-	if _, err = rand.Read(secret[:]); err != nil {
-		listener.Close()
-		return nil, err
-	}
-	engine.hysteria = &Hysteria{ControlURL: "http://" + stats, Secret: hex.EncodeToString(secret[:])}
-	engine.auth = &http.Server{Handler: engine.hysteria, ReadHeaderTimeout: 5 * time.Second}
-	go engine.auth.Serve(listener)
-	binary := filepath.Join(r.Config.Assets, "orem-xray")
-	engine.reality = Xray{Binary: binary, Address: api, Tag: "reality", Protocol: "vless"}
-	engine.trojan = Xray{Binary: binary, Address: api, Tag: "trojan", Protocol: "trojan"}
-	xray := xrayConfig(address, plan, api, r.Config.Host, r.Config.Fallback, cert, key)
-	xp := filepath.Join(dir, "xray.json")
-	if err = writeConfig(xp, xray); err != nil {
-		return nil, err
-	}
-	process, err := startProcess(ctx, binary, "run", "-config", xp)
+	err = waitProcess(ctx, process, stats)
 	if err != nil {
-		return nil, err
+		process.close()
+		return err
 	}
-	engine.processes = append(engine.processes, process)
-	hy := hysteriaConfig(address, plan.HysteriaPort, cert, key, "http://"+listener.Addr().String()+"/auth", stats, engine.hysteria.Secret)
-	hp := filepath.Join(dir, "hysteria.json")
-	if err = writeConfig(hp, hy); err != nil {
-		return nil, err
-	}
-	process, err = startProcess(ctx, filepath.Join(r.Config.Assets, "orem-hysteria"), "server", "-c", hp)
-	if err != nil {
-		return nil, err
-	}
-	engine.processes = append(engine.processes, process)
+	r.hysteriaProcess = process
+	r.hysteria.ControlURL = "http://" + stats
+	r.hysteriaCounters = newCounters()
+	return nil
+}
+
+func waitProcess(ctx context.Context, process *engineProcess, endpoints ...string) error {
 	wait, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	for _, endpoint := range []string{api, stats, netip.AddrPortFrom(address, plan.RealityPort).String(), netip.AddrPortFrom(address, plan.TrojanPort).String()} {
+	for _, endpoint := range endpoints {
 		for {
 			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(wait, "tcp", endpoint)
 			if err == nil {
 				conn.Close()
 				break
 			}
-			if !engine.alive() {
-				return nil, errors.New("protocol engine exited during startup")
+			if !process.alive() {
+				return errors.New("protocol engine exited during startup")
 			}
 			select {
 			case <-wait.Done():
-				return nil, fmt.Errorf("protocol listener %s not ready", endpoint)
+				return fmt.Errorf("protocol listener %s not ready", endpoint)
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
 	}
-	success = true
-	return engine, nil
+	return nil
 }
 
 func freeAddress() (string, error) {

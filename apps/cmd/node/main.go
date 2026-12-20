@@ -83,6 +83,6 @@ func runNode(args []string) error {
 		return err
 	}
 	runtime := exitnode.NewManaged(registration, nodeinstall.AssetDirectory(*path, executable), stopEngines)
-	err = relay.RunNode(engineCtx, source, registration.Ports(), *interval, runtime.Apply)
+	err = relay.RunNode(engineCtx, source, registration.Ports(), *interval, runtime)
 	return errors.Join(err, runtime.Close())
 }

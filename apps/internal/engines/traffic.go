@@ -47,26 +47,26 @@ func (c *counters) observe(raw map[string]uint64) {
 func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 	var failures []error
 	for _, engine := range r.active {
-		if !engine.alive() {
-			continue
+		if engine.xrayProcess.alive() {
+			sample, cancel := context.WithTimeout(ctx, 2*time.Second)
+			xray, err := engine.reality.readTraffic(sample)
+			cancel()
+			if err == nil {
+				engine.xrayCounters.observe(xray)
+				err = ledger.Observe("xray", engine.xrayCounters.report)
+			}
+			failures = append(failures, err)
 		}
-		sample, cancel := context.WithTimeout(ctx, 2*time.Second)
-		xray, err := engine.reality.readTraffic(sample)
-		cancel()
-		if err == nil {
-			engine.xrayCounters.observe(xray)
-			err = ledger.Observe("xray", engine.xrayCounters.report)
+		if engine.hysteriaProcess.alive() {
+			sample, cancel := context.WithTimeout(ctx, 2*time.Second)
+			hysteria, err := engine.hysteria.readTraffic(sample)
+			cancel()
+			if err == nil {
+				engine.hysteriaCounters.observe(hysteria)
+				err = ledger.Observe("hysteria", engine.hysteriaCounters.report)
+			}
+			failures = append(failures, err)
 		}
-		failures = append(failures, err)
-
-		sample, cancel = context.WithTimeout(ctx, 2*time.Second)
-		hysteria, err := engine.hysteria.readTraffic(sample)
-		cancel()
-		if err == nil {
-			engine.hysteriaCounters.observe(hysteria)
-			err = ledger.Observe("hysteria", engine.hysteriaCounters.report)
-		}
-		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
 }

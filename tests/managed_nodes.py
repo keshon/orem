@@ -492,27 +492,35 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 rule = ["OUTPUT", "-p", "tcp", "-d", HOSTS["controller"], "--dport", "443", "-j", "REJECT"]
                 run(*firewall, "-A", *rule)
                 try:
-                    killed = set()
-                    for pid in run("ip", "netns", "pids", ns["exit"]).split():
-                        try:
-                            binary = Path(os.readlink(f"/proc/{pid}/exe")).name
-                        except FileNotFoundError:
-                            continue
-                        if binary in ("orem-xray", "orem-hysteria"):
-                            os.kill(int(pid), signal.SIGKILL)
-                            killed.add(binary)
-                    assert killed == {"orem-xray", "orem-hysteria"}, killed
-                    deadline = time.monotonic() + 55
-                    while True:
-                        try:
-                            verify(control)
-                            verify(direct_profiles)
-                            break
-                        except AssertionError:
-                            if time.monotonic() > deadline:
-                                raise
-                            time.sleep(.5)
-                    print("PASS: local engines recovered all four public profiles while the controller was unreachable")
+                    def engine_pids():
+                        pids = {"orem-xray": set(), "orem-hysteria": set()}
+                        for pid in run("ip", "netns", "pids", ns["exit"]).split():
+                            try:
+                                binary = Path(os.readlink(f"/proc/{pid}/exe")).name
+                            except FileNotFoundError:
+                                continue
+                            if binary in pids:
+                                pids[binary].add(int(pid))
+                        return pids
+                    for failed, surviving in (("orem-xray", "orem-hysteria"), ("orem-hysteria", "orem-xray")):
+                        before = engine_pids()
+                        assert before[failed] and before[surviving]
+                        for pid in before[failed]:
+                            os.kill(pid, signal.SIGKILL)
+                        deadline = time.monotonic() + 55
+                        while True:
+                            try:
+                                verify(control)
+                                verify(direct_profiles)
+                                break
+                            except AssertionError:
+                                if time.monotonic() > deadline:
+                                    raise
+                                time.sleep(.5)
+                        after = engine_pids()
+                        assert after[surviving] == before[surviving], "a healthy protocol engine was restarted"
+                        assert len(after[failed]) == len(before[failed]) and after[failed].isdisjoint(before[failed]), "failed engine was not repaired"
+                    print("PASS: each failed engine recovered without restarting the healthy protocol while the controller was unreachable")
                 finally:
                     run(*firewall, "-D", *rule)
                 # Reconfigure the same logical route with a separate physical generation.
@@ -604,8 +612,18 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 wait(lambda: api("/session", {})[0]==204, "restored controller did not start")
                 wait(lambda: records()[exit_id]["Applied"] > advanced and records()[exit_id]["Applied"] == records()[exit_id]["Published"], "restored controller could not advance the policy version", 60)
                 assert run("sh", str(checkout/"ctl"), "user", "subscription", "default") == subscription
-                verify(direct_profiles)
-                verify(neighbor)
+                # The acknowledged registry is live. Wait for old revoked
+                # QUIC sessions to finish closing, then verify fresh clients.
+                deadline = time.monotonic() + 45
+                while True:
+                    try:
+                        verify(direct_profiles)
+                        verify(neighbor)
+                        break
+                    except AssertionError:
+                        if time.monotonic() > deadline:
+                            raise
+                        time.sleep(.5)
                 print("PASS: encrypted controller restore advanced node policy versions and preserved subscription identity and all protocols")
             print("PASS: Setup registered three nodes, reconciled adjacent WireGuard links and published two-relay NaiveProxy routes after HTTPS and UoT checks; missing middle blocked publication; restart recovered both routes and subscription URL")
         except BaseException:

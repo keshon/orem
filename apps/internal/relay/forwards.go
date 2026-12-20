@@ -29,6 +29,11 @@ type forwardKey struct {
 	udp  bool
 }
 
+type forwardStage struct {
+	sockets map[forwardKey]*forwardSocket
+	plans   map[forwardKey]nodepolicy.Forward
+}
+
 func (s *forwardSocket) close() {
 	if s.cancel != nil {
 		s.cancel()
@@ -41,8 +46,15 @@ func (s *forwardSocket) close() {
 	}
 }
 
-// reconcileForwards stages new sockets before releasing the previously applied listeners.
 func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy.Snapshot) error {
+	stage, err := r.stageForwards(snapshot)
+	r.activateForwards(ctx, stage)
+	return err
+}
+
+// stageForwards reserves new sockets without changing active targets or closing
+// existing sockets. The caller activates them only after policy publication.
+func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage, error) {
 	for plan, socket := range r.forwards {
 		select {
 		case <-socket.done:
@@ -52,33 +64,26 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 		}
 	}
 	plans := snapshot.Forwards
-	next := make(map[forwardKey]*forwardSocket, len(plans))
-	targets := make(map[forwardKey]nodepolicy.Forward, len(plans))
-	committed := false
-	defer func() {
-		if !committed {
-			for plan, socket := range next {
-				if r.forwards[plan] == nil {
-					socket.close()
-				}
-			}
-		}
-	}()
+	stage := forwardStage{sockets: make(map[forwardKey]*forwardSocket, len(plans)), plans: make(map[forwardKey]nodepolicy.Forward, len(plans))}
+	var failures error
 	for _, plan := range plans {
 		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !links.Pool.Contains(plan.Target.Addr()) || plan.Target.Port() == 0 || plan.Bind == plan.Target {
-			return errors.New("invalid private protocol forwarding plan")
+			failures = errors.Join(failures, errors.New("invalid private protocol forwarding plan"))
+			continue
 		}
 		bind, err := forwardBind(plan.Bind, snapshot)
 		if err != nil {
-			return err
+			failures = errors.Join(failures, err)
+			continue
 		}
 		key := forwardKey{bind: bind, udp: plan.UDP}
-		if next[key] != nil {
-			return errors.New("duplicate protocol listener bind")
+		if stage.sockets[key] != nil {
+			failures = errors.Join(failures, errors.New("duplicate protocol listener bind"))
+			continue
 		}
-		targets[key] = plan
+		stage.plans[key] = plan
 		if socket := r.forwards[key]; socket != nil {
-			next[key] = socket
+			stage.sockets[key] = socket
 			continue
 		}
 		socket := &forwardSocket{}
@@ -88,17 +93,30 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 			socket.tcp, err = net.Listen("tcp4", bind.String())
 		}
 		if err != nil {
-			return fmt.Errorf("route %s protocol listener %s: %w", plan.Route, plan.Bind, err)
+			failures = errors.Join(failures, fmt.Errorf("route %s protocol listener %s: %w", plan.Route, plan.Bind, err))
+			continue
 		}
-		next[key] = socket
+		stage.sockets[key] = socket
 	}
-	for plan, socket := range r.forwards {
-		if next[plan] == nil {
+	return stage, failures
+}
+
+func (r *nodeRuntime) discardForwards(stage forwardStage) {
+	for key, socket := range stage.sockets {
+		if r.forwards[key] == nil {
 			socket.close()
 		}
 	}
-	for key, socket := range next {
-		plan := targets[key]
+}
+
+func (r *nodeRuntime) activateForwards(ctx context.Context, stage forwardStage) {
+	for plan, socket := range r.forwards {
+		if stage.sockets[plan] == nil {
+			socket.close()
+		}
+	}
+	for key, socket := range stage.sockets {
+		plan := stage.plans[key]
 		socket.target.Store(&plan.Target)
 		if r.forwards[key] != nil {
 			continue
@@ -124,9 +142,7 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 			}()
 		}
 	}
-	r.forwards = next
-	committed = true
-	return nil
+	r.forwards = stage.sockets
 }
 
 func forwardBind(endpoint netip.AddrPort, snapshot nodepolicy.Snapshot) (netip.AddrPort, error) {

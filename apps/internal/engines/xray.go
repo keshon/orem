@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os/exec"
 	"slices"
-	"strings"
 )
 
 // Xray owns the users of a dedicated Xray inbound. Its API must be private.
@@ -38,8 +37,8 @@ func (t Xray) Apply(ctx context.Context, users map[string]string) error {
 			continue
 		}
 		args := []string{"api", "rmu", "-server=" + t.Address, "-tag=" + t.Tag, "--", login}
-		output, err := exec.CommandContext(ctx, t.Binary, args...).Output()
-		if err != nil || !strings.Contains(string(output), "Removed 1 user(s) in total.") {
+		err := exec.CommandContext(ctx, t.Binary, args...).Run()
+		if err != nil {
 			return errors.New("removing user from xray inbound")
 		}
 		delete(current, login)
@@ -56,6 +55,15 @@ func (t Xray) Apply(ctx context.Context, users map[string]string) error {
 		if err != nil {
 			return err
 		}
+	}
+	// The upstream CLI's human-readable response is not a protocol contract.
+	// Confirm the actual inbound state through the JSON listing API instead.
+	confirmed, err := t.currentUsers(ctx)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(confirmed, users) {
+		return errors.New("xray inbound users did not reach the requested state")
 	}
 	return nil
 }
@@ -108,8 +116,8 @@ func (t Xray) add(ctx context.Context, user xrayUser) error {
 	}
 	cmd := exec.CommandContext(ctx, t.Binary, "api", "adu", "-server="+t.Address, "stdin:")
 	cmd.Stdin = bytes.NewReader(payload)
-	output, err := cmd.Output()
-	if err != nil || !strings.Contains(string(output), "Added 1 user(s) in total.") {
+	err = cmd.Run()
+	if err != nil {
 		return errors.New("adding user to xray inbound")
 	}
 	return nil

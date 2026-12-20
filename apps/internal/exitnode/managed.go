@@ -52,7 +52,7 @@ func (m *Managed) Close() error {
 	return nil
 }
 
-func (m *Managed) Apply(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+func (m *Managed) prepare(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
 	if err := m.Start(ctx, address); err != nil {
 		return err
 	}
@@ -63,7 +63,26 @@ func (m *Managed) Apply(ctx context.Context, address netip.Addr, policy nodepoli
 		}
 	}
 	m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, Certificate: m.certificate.Path(), Fallback: "127.0.0.1:9445"}
-	return m.engines.Apply(ctx, address, policy)
+	return nil
+}
+
+func (m *Managed) Prepare(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+	if err := m.prepare(ctx, address, policy); err != nil {
+		return err
+	}
+	return m.engines.Prepare(ctx, address, policy)
+}
+
+func (m *Managed) Reconcile(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+	err := m.prepare(ctx, address, policy)
+	if m.engines.Config.State == "" {
+		return err
+	}
+	return errors.Join(err, m.engines.Reconcile(ctx, address, policy))
+}
+
+func (m *Managed) Commit(policy nodepolicy.Snapshot) {
+	m.engines.Commit(policy)
 }
 
 func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
