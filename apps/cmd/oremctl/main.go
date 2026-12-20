@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/profiles"
@@ -22,6 +23,20 @@ func main() {
 func run(args []string) error {
 	if len(args) < 2 {
 		return errors.New("expected catalog or registry operation")
+	}
+	if args[0] == "backup" || args[0] == "restore" {
+		if len(args) != 3 {
+			return errors.New("expected backup source and destination")
+		}
+		scanner := bufio.NewScanner(os.Stdin)
+		if !scanner.Scan() {
+			return errors.New("read the backup passphrase from standard input")
+		}
+		passphrase := strings.TrimSuffix(scanner.Text(), "\r")
+		if args[0] == "backup" {
+			return controller.Backup(args[1], args[2], passphrase)
+		}
+		return controller.Restore(args[1], args[2], passphrase)
 	}
 	if args[0] == "transaction" {
 		if len(args) < 4 {

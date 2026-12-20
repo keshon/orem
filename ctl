@@ -11,6 +11,8 @@ usage() {
         '  validate  Build image, validate Compose and Caddy; do not start services.' \
         '  up        Build, validate and start configured services.' \
         '  down      Stop this project; preserve certificates and credentials.' \
+        '  backup FILE  Encrypt a stopped controller and read the passphrase from stdin.' \
+        '  restore FILE DIRECTORY  Restore an encrypted backup into a new directory.' \
         '  renewal-alert-test  Send a test through the configured renewal alert channels.' \
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
@@ -88,6 +90,8 @@ case "$action" in
     setup|generate|validate|up|down|status|logs|client|check|topology|renewal-alert-test)
         [ "$#" -le 1 ] || die 'Expected one command'
         ;;
+    backup) [ "$#" -eq 2 ] || die 'Usage: sh ctl backup FILE' ;;
+    restore) [ "$#" -eq 3 ] || die 'Usage: sh ctl restore FILE DIRECTORY' ;;
     route)
         case "${2:-}" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
@@ -258,6 +262,11 @@ oremctl() {
 . "$ROOT/lib/users.sh"
 . "$ROOT/lib/routes.sh"
 . "$ROOT/lib/nodes.sh"
+
+case "$action" in
+    backup) oremctl backup "$ROOT" "$2"; exit $? ;;
+    restore) oremctl restore "$2" "$3"; exit $? ;;
+esac
 
 load_env
 defaults

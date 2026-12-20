@@ -5,7 +5,7 @@ The controller's route and account operations run through the native Go `oremctl
 ## Requirements
 
 - Linux VPS, POSIX shell and standard utilities (`od`, `tr`, `sed`, `grep`,
-  `mktemp`). `curl` is needed for the public website check.
+  `mktemp`, `flock`). `curl` is needed for the public website check.
 - Docker Engine and Compose v2.24 or newer supporting `up --wait --wait-timeout`.
   Follow the [Docker Engine installation guide](https://docs.docker.com/engine/install/).
   The helper does not install Docker or alter your firewall.
@@ -252,6 +252,36 @@ Complete the [authenticated client test](clients.md#verification) separately.
   them silently.
 
 ## Updates, backups and recovery
+
+With the controller panel stopped, use the encrypted backup command from the
+stack checkout. Native traffic agents continue serving their last committed
+policy. Read a passphrase of at least 12 characters from standard input. The
+archive contains the deployment source, private controller state and standard
+signing identity under `data/node-policy/`. Generated client files, build
+caches and downloadable node images are excluded.
+
+```sh
+sh ctl backup /secure/orem.orem
+sh ctl restore /secure/orem.orem /opt/orem-restored
+```
+
+Each command reads the passphrase from stdin. Restore requires a new directory
+and verifies the encrypted archive before publishing it. Start the controller
+from the restored checkout after checking its hostname and local ownership.
+Restoring an older backup explicitly authorizes registered upgraded agents to
+advance their policy versions above their saved high-water marks. The restored
+accounts, grants and routes are the point-in-time state in that backup. Changes
+made after it, including revocations and new registrations, are not reconstructed.
+Keep external signing keys, sites and native node state separately if they are
+outside this checkout. Rebuild the node image archive before distributing new
+install commands if the backup excluded it.
+
+Controller mutations and deployment share a Linux file lock. The user and route
+transactions run in Go from both the panel and `ctl`, and interrupted exports
+are regenerated from the committed registry before another mutation. Operation
+receipts let the panel recognize previously committed account changes after a
+restart. An interrupted route verification is rolled back to the committed
+catalog and requires a fresh review after the exit confirms recovery.
 
 | Directory | Owner | Backup and recovery |
 | --- | --- | --- |

@@ -63,6 +63,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	runtimeLock, err := controller.HoldRuntime(rootPath)
+	if err != nil {
+		log.Fatal("Cannot start controller: ", err)
+	}
+	defer runtimeLock.Close()
 	listener, err := net.Listen("tcp4", net.JoinHostPort(*bind, fmt.Sprint(*port)))
 	if err != nil {
 		log.Fatal(err)

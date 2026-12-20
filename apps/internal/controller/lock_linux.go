@@ -10,7 +10,10 @@ import (
 )
 
 func acquire(state string) (*os.File, error) {
-	path := filepath.Join(state, "controller.lock")
+	return lockFile(filepath.Join(state, "controller.lock"))
+}
+
+func lockFile(path string) (*os.File, error) {
 	info, err := os.Lstat(path)
 	if err == nil && !info.Mode().IsRegular() {
 		return nil, errors.New("controller lock must be a regular file")

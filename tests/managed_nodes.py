@@ -184,8 +184,11 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
         def records():
             return {file.stem:json.loads(file.read_text()) for file in (checkout/".state/exit-policy").glob("*.registration")}
 
+        def start_controller(name, root, key):
+            return start("controller", name, args.panel, "-stack", root, "-port", "8090", "-public-host", "controller.test", "-exit-policy-key", key, "-relay-enrollment-url", "https://controller.test/relay-enroll", "-relay-gateway", "controller.test:17442", "-relay-gateway-name", "controller.test", "-relay-image", args.installer_image or "orem-test:local", "-relay-probe-ca", directory/"tls.pem")
+
         try:
-            start("controller", "panel", args.panel, "-stack", checkout, "-port", "8090", "-public-host", "controller.test", "-exit-policy-key", directory/"policy.key", "-relay-enrollment-url", "https://controller.test/relay-enroll", "-relay-gateway", "controller.test:17442", "-relay-gateway-name", "controller.test", "-relay-image", args.installer_image or "orem-test:local", "-relay-probe-ca", directory/"tls.pem")
+            controller_process = start_controller("panel", checkout, directory/"policy.key")
             start("controller", "controller-caddy", args.caddy, "run", "--config", directory/"controller.Caddyfile", "--adapter", "caddyfile")
             start("exit", "dns", sys.executable, "-c", DNS, "1.1.1.1")
             start("exit", "resolver", sys.executable, "-c", DNS, "8.8.8.8")
@@ -574,6 +577,36 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                     verify(neighbor)
                     verify(direct_profiles)
                 print("PASS: exact Setup install command, repeat invocation and changed release activation preserved enrollment and working routes")
+            if args.all_protocols and args.probe_test:
+                # Restore an older controller without resetting any traffic node.
+                # Its explicitly authorized recovery must advance signed versions
+                # past the revisions observed after the backup was taken.
+                policy_key = checkout/"data/node-policy/signing.key"
+                policy_key.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(directory/"policy.key", policy_key)
+                backed_up_version = records()[exit_id]["Applied"]
+                stop(controller_process)
+                backup = directory/"controller.orem"
+                ctl_binary = os.environ["OREM_CTL_BIN"]
+                backup_passphrase = b"isolated controller backup fixture\n"
+                subprocess.run([ctl_binary, "backup", str(checkout), str(backup)], input=backup_passphrase, check=True, timeout=30)
+                controller_process = start_controller("panel-before-recovery", checkout, policy_key)
+                wait(lambda: api("/session", {})[0]==204, "controller did not return after backup")
+                run("sh", str(checkout/"ctl"), "user", "disable", "default")
+                wait(lambda: records()[exit_id]["Applied"] > backed_up_version and records()[exit_id]["Applied"] == records()[exit_id]["Published"], "post-backup policy did not apply")
+                advanced = records()[exit_id]["Applied"]
+                verify(direct_profiles, True)
+                stop(controller_process)
+                restored = directory/"restored-controller"
+                subprocess.run([ctl_binary, "restore", str(backup), str(restored)], input=backup_passphrase, check=True, timeout=30)
+                checkout = restored
+                controller_process = start_controller("panel-restored-backup", checkout, checkout/"data/node-policy/signing.key")
+                wait(lambda: api("/session", {})[0]==204, "restored controller did not start")
+                wait(lambda: records()[exit_id]["Applied"] > advanced and records()[exit_id]["Applied"] == records()[exit_id]["Published"], "restored controller could not advance the policy version", 60)
+                assert run("sh", str(checkout/"ctl"), "user", "subscription", "default") == subscription
+                verify(direct_profiles)
+                verify(neighbor)
+                print("PASS: encrypted controller restore advanced node policy versions and preserved subscription identity and all protocols")
             print("PASS: Setup registered three nodes, reconciled adjacent WireGuard links and published two-relay NaiveProxy routes after HTTPS and UoT checks; missing middle blocked publication; restart recovered both routes and subscription URL")
         except BaseException:
             for log in directory.glob("*.log"):

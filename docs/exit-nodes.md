@@ -10,7 +10,9 @@ On a dedicated Debian or Ubuntu VPS with systemd, point a DNS hostname to its pu
 
 Allow the controller-assigned public TCP and UDP entry ports on the chosen ingress host. Multi-protocol relay routes reserve two additional ports on each relay. REALITY uses TCP and Hysteria 2 uses UDP on one port, while Trojan uses a separate TCP port. Exit engines on relay routes bind to the private WireGuard interface.
 
-The native service is `orem-node-<id>.service`. Use `systemctl status orem-node-<id>` and `journalctl -u orem-node-<id>` to inspect it. The agent stores its registration, binaries, policy, keys and Caddy certificate state under `/opt/orem/nodes/<id>`. Repeating the same command preserves these identities. The controller need only distribute the updated node image (or a verified image archive) and maintain its policy endpoint, including `POST /exit-policy/<id>/enroll`.
+The native service is `orem-node-<id>.service`. Use `systemctl status orem-node-<id>` and `journalctl -u orem-node-<id>` to inspect it. The agent stores its registration, policy, keys and Caddy certificate state under `/opt/orem/nodes/<id>`. Executables are staged together under `releases/<digest>`, and the service executable is switched only after the complete release is present. Repeating the install command with the same registration and image is idempotent. Running it with a new image activates the new release, waits for local policy and TLS readiness, and restores the previous executable if activation fails. The registration, WireGuard identity and all route IDs are preserved. Keep the existing `registration.json` when updating an enrolled agent.
+
+The agent restores the last committed policy before contacting the controller and retries local recovery on every reconciliation interval. Unapplied signed candidates remain separate from the policy consumed by the authorizer. A failed component is restarted locally. An unavailable controller delays new policy changes and telemetry delivery, while existing routes retain their committed configuration.
 
 ### Existing Traefik
 

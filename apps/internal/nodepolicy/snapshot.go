@@ -4,6 +4,8 @@ package nodepolicy
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,6 +102,20 @@ func Update(path, node string, registry []byte, key ed25519.PrivateKey) ([]byte,
 }
 
 func UpdateSnapshot(path string, snapshot Snapshot, key ed25519.PrivateKey) ([]byte, uint64, error) {
+	return updateSnapshot(path, snapshot, key, 0, "")
+}
+
+// RecoverSnapshot republishes an explicitly restored controller's desired state
+// above the enrolled node's authenticated high-water mark.
+func RecoverSnapshot(path string, snapshot Snapshot, key ed25519.PrivateKey, floor uint64, digest string) ([]byte, uint64, error) {
+	decoded, err := hex.DecodeString(digest)
+	if floor == 0 || err != nil || len(decoded) != sha256.Size {
+		return nil, 0, errors.New("invalid node recovery high-water mark")
+	}
+	return updateSnapshot(path, snapshot, key, floor, digest)
+}
+
+func updateSnapshot(path string, snapshot Snapshot, key ed25519.PrivateKey, floor uint64, digest string) ([]byte, uint64, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return nil, 0, errors.New("invalid policy signing key")
 	}
@@ -120,18 +136,19 @@ func UpdateSnapshot(path string, snapshot Snapshot, key ed25519.PrivateKey) ([]b
 		if err != nil {
 			return nil, 0, err
 		}
-		if samePolicy(current, next) {
+		if samePolicy(current, next) && (current.Version > floor || current.Version == floor && Digest(previous) == digest) {
 			return previous, current.Version, nil
 		}
-		if current.Version == ^uint64(0) {
-			return nil, 0, errors.New("policy version exhausted")
-		}
-		next.Version = current.Version + 1
-		candidate, err = sign(next, key)
-		if err != nil {
-			return nil, 0, err
-		}
+		floor = max(floor, current.Version)
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, 0, err
+	}
+	if floor == ^uint64(0) {
+		return nil, 0, errors.New("policy version exhausted")
+	}
+	next.Version = floor + 1
+	candidate, err = sign(next, key)
+	if err != nil {
 		return nil, 0, err
 	}
 	err = WritePrivate(path, candidate)
@@ -139,6 +156,11 @@ func UpdateSnapshot(path string, snapshot Snapshot, key ed25519.PrivateKey) ([]b
 		return nil, 0, err
 	}
 	return candidate, next.Version, nil
+}
+
+func Digest(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
 }
 
 func Sign(node string, version uint64, registry []byte, key ed25519.PrivateKey) ([]byte, error) {

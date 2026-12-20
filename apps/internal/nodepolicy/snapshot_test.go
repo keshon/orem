@@ -68,3 +68,32 @@ func TestUnifiedPolicyPublication(t *testing.T) {
 		t.Fatal("committed snapshot was not published")
 	}
 }
+
+func TestRecoverSnapshotBeyondNodeHighWater(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "policy")
+	snapshot := Snapshot{Node: "exit-a", Registry: "restored accounts"}
+	_, version, err := UpdateSnapshot(path, snapshot, private)
+	if err != nil || version != 1 {
+		t.Fatal("initial version failed", err)
+	}
+	newer, err := Sign(snapshot.Node, 10, []byte("later registry"), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, version, err := RecoverSnapshot(path, snapshot, private, 10, Digest(newer))
+	if err != nil || version != 11 {
+		t.Fatal("restored controller did not advance beyond the node", err)
+	}
+	verified, err := verify(data, snapshot.Node, public)
+	if err != nil || verified.Registry != snapshot.Registry {
+		t.Fatal("restored policy was not signed correctly", err)
+	}
+	_, version, err = RecoverSnapshot(path, snapshot, private, 11, Digest(data))
+	if err != nil || version != 11 {
+		t.Fatal("identical acknowledged recovery created another version", err)
+	}
+}

@@ -36,6 +36,13 @@ type Candidate struct {
 
 func (s Source) Install(candidate Candidate) (Snapshot, error) {
 	if s.Unified {
+		version, digest, err := s.highWater()
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if candidate.Snapshot.Version < version || candidate.Snapshot.Version == version && Digest(candidate.signed) != digest {
+			return Snapshot{}, errors.New("candidate conflicts with the local policy high-water mark")
+		}
 		return stage(s.Dir, s.Node, s.Key, candidate.signed)
 	}
 	return Apply(s.Dir, s.Node, s.Key, candidate.signed)
@@ -64,6 +71,14 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 	}
 	request.Header.Set("Authorization", "Bearer "+s.Token)
 	request.Header.Set("X-Applied-Policy", fmt.Sprint(applied))
+	version, digest, err := s.highWater()
+	if err != nil {
+		return Candidate{}, err
+	}
+	if version != 0 {
+		request.Header.Set("X-OREM-Policy-High-Water", fmt.Sprint(version))
+		request.Header.Set("X-OREM-Policy-Digest", digest)
+	}
 	if s.ListenerPorts != "" {
 		request.Header.Set("X-Relay-Listen-Ports", s.ListenerPorts)
 	}
@@ -115,4 +130,28 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 		return Candidate{}, errors.New("policy does not belong to this relay route")
 	}
 	return Candidate{Snapshot: snapshot, signed: signed}, nil
+}
+
+func (s Source) highWater() (uint64, string, error) {
+	var version uint64
+	var digest string
+	for _, name := range []string{"node-policy.json", "node-active.json"} {
+		raw, err := os.ReadFile(filepath.Join(s.Dir, name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, "", err
+		}
+		snapshot, err := verify(raw, s.Node, s.Key)
+		if err != nil {
+			return 0, "", err
+		}
+		if snapshot.Version > version {
+			version, digest = snapshot.Version, Digest(raw)
+		} else if snapshot.Version == version && Digest(raw) != digest {
+			return 0, "", errors.New("conflicting local snapshots at the same policy version")
+		}
+	}
+	return version, digest, nil
 }

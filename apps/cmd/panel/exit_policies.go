@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
@@ -31,17 +32,18 @@ import (
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type exitPolicies struct {
-	mu         sync.Mutex
-	dir        string
-	registry   string
-	publicHost string
-	key        ed25519.PrivateKey
-	probeKey   []byte
-	traffic    *telemetry.Ledger
-	staged     *stagedReconnect
-	recovering map[string]bool
-	seen       map[string]time.Time
-	retiring   map[string]bool
+	mu             sync.Mutex
+	dir            string
+	registry       string
+	publicHost     string
+	key            ed25519.PrivateKey
+	probeKey       []byte
+	traffic        *telemetry.Ledger
+	staged         *stagedReconnect
+	recovering     map[string]bool
+	policyRecovery map[string]bool
+	seen           map[string]time.Time
+	retiring       map[string]bool
 }
 
 const nodeFreshness = 45 * time.Second
@@ -106,6 +108,15 @@ func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, err
 		return nil, err
 	}
 	policies := &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key, probeKey: probeKey, traffic: traffic, recovering: make(map[string]bool)}
+	raw, err = os.ReadFile(filepath.Join(dir, controller.PolicyRecoveryFile))
+	if err == nil {
+		err = json.Unmarshal(raw, &policies.policyRecovery)
+		if err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -492,7 +503,17 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record registeredExit, snapshot nodepolicy.Snapshot, port uint16, stage *stagedReconnect) {
 	id := snapshot.Node
 	portChanged := record.RelayPort != port
-	signed, version, err := nodepolicy.UpdateSnapshot(filepath.Join(p.dir, id+".policy"), snapshot, p.key)
+	path := filepath.Join(p.dir, id+".policy")
+	var signed []byte
+	var version uint64
+	floor, floorErr := strconv.ParseUint(r.Header.Get("X-OREM-Policy-High-Water"), 10, 64)
+	digest := r.Header.Get("X-OREM-Policy-Digest")
+	var err error
+	if p.policyRecovery[id] && floorErr == nil && floor > 0 {
+		signed, version, err = nodepolicy.RecoverSnapshot(path, snapshot, p.key, floor, digest)
+	} else {
+		signed, version, err = nodepolicy.UpdateSnapshot(path, snapshot, p.key)
+	}
 	if err != nil {
 		http.Error(w, "Could not publish exit policy.", http.StatusServiceUnavailable)
 		return
@@ -569,6 +590,19 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 			delete(p.recovering, id)
 		} else {
 			log.Printf("clear interrupted Setup verification for %s: %v", id, clearErr)
+		}
+	}
+	if p.policyRecovery[id] && err == nil && ack == version && floor == version && digest == nodepolicy.Digest(signed) {
+		remaining := maps.Clone(p.policyRecovery)
+		delete(remaining, id)
+		data, saveErr := json.Marshal(remaining)
+		if saveErr == nil {
+			saveErr = nodepolicy.WritePrivate(filepath.Join(p.dir, controller.PolicyRecoveryFile), data)
+		}
+		if saveErr != nil {
+			log.Printf("save recovered policy acknowledgement for %s: %v", id, saveErr)
+		} else {
+			p.policyRecovery = remaining
 		}
 	}
 	if stage != nil && stage.exitID == id {

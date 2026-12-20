@@ -223,7 +223,7 @@ func (p *exitPolicies) stagePolicy(ctx context.Context, stage *stagedReconnect) 
 		p.mu.Unlock()
 		return nil, errors.New("another route change is waiting for its exit")
 	}
-	if p.recovering[stage.exitID] {
+	if p.recovering[stage.exitID] || p.policyRecovery[stage.exitID] {
 		p.mu.Unlock()
 		return nil, errors.New("the exit is restoring the committed route policy after a controller restart")
 	}

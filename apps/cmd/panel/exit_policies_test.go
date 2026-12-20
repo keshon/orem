@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
@@ -139,11 +140,14 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	}
 
 	relayPort := ""
+	reportedFloor, reportedDigest := "", ""
 	fetch := func(token, ack string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "http://example.test/exit-policy/"+id, nil)
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("X-Applied-Policy", ack)
 		r.Header.Set("X-Relay-Gateway-Port", relayPort)
+		r.Header.Set("X-OREM-Policy-High-Water", reportedFloor)
+		r.Header.Set("X-OREM-Policy-Digest", reportedDigest)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
@@ -235,6 +239,23 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	apply("5", 5)
 	if exits.recovering[id] {
 		t.Fatal("confirmed recovery did not release Setup")
+	}
+	// Restore an older controller snapshot while the enrolled exit has
+	// observed a higher signed revision. Explicit recovery advances the floor.
+	if err = nodepolicy.WritePrivate(filepath.Join(exits.dir, controller.PolicyRecoveryFile), []byte(`{"exit-b":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	exits, err = configureExitPolicies(root, key, "example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler = (&panel{exits: exits}).handler("example.test", "")
+	reportedFloor, reportedDigest = "9", strings.Repeat("a", 64)
+	recovered := apply("9", 10)
+	reportedFloor, reportedDigest = "10", nodepolicy.Digest(recovered)
+	apply("10", 10)
+	if exits.policyRecovery[id] {
+		t.Fatal("confirmed restored policy did not end recovery mode")
 	}
 }
 
