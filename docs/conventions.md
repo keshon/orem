@@ -4,7 +4,7 @@
 | --- | --- |
 | Master | `ctl`, root `compose.yaml`, the shared `Dockerfile`, and the enrollment and master policy overlays in `deploy/exit/`. Bundled ingress reads `traefik/dynamic/`. |
 | Managed exit | `deploy/exit/managed/compose.yaml` with the managed Caddyfile and policy agent. It mounts the shared placeholder from `deploy/exit/site/`. |
-| Relay | `apps/cmd/route-relay` runs managed listeners. `deploy/relay/` contains the standalone TCP relay Compose file and HAProxy configuration. See [relay deployment](relays.md). |
+| Relay | `apps/internal/relay` runs managed listeners through `apps/cmd/node`. `deploy/relay/` contains the standalone TCP relay Compose file and HAProxy configuration. See [relay deployment](relays.md). |
 
 `ctl` loads the base Compose file, then the enrollment overlay when enabled,
 then the local `compose.override.yaml` when present. Put host-specific
@@ -22,7 +22,16 @@ rollback. Go readers share the on-disk account and route record decoder in
 `ctl` owns setup and commands; it parses `.env` as data and never
 sources it. Keep new settings in its allowlist and document them in `running.md`.
 The renewal scheduler calls `apps/internal/alerts/` for SMTP and Telegram
-delivery. The route-relay binary still owns the scheduler and its CLI modes.
+delivery. Relay and exit policy workers share `apps/internal/agent/`, with
+signed policy reception and installation in `apps/internal/nodepolicy/`.
+The relay uses `apps/internal/transport/` for opaque TCP forwarding. The
+node executable (`apps/cmd/node`) selects relay operations or exit policy
+commands (`exit` subcommand). Both existing Docker targets use this binary.
+The legacy `cmd/route-relay` and `cmd/exit-node` entrypoints delegate to
+`internal/relay` and `internal/exitnode` for compatibility.
+
+The [distributed node plan](internal/distributed-node-plan.md) records the accepted
+next architecture and delivery gates. It is a development plan.
 
 ## Public examples
 
@@ -84,7 +93,7 @@ To exercise the authenticated transport as well, build the relay and append
 requires OpenSSL to issue disposable server and client certificates.
 
 ```sh
-go -C apps build -o /tmp/naive-route-relay ./cmd/route-relay
+go -C apps build -o /tmp/naive-route-relay ./cmd/node
 ```
 
 The two chained paths then carry the original client TLS session inside

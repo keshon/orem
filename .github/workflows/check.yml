@@ -40,6 +40,13 @@ jobs:
             --profile panel --profile enrollment config --quiet
       - name: Build and validate Caddy
         run: sh ctl validate
+      - name: Build and verify node entrypoints
+        run: |
+          docker build --target route-relay -t orem-relay-check .
+          docker build --target exit-node -t orem-exit-check .
+          docker run --rm orem-relay-check -h
+          docker run --rm orem-relay-check exit -h
+          docker run --rm orem-exit-check -h
       - name: Check private bind mount access
         run: |
           test "$(stat -c %a .state/users)" = 600
@@ -63,7 +70,7 @@ jobs:
           trap 'rm -rf "$scratch"' EXIT
           go -C apps build -o "$scratch/authorizer" ./cmd/authorizer
           go -C apps build -o "$scratch/panel" ./cmd/panel
-          go -C apps build -o "$scratch/route-relay" ./cmd/route-relay
+          go -C apps build -o "$scratch/route-relay" ./cmd/node
           docker run --rm --entrypoint sh naive-proxy-caddy:local -c 'cat "$(command -v caddy)"' > "$scratch/caddy"
           docker run --rm --entrypoint sh ghcr.io/sagernet/sing-box:v1.14.5 -c 'cat "$(command -v sing-box)"' > "$scratch/sing-box"
           chmod +x "$scratch/caddy" "$scratch/sing-box"

@@ -1,4 +1,4 @@
-package main
+package exitnode
 
 import (
 	"context"
@@ -51,23 +51,30 @@ func TestPolicySyncRetainsLastAppliedRegistry(t *testing.T) {
 	ctx := context.Background()
 	publish(1, "lab:user:password:enabled:2026-12-01:feed-secret:direct\n")
 	source := nodepolicy.Source{URL: endpoint, Token: token, Dir: dir, Node: node, Key: public}
-	snapshot, err := source.Fetch(ctx, server.Client(), 0)
+	fetch := func(applied uint64) (nodepolicy.Snapshot, error) {
+		candidate, err := source.Fetch(ctx, server.Client(), applied)
+		if err != nil {
+			return nodepolicy.Snapshot{}, err
+		}
+		return source.Install(candidate)
+	}
+	snapshot, err := fetch(0)
 	if err != nil || snapshot.Version != 1 || strings.Contains(read(), "feed-secret") {
 		t.Fatalf("initial policy: version %d, error %v", snapshot.Version, err)
 	}
 
 	publish(2, "lab:user:password:disabled:2026-12-01:feed-secret:direct\n")
-	snapshot, err = source.Fetch(ctx, server.Client(), 1)
+	snapshot, err = fetch(1)
 	if err != nil || snapshot.Version != 2 || !strings.Contains(read(), ":disabled:") {
 		t.Fatalf("revoked policy: version %d, error %v", snapshot.Version, err)
 	}
 	publish(1, "lab:user:password:enabled:2026-12-01::direct\n")
-	_, err = source.Fetch(ctx, server.Client(), 2)
+	_, err = fetch(2)
 	if err == nil || !strings.Contains(read(), ":disabled:") {
 		t.Fatal("older policy reopened access")
 	}
 	source.Token = "wrong-token"
-	_, err = source.Fetch(ctx, server.Client(), 2)
+	_, err = fetch(2)
 	if err == nil || !strings.Contains(read(), ":disabled:") {
 		t.Fatal("unauthorized policy request changed the registry")
 	}

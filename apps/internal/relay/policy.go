@@ -1,4 +1,4 @@
-package main
+package relay
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"log"
 	"maps"
 	"net"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/agent"
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
@@ -61,7 +61,9 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runRelayPolicy(ctx, source, active, target, prepared, entries, httpsCA, 15*time.Second)
+		defer entries.close()
+		runtime := relayRuntime{source: source, active: active, target: target, prepared: prepared, entries: entries, httpsCA: httpsCA}
+		agent.Run(ctx, source, runtime, 15*time.Second)
 	}()
 	return func() {
 		cancel()
@@ -69,60 +71,57 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 	}, nil
 }
 
-func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomic.Pointer[tls.Config], target *atomic.Pointer[string], prepared *atomic.Pointer[relayPaths], entries *relayListeners, httpsCA string, interval time.Duration) {
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	defer client.CloseIdleConnections()
-	current := filepath.Join(source.Dir, "relay-active.json")
-	candidate := filepath.Join(source.Dir, "node-policy.json")
-	var applied uint64
-	defer entries.close()
-	saved, err := nodepolicy.ReadVerified(current, source.Node, source.Key)
-	if err == nil && saved.Relay != nil && saved.Relay.Route == source.RelayRoute && relayPolicyMatchesMode(saved.Relay, active == nil) {
-		target.Store(&saved.Relay.Upstream)
-		if err = entries.restore(ctx, saved.Relay, source.Dir, httpsCA); err == nil {
-			applied = saved.Version
-		} else {
-			log.Printf("restore managed listener for %s: %v", source.Node, err)
-		}
-	}
+type relayRuntime struct {
+	source   nodepolicy.Source
+	active   *atomic.Pointer[tls.Config]
+	target   *atomic.Pointer[string]
+	prepared *atomic.Pointer[relayPaths]
+	entries  *relayListeners
+	httpsCA  string
+}
 
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-		next, err := source.Fetch(ctx, client, applied)
-		if err == nil && next.Version > applied {
-			plans := next.Relay.ListenerPlans()
-			switch {
-			case !relayPolicyMatchesMode(next.Relay, active == nil):
-				err = errors.New("signed policy does not match the relay mode")
-			case active == nil && entries.matches(plans):
-				err = saveAppliedRelayPolicy(candidate, current)
-			case active == nil || len(plans) > 0 && !entries.matches(plans):
-				err = entries.apply(ctx, next.Relay, *target.Load(), candidate, current, httpsCA)
-			default:
-				err = applyRelayPolicy(ctx, next, active, target, prepared, candidate, current, httpsCA)
-				if err == nil && len(plans) == 0 {
-					entries.close()
-				}
-			}
-			if err == nil {
-				applied = next.Version
-				timer.Reset(0)
-				continue
-			}
-		}
-		if err != nil {
-			log.Printf("sync relay policy for %s: %v", source.Node, err)
-		}
-		timer.Reset(interval)
+func (r relayRuntime) Restore(ctx context.Context) (uint64, error) {
+	current := filepath.Join(r.source.Dir, "relay-active.json")
+	saved, err := nodepolicy.ReadVerified(current, r.source.Node, r.source.Key)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
 	}
+	if err != nil {
+		return 0, err
+	}
+	if saved.Relay == nil || saved.Relay.Route != r.source.RelayRoute || !relayPolicyMatchesMode(saved.Relay, r.active == nil) {
+		return 0, errors.New("saved policy does not match the relay mode or route")
+	}
+	r.target.Store(&saved.Relay.Upstream)
+	err = r.entries.restore(ctx, saved.Relay, r.source.Dir, r.httpsCA)
+	if err != nil {
+		return 0, err
+	}
+	return saved.Version, nil
+}
+
+func (r relayRuntime) Apply(ctx context.Context, policy nodepolicy.Candidate, applied uint64) error {
+	next, err := r.source.Install(policy)
+	if err != nil || next.Version <= applied {
+		return err
+	}
+	if !relayPolicyMatchesMode(next.Relay, r.active == nil) {
+		return errors.New("signed policy does not match the relay mode")
+	}
+	current := filepath.Join(r.source.Dir, "relay-active.json")
+	candidate := filepath.Join(r.source.Dir, "node-policy.json")
+	plans := next.Relay.ListenerPlans()
+	if r.active == nil && r.entries.matches(plans) {
+		return saveAppliedRelayPolicy(candidate, current)
+	}
+	if r.active == nil || len(plans) > 0 && !r.entries.matches(plans) {
+		return r.entries.apply(ctx, next.Relay, *r.target.Load(), candidate, current, r.httpsCA)
+	}
+	err = applyRelayPolicy(ctx, next, r.active, r.target, r.prepared, candidate, current, r.httpsCA)
+	if err == nil && len(plans) == 0 {
+		r.entries.close()
+	}
+	return err
 }
 
 func relayPolicyMatchesMode(config *nodepolicy.RelayConfig, standalone bool) bool {

@@ -1,4 +1,4 @@
-package main
+package relay
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/transport"
 )
 
 // relayListeners is owned by the policy loop. Accepted connections own
@@ -206,10 +207,10 @@ func (l *relayListeners) serve(entry *managedEntry) {
 		relay := tcpRelay{route: entry.plan.Route, upstream: upstream, tls: entry.path.tls}
 		forward = relay.forward
 	} else {
-		forward = func(front net.Conn) { forwardTransit(front, entry.plan.ForwardTo) }
+		forward = func(front net.Conn) { transport.ForwardTCP(front, entry.plan.ForwardTo, connectTimeout) }
 	}
 	go func() {
-		if err := serveRelay(entry.socket, l.slots, forward); err != nil && !errors.Is(err, net.ErrClosed) {
+		if err := transport.ServeTCP(entry.socket, l.slots, forward); err != nil && !errors.Is(err, net.ErrClosed) {
 			log.Printf("managed relay listener on %d: %v", entry.plan.Port, err)
 		}
 	}()
@@ -227,19 +228,4 @@ func (e *managedEntry) close() {
 	if e.path != nil {
 		e.path.cancel()
 	}
-}
-
-func forwardTransit(front net.Conn, target string) {
-	upstream, err := net.DialTimeout("tcp", target, connectTimeout)
-	if err != nil {
-		return
-	}
-	defer upstream.Close()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		copyStream(upstream, front)
-	}()
-	copyStream(front, upstream)
-	<-done
 }

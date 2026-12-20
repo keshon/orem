@@ -18,18 +18,22 @@ FROM alpine:3.24 AS auth
 COPY --from=auth-builder /naive-auth /usr/local/bin/naive-auth
 ENTRYPOINT ["/usr/local/bin/naive-auth"]
 
-FROM golang:1.26-alpine AS route-relay-builder
+FROM golang:1.26-alpine AS node-builder
 WORKDIR /src
 COPY apps/go.mod ./
-COPY apps/cmd/route-relay ./cmd/route-relay
+COPY apps/cmd/node ./cmd/node
+COPY apps/internal/relay ./internal/relay
 COPY apps/internal/alerts ./internal/alerts
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
-RUN CGO_ENABLED=0 go build -trimpath -o /route-relay ./cmd/route-relay
+COPY apps/internal/agent ./internal/agent
+COPY apps/internal/exitnode ./internal/exitnode
+COPY apps/internal/transport ./internal/transport
+RUN CGO_ENABLED=0 go build -trimpath -o /orem-node ./cmd/node
 
 FROM alpine:3.24 AS route-relay
 RUN apk add --no-cache ca-certificates
-COPY --from=route-relay-builder /route-relay /usr/local/bin/route-relay
+COPY --from=node-builder /orem-node /usr/local/bin/route-relay
 ENTRYPOINT ["/usr/local/bin/route-relay"]
 
 FROM golang:1.26-alpine AS panel-builder
@@ -49,18 +53,11 @@ COPY ctl ./ctl
 COPY lib ./lib
 ENTRYPOINT ["/usr/local/bin/naive-panel"]
 
-FROM golang:1.26-alpine AS exit-node-builder
-WORKDIR /src
-COPY apps/go.mod ./
-COPY apps/cmd/exit-node ./cmd/exit-node
-COPY apps/internal/nodepolicy ./internal/nodepolicy
-RUN CGO_ENABLED=0 go build -trimpath -o /exit-node ./cmd/exit-node
-
 FROM alpine:3.24 AS exit-node
 RUN apk add --no-cache ca-certificates
-COPY --from=exit-node-builder /exit-node /usr/local/bin/exit-node
+COPY --from=node-builder /orem-node /usr/local/bin/orem-node
 COPY LICENSE NOTICE /usr/local/share/licenses/exit-node/
-ENTRYPOINT ["/usr/local/bin/exit-node"]
+ENTRYPOINT ["/usr/local/bin/orem-node", "exit"]
 
 FROM caddy:${CADDY_VERSION}-alpine
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

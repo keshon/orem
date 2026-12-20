@@ -23,10 +23,20 @@ type Source struct {
 	MultiListener bool
 }
 
-func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) (Snapshot, error) {
+// Candidate is a verified policy received from the controller.
+type Candidate struct {
+	Snapshot Snapshot
+	signed   []byte
+}
+
+func (s Source) Install(candidate Candidate) (Snapshot, error) {
+	return Apply(s.Dir, s.Node, s.Key, candidate.signed)
+}
+
+func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) (Candidate, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL.String(), nil)
 	if err != nil {
-		return Snapshot{}, errors.New("invalid policy request")
+		return Candidate{}, errors.New("invalid policy request")
 	}
 	request.Header.Set("Authorization", "Bearer "+s.Token)
 	request.Header.Set("X-Applied-Policy", fmt.Sprint(applied))
@@ -41,27 +51,30 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return Snapshot{}, errors.New("policy master unavailable")
+		return Candidate{}, errors.New("policy master unavailable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return Snapshot{}, fmt.Errorf("policy master returned HTTP %d", response.StatusCode)
+		return Candidate{}, fmt.Errorf("policy master returned HTTP %d", response.StatusCode)
 	}
 
 	signed, err := io.ReadAll(io.LimitReader(response.Body, MaxSnapshot+1))
 	if err != nil {
-		return Snapshot{}, err
+		return Candidate{}, err
 	}
 	snapshot, err := verify(signed, s.Node, s.Key)
 	if err != nil {
-		return Snapshot{}, err
+		return Candidate{}, err
+	}
+	if snapshot.Version < applied {
+		return Candidate{}, errors.New("policy version moved backwards")
 	}
 	if s.RelayRoute == "" && snapshot.Relay != nil {
-		return Snapshot{}, errors.New("received relay configuration on an exit policy channel")
+		return Candidate{}, errors.New("received relay configuration on an exit policy channel")
 	}
 	if s.RelayRoute != "" && (snapshot.Relay == nil || snapshot.Relay.Route != s.RelayRoute ||
 		snapshot.Registry != "" || snapshot.RelayControl != "" || len(snapshot.RelayRoutes) != 0) {
-		return Snapshot{}, errors.New("policy does not belong to this relay route")
+		return Candidate{}, errors.New("policy does not belong to this relay route")
 	}
-	return Apply(s.Dir, s.Node, s.Key, signed)
+	return Candidate{Snapshot: snapshot, signed: signed}, nil
 }

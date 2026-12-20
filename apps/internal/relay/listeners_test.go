@@ -1,4 +1,4 @@
-package main
+package relay
 
 import (
 	"bufio"
@@ -20,6 +20,7 @@ import (
 
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/transport"
 )
 
 func TestManagedEntryOpensRestoresAndDrains(t *testing.T) {
@@ -210,10 +211,7 @@ func managedEntryFixture(t *testing.T, dir string) (string, *httptest.Server, *h
 					return
 				}
 				defer backend.Close()
-				done := make(chan struct{})
-				go func() { copyStream(backend, conn); close(done) }()
-				copyStream(conn, backend)
-				<-done
+				transport.ProxyTCP(conn, backend)
 			}()
 		}
 	}()

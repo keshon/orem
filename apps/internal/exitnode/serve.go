@@ -1,4 +1,4 @@
-package main
+package exitnode
 
 import (
 	"crypto/subtle"
