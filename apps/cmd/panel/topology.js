@@ -537,7 +537,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
           <summary class="icon-btn graph-icon-ghost" aria-label="Actions for ${escape(route.label)}" title="Route actions">${icon('more')}</summary>
           <div class="node-actions-list">
             <button type="button" data-route-edit="${escape(route.id)}">${icon('edit')}${action}</button>
-            ${route.protocols && route.hops.length ? `<button type="button" data-route-reconfigure="${escape(route.id)}">Reconfigure path</button>` : ''}
+            ${route.hops.length ? `<button type="button" data-route-reconfigure="${escape(route.id)}">Reconfigure path</button>` : ''}
             ${canEnableProtocols ? `<button type="button" data-route-protocols="${escape(route.id)}">Enable all protocols</button>` : ''}
             ${route.hops.length && route.id !== 'relay' ? `<button type="button" data-route-remove="${escape(route.id)}">${icon('trash')}Remove route</button>` : ''}
           </div>

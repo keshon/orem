@@ -102,7 +102,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	}
 	existing, exists := c.Route(id)
 	if action == "replace-protocols" {
-		if !exists || existing.Protocols == nil || len(existing.Hops) == 0 || len(values) < 9 || !nodeID.MatchString(values[0]) || !validRouteID(values[1]) || values[1] == existing.ListenerID() {
+		if !exists || len(existing.Hops) == 0 || len(values) < 9 || !nodeID.MatchString(values[0]) || !validRouteID(values[1]) || values[1] == existing.ListenerID() {
 			return "", errors.New("invalid replacement route")
 		}
 		revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))

@@ -69,12 +69,17 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	// Validate all installer settings before issuing the one-time registration response.
 	registration := nodes.Registration{ID: id, PolicyURL: "https://" + p.exits.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, LegacyRoot: input.LegacyRoot, GatewayName: input.GatewayName}
 	if input.LegacyRoot != "" {
-		_, port, err := net.SplitHostPort(p.enrollment.Gateway)
-		if err != nil || port != strconv.Itoa(int(input.GatewayPort)) || p.enrollment.GatewayName == "" {
-			http.Error(w, "Master migration must retain the existing relay gateway port and certificate name.", http.StatusConflict)
+		if input.ExitHost == p.exits.publicHost {
+			_, port, err := net.SplitHostPort(p.enrollment.Gateway)
+			if err != nil || port != strconv.Itoa(int(input.GatewayPort)) || p.enrollment.GatewayName == "" {
+				http.Error(w, "Master migration must retain the existing relay gateway port and certificate name.", http.StatusConflict)
+				return
+			}
+			input.GatewayName = p.enrollment.GatewayName
+		} else if input.GatewayName != input.ExitHost {
+			http.Error(w, "Remote exit migration must retain the existing gateway certificate name.", http.StatusConflict)
 			return
 		}
-		input.GatewayName = p.enrollment.GatewayName
 		registration.GatewayName = input.GatewayName
 		registration.PublicGateway = input.Address
 	}
@@ -115,7 +120,19 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	previous, err := p.exits.load(id)
-	if err == nil {
+	if err == nil && previous.Node == nil && previous.Relay == nil && input.LegacyRoot != "" {
+		routes, readErr := readExitRoutes(p.exits.registry)
+		if readErr != nil || routes[id].Host != input.ExitHost || previous.RelayPort != input.GatewayPort || !slices.Equal(previous.Logins, record.Logins) {
+			http.Error(w, "Legacy exit migration must retain its hostname, gateway port and registered users.", http.StatusConflict)
+			return
+		}
+		address, err := p.exits.allocateLinkAddress(input.Address)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		record.Node.PrivateAddress = address
+	} else if err == nil {
 		node := previous.Node
 		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.ExitHost != input.ExitHost || node.ExitHost != "" && (node.ExitStateDir != input.StateDir || node.ExitTLSDir != input.TLSDir || node.Ingress != input.Ingress || node.WebUpstream != input.WebUpstream || node.LegacyRoot != input.LegacyRoot || node.GatewayName != input.GatewayName) || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
 			http.Error(w, "This node ID is already registered.", http.StatusConflict)

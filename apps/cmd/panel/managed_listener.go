@@ -77,8 +77,8 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	var previous, previousExit string
 	if draft.Replace != "" {
 		index := slices.IndexFunc(topology.Routes, func(route setupRoute) bool { return route.ID == draft.Replace })
-		if index < 0 || !draft.AllProtocols || topology.Routes[index].Protocols == nil || len(topology.Routes[index].Hops) == 0 {
-			http.Error(w, "Choose an existing managed multi-protocol route.", http.StatusConflict)
+		if index < 0 || !draft.AllProtocols || len(topology.Routes[index].Hops) == 0 {
+			http.Error(w, "Choose an existing relay route.", http.StatusConflict)
 			return
 		}
 		existing := topology.Routes[index]

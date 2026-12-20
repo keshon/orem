@@ -19,6 +19,68 @@ import (
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
+func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, ".state")
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(root, "key")
+	if err = os.WriteFile(key, []byte(hex.EncodeToString(private)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	exits, err := configureExitPolicies(root, key, "master.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "archive"
+	const login = "u1111111111111111"
+	const catalog = "# exit-route archive archive archive.example.com " + login + "\n# relay-exit relay archive 192.0.2.10:443\n"
+	if err = os.WriteFile(filepath.Join(state, "routes.conf"), []byte(catalog), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(exits.registry, []byte("allowed:"+login+":secret:enabled:2026-01-01:feed-token:archive,relay\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = exits.newRegistration(id, registeredExit{Logins: []string{login}, RelayPort: 17442}); err != nil {
+		t.Fatal(err)
+	}
+	p := &panel{exits: exits, enrollment: &relayEnrollment{Image: "orem-test:local", Gateway: "master.example.com:17442", GatewayName: "master.internal"}}
+	register := func(port int) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"address": "192.0.2.11", "linkPort": 29546, "gatewayPort": port, "exitHost": "archive.example.com", "gatewayName": "archive.example.com", "legacyRoot": "/opt/old", "tlsDir": "/etc/certs", "webUpstream": "https://172.18.0.3", "ingress": "traefik", "users": []string{"allowed"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/setup/nodes/"+id, bytes.NewReader(body))
+		r.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		p.registerNode(w, r)
+		return w
+	}
+	if w := register(17443); w.Code != http.StatusConflict {
+		t.Fatalf("changed gateway port accepted: %d", w.Code)
+	}
+	if w := register(17442); w.Code != http.StatusCreated {
+		t.Fatalf("legacy migration failed: %d %s", w.Code, w.Body)
+	}
+	record, err := exits.load(id)
+	if err != nil || record.Node == nil || record.Node.GatewayName != "archive.example.com" || !slices.Equal(record.Logins, []string{login}) {
+		t.Fatal("legacy registration binding changed")
+	}
+	if w := register(17442); w.Code != http.StatusCreated {
+		t.Fatalf("legacy migration retry failed: %d %s", w.Code, w.Body)
+	}
+	actual, err := os.ReadFile(filepath.Join(state, "routes.conf"))
+	if err != nil || string(actual) != catalog {
+		t.Fatal("route catalog changed during installation preparation")
+	}
+}
+
 func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	root := t.TempDir()
 	state := filepath.Join(root, ".state")

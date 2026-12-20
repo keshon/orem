@@ -77,9 +77,14 @@ func importMasterState(registration nodes.Registration) error {
 		{filepath.Join(root, ".state", "relay-enrollment"), filepath.Join(work, "peers")},
 		{filepath.Join(root, "data", "relay-observations"), filepath.Join(work, "observations")},
 		{filepath.Join(root, "data", "relay-rotation"), filepath.Join(work, "rotation")},
-		{filepath.Join(root, "data", "caddy", "caddy"), filepath.Join(work, "data", "caddy")},
 	} {
 		err = copyStateTree(tree.source, tree.target)
+		if err != nil {
+			return err
+		}
+	}
+	if registration.TLSDir == "" {
+		err = copyStateTree(filepath.Join(root, "data", "caddy", "caddy"), filepath.Join(work, "data", "caddy"))
 		if err != nil {
 			return err
 		}

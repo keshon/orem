@@ -869,7 +869,7 @@ $('#route-add-hop').addEventListener('click', () => {
 function openRouteEditor(mode, route, hops = [], exitId) {
   if (!setupConfig) return;
   const routes = configuredRoutes(setupConfig);
-  routeEditor = { mode, route, replace: mode === 'compose' && Boolean(route?.protocols && route.hops.length) };
+  routeEditor = { mode, route, replace: mode === 'compose' && Boolean(route?.hops.length) };
   routeDraft = null;
   const title = { compose: 'Add route', add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename route' };
   const description = {

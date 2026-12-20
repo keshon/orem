@@ -112,3 +112,32 @@ func TestAdoptMasterPreservesLegacyRouteIdentity(t *testing.T) {
 		t.Fatal("stale adoption accepted")
 	}
 }
+
+func TestReplaceLegacyRelayPreservesGrantAndIdentity(t *testing.T) {
+	raw := "relay 192.0.2.10:443\n# master-exit master master.example.com\n# label relay Existing relay\n"
+	catalog, err := ParseCatalog(raw, "master.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := Account{Login: "u1111111111111111", Password: strings.Repeat("a", 64), Status: "enabled", Token: strings.Repeat("b", 64), Routes: "relay"}
+	before, _ := catalog.Route("relay")
+	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))
+	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	next, err := catalog.Change([]Account{account}, "replace-protocols", []string{"relay", "Existing relay", "master", "path-next", revision, "31001", "31002", "31001", key, "0123456789abcdef", "192.0.2.10:31000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := ParseCatalog(next, catalog.Host, "", catalog.Ingress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, ok := candidate.Route("relay")
+	if !ok || after.Protocols == nil || after.ListenerID() != "path-next" || after.Members != before.Members || after.ExitID != before.ExitID || !account.Allows(after) {
+		t.Fatalf("legacy route identity or access changed: %+v", after)
+	}
+	oldCredential, _ := account.CredentialFor(before, Naive)
+	newCredential, _ := account.CredentialFor(after, Naive)
+	if oldCredential != newCredential {
+		t.Fatal("Naive credentials changed")
+	}
+}
