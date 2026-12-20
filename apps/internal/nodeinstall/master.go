@@ -144,7 +144,11 @@ func RollbackMaster(ctx context.Context, config string) error {
 	if err != nil || registration.LegacyRoot == "" || registration.Ingress != "traefik" || filepath.Clean(config) != filepath.Join(Base, registration.ID, "registration.json") {
 		return errors.New("choose the installed legacy master registration")
 	}
-	entry, err := ingress.Load(filepath.Dir(config))
+	executable, err := filepath.EvalSymlinks(filepath.Join(filepath.Dir(config), "orem-node"))
+	if err != nil {
+		return err
+	}
+	entry, err := ingress.Load(AssetDirectory(config, executable))
 	if err != nil {
 		return err
 	}

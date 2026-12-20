@@ -27,14 +27,14 @@ import (
 
 const Base = "/opt/orem/nodes"
 
-func Install(ctx context.Context, input io.Reader) error {
+func Install(ctx context.Context, input io.Reader) (err error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("node installation requires root on Linux")
 	}
 	var registration nodes.Registration
 	decoder := json.NewDecoder(io.LimitReader(input, 8192))
 	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&registration)
+	err = decoder.Decode(&registration)
 	if err != nil || decoder.Decode(new(any)) != io.EOF {
 		return errors.New("invalid node registration document")
 	}
@@ -84,6 +84,11 @@ func Install(ctx context.Context, input io.Reader) error {
 	if err != nil {
 		return err
 	}
+	lock, err := lockInstallation(dir)
+	if err != nil {
+		return fmt.Errorf("node installation is locked: %w", err)
+	}
+	defer lock.Close()
 	if registration.StateDir == "" {
 		registration.StateDir = filepath.Join(dir, "state")
 	}
@@ -122,45 +127,10 @@ func Install(ctx context.Context, input io.Reader) error {
 	if err != nil {
 		return err
 	}
-	binary, err := os.ReadFile(executable)
-	if err != nil {
-		return err
-	}
 	binaryPath := filepath.Join(dir, "orem-node")
-	err = preserve(binaryPath, binary)
-	if err != nil {
-		return err
-	}
-	err = os.Chmod(binaryPath, 0700)
-	if err != nil {
-		return err
-	}
-	if registration.ExitHost != "" {
-		for _, name := range []string{"orem-caddy", "orem-auth", "orem-uot", "orem-xray", "orem-hysteria", "connect.caddy", "egress.json"} {
-			asset, err := os.ReadFile(filepath.Join(filepath.Dir(executable), name))
-			if err != nil {
-				return fmt.Errorf("read exit asset %s: %w", name, err)
-			}
-			target := filepath.Join(dir, name)
-			err = preserve(target, asset)
-			if err != nil {
-				return err
-			}
-			if strings.HasPrefix(name, "orem-") {
-				err = os.Chmod(target, 0700)
-				if err != nil {
-					return err
-				}
-			}
-		}
-	}
-
+	var ingressData []byte
 	if registration.Ingress == "traefik" {
-		raw, err := json.Marshal(entry)
-		if err != nil {
-			return err
-		}
-		err = preserve(filepath.Join(dir, "ingress.json"), raw)
+		ingressData, err = json.Marshal(entry)
 		if err != nil {
 			return err
 		}
@@ -173,6 +143,57 @@ func Install(ctx context.Context, input io.Reader) error {
 	}
 
 	unit := "orem-node-" + registration.ID + ".service"
+	next, err := stageRelease(dir, executable, registration.ExitHost != "", ingressData)
+	if err != nil {
+		return err
+	}
+	previous, err := currentRelease(dir, registration.ExitHost != "", ingressData)
+	if err != nil {
+		return err
+	}
+	pending, err := pendingRelease(dir)
+	if err != nil {
+		return err
+	}
+	if pending.Next != "" {
+		previous = pending.Previous
+	}
+	current, _ := os.Readlink(binaryPath)
+	upgrade := current != next || pending.Next != ""
+	if upgrade {
+		journal := filepath.Join(dir, "release-pending.json")
+		data, marshalErr := json.Marshal(releaseChange{Previous: previous, Next: next})
+		if marshalErr != nil {
+			return marshalErr
+		}
+		err = nodepolicy.WritePrivate(journal, data)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err == nil {
+				err = os.Remove(journal)
+				return
+			}
+			if previous == "" {
+				return
+			}
+			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			rollbackErr := switchRelease(dir, previous)
+			if rollbackErr == nil {
+				rollbackErr = run(rollbackCtx, "systemctl", "restart", unit)
+			}
+			if rollbackErr == nil {
+				rollbackErr = os.Remove(journal)
+			}
+			err = errors.Join(err, rollbackErr)
+		}()
+		err = switchRelease(dir, next)
+		if err != nil {
+			return err
+		}
+	}
 	unitPath := filepath.Join("/etc/systemd/system", unit)
 	body := fmt.Sprintf("[Unit]\nDescription=OREM node %s\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nExecStart=%s run -config %s\nRestart=always\nRestartSec=5\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n", registration.ID, binaryPath, path)
 	err = preserve(unitPath, []byte(body))
@@ -191,13 +212,13 @@ func Install(ctx context.Context, input io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if changed {
+	if changed || upgrade && previous != "" {
 		err = run(ctx, "systemctl", "restart", unit)
 		if err != nil {
 			return err
 		}
 	}
-	err = run(ctx, "systemctl", "is-active", unit)
+	err = waitNode(ctx, registration, unit)
 	if err != nil || registration.ExitHost == "" {
 		return err
 	}
@@ -339,6 +360,29 @@ func waitExit(ctx context.Context, registration nodes.Registration, endpoint str
 		select {
 		case <-ctx.Done():
 			return errors.New("exit has not applied its policy and obtained a trusted TLS certificate; inspect journalctl -u orem-node-" + registration.ID)
+		case <-ticker.C:
+		}
+	}
+}
+
+func waitNode(ctx context.Context, registration nodes.Registration, unit string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	key, _ := hex.DecodeString(registration.PublicKey)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		pid, err := exec.CommandContext(ctx, "systemctl", "show", "-p", "MainPID", "--value", unit).Output()
+		if err == nil {
+			ready, readErr := os.ReadFile(filepath.Join(registration.StateDir, "node-ready"))
+			snapshot, policyErr := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+			if readErr == nil && policyErr == nil && snapshot.Version > 0 && strings.TrimSpace(string(ready)) == fmt.Sprintf("%s:%d", strings.TrimSpace(string(pid)), snapshot.Version) {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("node did not restore its signed policy; inspect journalctl -u " + unit)
 		case <-ticker.C:
 		}
 	}

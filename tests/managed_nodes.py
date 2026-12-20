@@ -555,9 +555,25 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 verify(direct_profiles)
                 print("PASS: deleting the reconfigured route released its physical generation")
             if args.installer_image:
+                previous = (install_dir/"orem-node").resolve(strict=True)
+                release = directory/"upgrade"
+                release.mkdir()
+                installer = release/"node"
+                shutil.copy(previous, installer)
+                with installer.open("ab") as binary:
+                    binary.write(b"\nOREM fixture upgrade revision\n")
+                for name in ("orem-caddy", "orem-auth", "orem-uot", "orem-xray", "orem-hysteria", "connect.caddy", "egress.json"):
+                    shutil.copy(previous.parent/name, release/name)
+                result = subprocess.run(["ip", "netns", "exec", ns["exit"], str(installer), "install"], input=(install_dir/"registration.json").read_bytes(), env=env, capture_output=True, timeout=220)
+                assert result.returncode == 0, (result.stdout, result.stderr)
+                assert (install_dir/"orem-node").resolve(strict=True) != previous, "changed release did not activate"
+                assert not (install_dir/"release-pending.json").exists()
                 assert (state/"node-token").read_bytes()==signin
                 assert (state/"exit/pki/signer.pem").read_bytes()==signer
-                print("PASS: exact Setup install command and repeat invocation; systemd exit restart preserved enrollment and working routes")
+                if args.all_protocols and args.probe_test:
+                    verify(neighbor)
+                    verify(direct_profiles)
+                print("PASS: exact Setup install command, repeat invocation and changed release activation preserved enrollment and working routes")
             print("PASS: Setup registered three nodes, reconciled adjacent WireGuard links and published two-relay NaiveProxy routes after HTTPS and UoT checks; missing middle blocked publication; restart recovered both routes and subscription URL")
         except BaseException:
             for log in directory.glob("*.log"):

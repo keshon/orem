@@ -3,8 +3,12 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
@@ -41,6 +45,7 @@ func run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interva
 			log.Printf("restore policy for %s: %v", source.Node, err)
 			applied = 0
 		}
+		reportReadiness(source, applied)
 		candidate, err := source.Fetch(ctx, client, applied)
 		if err == nil {
 			err = runtime.Apply(ctx, candidate, applied)
@@ -51,10 +56,32 @@ func run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interva
 			continue
 		}
 		if candidate.Snapshot.Version > applied {
-			applied = candidate.Snapshot.Version
+			reportReadiness(source, candidate.Snapshot.Version)
 			timer.Reset(0)
 			continue
 		}
 		timer.Reset(interval)
+	}
+}
+
+func reportReadiness(source nodepolicy.Source, version uint64) {
+	if !source.Unified {
+		return
+	}
+	path := filepath.Join(source.Dir, "node-ready")
+	if version == 0 {
+		err := os.Remove(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("clear node readiness: %v", err)
+		}
+		return
+	}
+	value := fmt.Sprintf("%d:%d\n", os.Getpid(), version)
+	raw, err := os.ReadFile(path)
+	if err == nil && string(raw) == value {
+		return
+	}
+	if err := nodepolicy.WritePrivate(path, []byte(value)); err != nil {
+		log.Printf("publish node readiness: %v", err)
 	}
 }

@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -78,7 +77,12 @@ func runNode(args []string) error {
 		return relay.RunNode(ctx, source, registration.Ports(), *interval, nil)
 	}
 	engineCtx, stopEngines := context.WithCancel(ctx)
-	runtime := exitnode.NewManaged(registration, filepath.Dir(*path), stopEngines)
+	executable, err := os.Executable()
+	if err != nil {
+		stopEngines()
+		return err
+	}
+	runtime := exitnode.NewManaged(registration, nodeinstall.AssetDirectory(*path, executable), stopEngines)
 	err = relay.RunNode(engineCtx, source, registration.Ports(), *interval, runtime.Apply)
 	return errors.Join(err, runtime.Close())
 }
