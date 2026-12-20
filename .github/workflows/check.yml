@@ -22,7 +22,7 @@ jobs:
           echo "OREM_CTL_BIN=$RUNNER_TEMP/oremctl" >> "$GITHUB_ENV"
       - name: Shell checks
         run: |
-          for script in ctl lib/users.sh tests/run.sh; do sh -n "$script"; done
+          for script in ctl tests/run.sh; do sh -n "$script"; done
           sh tests/run.sh
           node tests/relay_installer.cjs
       - name: Check Go commands

@@ -8,19 +8,17 @@
 
 `ctl` loads the base Compose file, then the enrollment overlay when enabled,
 then the local `compose.override.yaml` when present. Put host-specific
-overrides in that last file. The shell checks lock down this order.
+overrides in that last file. The Go deployment command enforces this order.
 
 The production panel HTML owns the markup for the interactive UI kit preview.
 Run `python3 docs/uikit/sync-panel-preview.py` after changing the page or its
 404 template. CI checks the generated preview for drift.
 
-`apps/cmd/panel/` contains the Go panel and its embedded assets. It calls `ctl` for
-account operations. `apps/cmd/authorizer/` checks new tunnels against the registry.
-`lib/users.sh` owns user storage, migration, exports and mutation
-rollback. Go readers share the on-disk account and route record decoder in
+`apps/cmd/panel/` contains the Go panel and its embedded assets. It shares Go controller transactions with `oremctl` for account operations. `apps/cmd/authorizer/` checks new tunnels against the registry.
+`apps/internal/controller/` owns account and route publication and rollback. Go readers share the on-disk account and route record decoder in
 `apps/internal/stackstate/`. Consumers keep their own validation rules.
-`ctl` owns setup and commands; it parses `.env` as data and never
-sources it. Keep new settings in its allowlist and document them in `running.md`.
+`oremctl` owns setup and commands; it parses `.env` as data and never
+sources it. Keep new settings in its allowlist and document them in `running.md`. The shell entrypoint only locates or builds the binary. The separate `caddy/` Go module registers accounting and certificate extensions for the custom Caddy build.
 The renewal scheduler calls `apps/internal/alerts/` for SMTP and Telegram
 delivery. Relay and exit policy workers share `apps/internal/agent/`, with
 signed policy reception and installation in `apps/internal/nodepolicy/`.
@@ -44,7 +42,7 @@ outside this repository.
 ## Checks
 
 ```sh
-for script in ctl lib/users.sh tests/run.sh; do sh -n "$script"; done
+for script in ctl tests/run.sh; do sh -n "$script"; done
 sh tests/run.sh
 go -C apps test ./...
 go -C apps vet ./...

@@ -10,7 +10,6 @@ if [ -z "${OREM_CTL_BIN:-}" ]; then
     export OREM_CTL_BIN
 fi
 cp "$ROOT/ctl" "$ROOT/compose.yaml" "$work/project/"
-cp -R "$ROOT/lib" "$work/project/"
 cd "$work/project"
 export NAIVE_DOMAIN=notes.example.com ACME_EMAIL=test@example.com
 export DOCKER_CALLS="$work/docker-calls"
@@ -290,16 +289,34 @@ grep -Fxq remote-direct "$work/afterexit-routes" ||
     fail 'Explicit access exposed an unselected route'
 test -s clients/afterexit/share-link-route-remote-direct.txt || fail 'Explicit grant did not create an export'
 
-cat > "$work/bin/curl" <<'SH'
-#!/bin/sh
-case "$*" in
-    *'/session') exit 0 ;;
-    *'{"action":"remove","id":"chain"}'*'/setup/routes')
-        printf '%s\n' removed-via-controller ;;
-    *) exit 1 ;;
-esac
-SH
-chmod +x "$work/bin/curl"
+python3 - "$work/ready" <<'PY' &
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+class Controller(BaseHTTPRequestHandler):
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path == '/session':
+            self.send_response(200)
+        elif self.path == '/setup/routes' and data == {'action':'remove','id':'chain'}:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'removed-via-controller\n')
+            return
+        else:
+            self.send_response(400)
+        self.end_headers()
+server = HTTPServer(('127.0.0.1', 8090), Controller)
+Path(sys.argv[1]).touch()
+server.serve_forever()
+PY
+controller_pid=$!
+trap 'kill "$controller_pid" 2>/dev/null || true; rm -rf "$work"' EXIT
+for attempt in 1 2 3 4 5; do
+    [ ! -f "$work/ready" ] || break
+    sleep 1
+done
+[ -f "$work/ready" ] || fail 'Controller fixture did not start'
 STACK_PANEL=on sh ctl route remove chain > "$work/remove-via-panel"
 grep -Fxq removed-via-controller "$work/remove-via-panel" || fail 'Panel-enabled ctl bypassed the route controller'
 

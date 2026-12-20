@@ -1,6 +1,6 @@
 # Running and recovery
 
-The controller's route and account operations run through the native Go `oremctl` command. The panel image includes it. For a checkout on the host, `ctl` builds and caches the command from the current source with Go if available, or uses Docker to build the `ctl` image. Existing `.state/users`, `.state/routes.conf`, client exports and subscription URLs are retained.
+The controller's route and account operations run through the native Go `oremctl` command. The panel image includes it. For a checkout on the host, the `ctl` launcher builds and caches the command from the current source with Go if available, or uses Docker to build the `ctl` image. Existing `.state/users`, `.state/routes.conf`, client exports and subscription URLs are retained.
 
 ## Requirements
 

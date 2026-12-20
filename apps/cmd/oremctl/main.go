@@ -21,6 +21,12 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) >= 2 && args[0] == "host" {
+		return hostCommand(args[1], args[2:])
+	}
+	if len(args) > 0 && args[0] == "node" {
+		return nodeCommand(args[1:])
+	}
 	if len(args) < 2 {
 		return errors.New("expected catalog or registry operation")
 	}

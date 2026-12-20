@@ -122,7 +122,7 @@ The Linux fixture `tests/managed_nodes.py` exercises registration, automatic lin
 
 ## Common controller model
 
-The Go `stackstate` package now parses the existing route and account files, validates the catalog, calculates topology revisions and route names, and prepares route and account changes. `profiles` renders the same NaiveProxy links for the panel, subscription feed, CLI and private client exports. `oremctl` is the native command shipped with the panel image. The shell entrypoint retains deployment orchestration and the existing publication lock. Existing IDs, login names, credentials, subscription tokens and on-disk files are preserved.
+The Go `stackstate` package now parses the existing route and account files, validates the catalog, calculates topology revisions and route names, and prepares route and account changes. `profiles` renders the same NaiveProxy links for the panel, subscription feed, CLI and private client exports. `oremctl` is the native command shipped with the panel image. The Go CLI owns deployment orchestration and the publication lock. The shell entrypoint locates or builds the CLI. Existing IDs, login names, credentials, subscription tokens and on-disk files are preserved.
 
 The account model also derives independent credentials for VLESS, Trojan and Hysteria 2 from the account secret, stable login, route ID and protocol. A password change rotates these derived credentials, while renaming an account or route preserves the identity. NaiveProxy uses its existing credentials. Engine reconciliation and verified publication of the new protocols remain the next delivery work.
 

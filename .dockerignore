@@ -3,8 +3,6 @@
 !LICENSE
 !NOTICE
 !ctl
-!lib/
-!lib/*.sh
 !apps/
 !apps/go.mod
 !apps/cmd/
@@ -40,9 +38,13 @@ deploy/exit/managed/*
 !apps/internal/engines/
 !apps/internal/engines/*.go
 
-!apps/caddyaccounting/
-!apps/caddyaccounting/*.go
-!apps/caddyaccounting/go.mod
-!apps/caddyaccounting/go.sum
+!caddy/
+!caddy/*.go
+!caddy/go.mod
+!caddy/go.sum
+!caddy/accounting/
+!caddy/accounting/*.go
+!caddy/certificates/
+!caddy/certificates/*.go
 !apps/internal/telemetry/
 !apps/internal/telemetry/*.go

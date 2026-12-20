@@ -286,3 +286,17 @@ func readUser(stack stackstate.Stack, action, name string, args []string) (strin
 	}
 	return output.String(), nil
 }
+
+// PrepareDeployment rebuilds exports and retains the controller lock until the caller closes it.
+func PrepareDeployment(root string) (*os.File, error) {
+	t, err := begin(root)
+	if err != nil {
+		return nil, err
+	}
+	err = profiles.Export(filepath.Join(root, "clients"), t.current.Catalog, t.current.Accounts)
+	if err != nil {
+		t.lock.Close()
+		return nil, err
+	}
+	return t.lock, nil
+}

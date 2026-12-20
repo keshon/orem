@@ -2,10 +2,10 @@ ARG CADDY_VERSION=2.11.9
 FROM caddy:${CADDY_VERSION}-builder-alpine AS builder
 ARG CADDY_VERSION
 ARG FORWARDPROXY_REF=e747854e78743dba85c039b38ed185fb11d93667
-COPY apps/caddyaccounting /src/caddyaccounting
+COPY caddy /src/caddy
 RUN xcaddy build v${CADDY_VERSION} \
     --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@${FORWARDPROXY_REF} \
-    --with github.com/keshon/orem/caddyaccounting=/src/caddyaccounting
+    --with github.com/keshon/orem/caddy=/src/caddy
 
 FROM golang:1.26-alpine AS auth-builder
 WORKDIR /src
@@ -90,7 +90,6 @@ COPY --from=panel-builder /naive-panel /usr/local/bin/naive-panel
 COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/bin/orem-probe
 COPY --from=ctl-builder /oremctl /usr/local/bin/oremctl
 COPY ctl ./ctl
-COPY lib ./lib
 ENTRYPOINT ["/usr/local/bin/naive-panel"]
 
 FROM alpine:3.24 AS exit-node

@@ -1,4 +1,4 @@
-module github.com/keshon/orem/caddyaccounting
+module github.com/keshon/orem/caddy
 
 go 1.26.0
 
