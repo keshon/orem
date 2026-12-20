@@ -251,7 +251,8 @@ func (c Catalog) changeNode(lines []string, id, label string, values []string) (
 	}
 	codeKey := id
 	if strings.HasPrefix(id, "relay:") {
-		codeKey = id[:strings.LastIndexByte(id, ':')]
+		host, _, _ := strings.Cut(strings.TrimPrefix(id, "relay:"), ":")
+		codeKey = "relay:" + host
 	}
 	if len(values) == 1 && values[0] != "" && !shortCode.MatchString(values[0]) {
 		return "", errors.New("invalid short node ID")
@@ -259,12 +260,15 @@ func (c Catalog) changeNode(lines []string, id, label string, values []string) (
 	changed := make([]string, 0, len(lines)+2)
 	for _, line := range lines {
 		fields := strings.Fields(line)
-		if len(fields) >= 3 && fields[0] == "#" && ((fields[1] == "node-label" && fields[2] == id) || (len(values) == 1 && fields[1] == "node-id" && fields[2] == codeKey)) {
-			continue
+		if len(fields) >= 3 && fields[0] == "#" {
+			nameMatches := fields[2] == codeKey || strings.HasPrefix(codeKey, "relay:") && strings.HasPrefix(fields[2], codeKey+":")
+			if fields[1] == "node-label" && nameMatches || len(values) == 1 && fields[1] == "node-id" && fields[2] == codeKey {
+				continue
+			}
 		}
 		changed = append(changed, line)
 	}
-	changed = append(changed, "# node-label "+id+" "+label)
+	changed = append(changed, "# node-label "+codeKey+" "+label)
 	if len(values) == 1 && values[0] != "" {
 		changed = append(changed, "# node-id "+codeKey+" "+values[0])
 	}

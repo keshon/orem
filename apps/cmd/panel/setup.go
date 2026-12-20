@@ -109,6 +109,26 @@ func (t stackTopology) nodes(exits []exitStatus) []setupNode {
 		if name := t.NodeLabels[node.ID]; name != "" {
 			node.Name = name
 		}
+		if node.Role == "relay" {
+			host := node.ID[:strings.LastIndexByte(node.ID, ':')]
+			if name := t.NodeLabels[host]; name != "" {
+				node.Name = name
+			} else if t.NodeLabels[node.ID] == "" {
+				// Older catalogs stored the server name on one listener.
+				key := host + ":443"
+				if t.NodeLabels[key] == "" {
+					key = ""
+					for candidate := range t.NodeLabels {
+						if strings.HasPrefix(candidate, host+":") && (key == "" || candidate < key) {
+							key = candidate
+						}
+					}
+				}
+				if name := t.NodeLabels[key]; name != "" {
+					node.Name = name
+				}
+			}
+		}
 		list = append(list, node)
 	}
 	slices.SortFunc(list, func(a, b setupNode) int { return strings.Compare(a.ID, b.ID) })

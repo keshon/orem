@@ -33,3 +33,21 @@ func TestSetupNodesPreserveRouteEndpointsAndUnattachedRegistration(t *testing.T)
 		t.Fatalf("node IDs = %v, want %v", ids, want)
 	}
 }
+
+func TestSetupRelayLabelSurvivesPortMigration(t *testing.T) {
+	topology := stackTopology{
+		Exit: "proxy.example.com",
+		NodeLabels: map[string]string{
+			"relay:192.0.2.10:443": "East",
+			"relay:192.0.2.20":     "West",
+		},
+		Routes: []setupRoute{
+			{ID: "relay", Hops: []string{"192.0.2.10:31031", "192.0.2.20:31031"}, ExitID: "local"},
+		},
+	}
+	for _, node := range topology.nodes(nil) {
+		if node.ID == "relay:192.0.2.10:31031" && node.Name != "East" || node.ID == "relay:192.0.2.20:31031" && node.Name != "West" {
+			t.Fatalf("relay lost its server label: %+v", node)
+		}
+	}
+}

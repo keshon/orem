@@ -141,3 +141,22 @@ func TestReplaceLegacyRelayPreservesGrantAndIdentity(t *testing.T) {
 		t.Fatal("Naive credentials changed")
 	}
 }
+
+func TestRenameRelayUsesServerLabelAcrossListenerChanges(t *testing.T) {
+	raw := "relay 192.0.2.10:31000\n# node-label relay:192.0.2.10:443 Old\n# node-label relay:192.0.2.10:31000 Temporary\n# node-id relay:192.0.2.10 B2B\n"
+	catalog, err := ParseCatalog(raw, "master.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := catalog.Change(nil, "node-label", []string{"relay:192.0.2.10:31000", "Back2bed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := ParseCatalog(next, catalog.Host, "", catalog.Ingress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(updated.NodeLabels, []NamedValue{{"relay:192.0.2.10", "Back2bed"}}) || !slices.Equal(updated.NodeCodes, catalog.NodeCodes) {
+		t.Fatal("server label remained tied to a listener or changed its code")
+	}
+}
