@@ -433,12 +433,12 @@ function renderTable() {
   if (!rows.length) {
     el.innerHTML = `<div class="bm-empty"><div class="bm-ic">${svg('search')}</div><div><b>No users</b></div><div>Everyone was revoked in this demo.</div></div>`;
   } else {
-    el.innerHTML = `<table class="bm-table"><thead><tr><th class="bm-chk"><input type="checkbox" data-all aria-label="Select all users"></th>${th('name', 'User')}${th('status', 'Status')}${th('created', 'Created')}<th></th></tr></thead><tbody>${rows.map(r => `
+    el.innerHTML = `<table class="bm-table"><thead><tr><th class="bm-chk"><input type="checkbox" data-all aria-label="Select all users"></th>${th('name', 'User')}${th('created', 'Created')}${th('status', 'Status')}<th></th></tr></thead><tbody>${rows.map(r => `
       <tr class="${T.sel.has(r.name) ? 'bm-sel' : ''}" data-name="${r.name}">
         <td class="bm-chk"><input type="checkbox" data-row ${T.sel.has(r.name) ? 'checked' : ''} aria-label="Select ${r.name}"></td>
         <td><div class="bm-who"><span class="bm-av">${r.name[0]}</span><b>${r.name}</b></div></td>
-        <td><span class="bm-badge bm-dot ${r.enabled ? '' : 'bm-off'}">${r.enabled ? 'Active' : 'Disabled'}</span></td>
         <td class="bm-mono">${r.created}</td>
+        <td><span class="bm-badge bm-dot ${r.enabled ? '' : 'bm-off'}">${r.enabled ? 'Active' : 'Disabled'}</span></td>
         <td style="text-align:right"><button class="bm-icon-btn" data-share title="Share link" aria-label="Share ${r.name}">${svg('qr')}</button></td>
       </tr>`).join('')}</tbody></table>`;
   }

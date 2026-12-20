@@ -1356,10 +1356,10 @@ function render() {
   $('#rows').innerHTML = list.map(u => `
     <tr class="${u.enabled ? '' : 'off'}" data-name="${esc(u.name)}">
       <td><div class="who"><span class="av">${esc(display.user(u.name)[0])}</span><span class="nm">${esc(display.user(u.name))}</span>${!streamerMode && u.trafficBytes !== undefined ? `<span class="user-traffic" title="Traffic recorded by managed exits">${esc(formatTraffic(u.trafficBytes))}</span>` : ''}</div></td>
-      <td><span class="state">
+      <td class="col-created mono">${esc(streamerMode ? '—' : u.created || '\u2014')}</td>
+      <td class="col-status"><span class="state">
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
-      <td class="col-created mono">${esc(streamerMode ? '—' : u.created || '\u2014')}</td>
       <td class="r"><span class="acts">
         <button class="btn sm subscription-btn" data-act="subscription" aria-label="View subscription for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
         <button class="btn sm" data-act="profiles" aria-haspopup="dialog" aria-label="Copy a profile for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Copy profile</span></button>
