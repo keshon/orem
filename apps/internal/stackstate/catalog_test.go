@@ -1,6 +1,10 @@
 package stackstate
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,5 +71,44 @@ func TestAccountChangesKeepSubscriptionAndRouteGrant(t *testing.T) {
 	}
 	if _, err = ParseAccounts(Registry(changed)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAdoptMasterPreservesLegacyRouteIdentity(t *testing.T) {
+	raw := "first 192.0.2.10:443\n# label direct Direct Finland\n# node-id exit:local MST\n"
+	c, err := ParseCatalog(raw, "master.example.com", "192.0.2.11", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := Account{Login: "u1111111111111111", Password: strings.Repeat("a", 64), Status: "enabled", Token: strings.Repeat("b", 64), Routes: "direct,relay,first"}
+	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))
+	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	next, err := c.Change([]Account{account}, "adopt-master", []string{"direct", "Direct Finland", "master", c.Host, revision, "30000", "30001", "30000", key, "0123456789abcdef"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := ParseCatalog(next, c.Host, c.legacy, c.Ingress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range c.Routes() {
+		route, exists := migrated.Route(old.ID)
+		if !exists || route.ExitID != "master" || route.Host != old.Host || route.Members != "*" || !account.Allows(route) || !slices.Equal(old.Hops, route.Hops) {
+			t.Fatalf("route changed: %+v", route)
+		}
+		if c.Names[old.ID] != migrated.Names[old.ID] {
+			t.Fatal("route display code changed")
+		}
+		before, _ := account.CredentialFor(old, Naive)
+		after, _ := account.CredentialFor(route, Naive)
+		if before != after {
+			t.Fatal("Naive credentials changed")
+		}
+	}
+	if migrated.Direct().Protocols == nil || migrated.Label("direct") != c.Label("direct") {
+		t.Fatal("direct protocols or route label missing")
+	}
+	if _, err := c.Change(nil, "adopt-master", []string{"direct", "Direct Finland", "master", c.Host, "stale", "30000", "30001", "30000", key, "0123456789abcdef"}); err == nil {
+		t.Fatal("stale adoption accepted")
 	}
 }

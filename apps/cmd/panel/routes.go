@@ -63,6 +63,10 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid route data.", http.StatusBadRequest)
 		return
 	}
+	if input.Action == "adopt-master" {
+		p.adoptMaster(w, r, input.ExitID)
+		return
+	}
 	if input.Action == "enable-protocols" {
 		p.enableDirectProtocols(w, r, input.ID)
 		return
@@ -369,7 +373,11 @@ func parseExitRoutes(config string) (map[string]exitRoute, error) {
 		return nil, err
 	}
 	routes := make(map[string]exitRoute)
-	for _, exit := range catalog.Exits {
+	exits := catalog.Exits
+	if catalog.Master.ID != "" {
+		exits = append([]stackstate.Route{catalog.Master}, exits...)
+	}
+	for _, exit := range exits {
 		routes[exit.ExitID] = exitRoute{ID: exit.ID, Host: exit.Host, Logins: exit.Members, RelayMembers: make(map[string]string), DirectProtocols: exit.Protocols != nil}
 	}
 	for _, relay := range catalog.Relays {

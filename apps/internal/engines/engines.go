@@ -85,7 +85,7 @@ func (r *Routes) Apply(ctx context.Context, address netip.Addr, policy nodepolic
 	}
 	seen := make(map[string]bool, len(policy.Engines))
 	for _, plan := range policy.Engines {
-		if !enrollment.ValidRoute(plan.Route) || seen[plan.Route] || plan.RealityPort < 1024 || plan.TrojanPort < 1024 || plan.HysteriaPort < 1024 || plan.RealityPort == plan.TrojanPort {
+		if (plan.Route != "direct" && !enrollment.ValidRoute(plan.Route)) || seen[plan.Route] || plan.RealityPort < 1024 || plan.TrojanPort < 1024 || plan.HysteriaPort < 1024 || plan.RealityPort == plan.TrojanPort {
 			return errors.New("invalid route engine plan")
 		}
 		seen[plan.Route] = true

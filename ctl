@@ -92,6 +92,7 @@ case "$action" in
         case "${2:-}" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
             replace-protocols) [ "${CTL_VERIFIED_PROTOCOL_ROUTE:-}" = 1 ] && [ "$#" -ge 13 ] || die 'Use Setup to verify replacement paths' ;;
+            adopt-master) [ "${CTL_VERIFIED_PROTOCOL_ROUTE:-}" = 1 ] && [ "$#" -eq 12 ] || die 'Use Setup to verify adoption of the master exit' ;;
             enable-protocols) [ "${CTL_VERIFIED_PROTOCOL_ROUTE:-}" = 1 ] && [ "$#" -eq 9 ] || die 'Use Setup to verify direct protocol routes' ;;
             create-to-protocols) [ "${CTL_VERIFIED_PROTOCOL_ROUTE:-}" = 1 ] && [ "$#" -ge 11 ] || die 'Use Setup to prepare and verify protocol routes' ;;
             create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;

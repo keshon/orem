@@ -48,6 +48,7 @@ const api = {
   setup: () => request('setup'),
   availableUserRoutes: name => request('setup/user-routes/' + encodeURIComponent(name), {}),
   routeLatency: id => request('setup/routes/' + encodeURIComponent(id) + '/latency', {}),
+  health: () => request('setup/health'),
   transportProfiles: name => request(userPath(name) + '/transport-profiles', {}),
   registerNode: (id, data) => request('setup/nodes/' + encodeURIComponent(id), data),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
@@ -240,7 +241,7 @@ const nodeLabel = (config, key, fallback) => config.nodes.find(node => node.id =
 function applySetup(config) {
   setupConfig = config;
   registeredExits = config.nodes.flatMap(node => node.role === 'exit' && node.policy ? [node.policy] : []);
-  availableExits = config.nodes.filter(node => node.role === 'exit' && node.policy && !node.address).map(node => node.policy);
+  availableExits = config.nodes.filter(node => node.role === 'exit' && node.policy && !node.address && !node.masterCandidate).map(node => node.policy);
   $('#add-exit').hidden = !config.nodeRegistration;
   $('#add-managed-relay').hidden = !config.nodeRegistration || !config.enrollment;
   $('#add-exit').disabled = Boolean(config.nodeStatusUnavailable);
@@ -280,6 +281,18 @@ $('#test-routes').addEventListener('click', async event => {
 });
 
 $('#refresh-exits').addEventListener('click', () => void refreshNodes());
+setInterval(async () => {
+  const config = setupConfig;
+  if (!signedIn || !config || $('#topology').hidden || $('#test-routes').disabled) return;
+  try {
+    const results = await api.health();
+    if (config === setupConfig && signedIn) {
+      for (const [id, timing] of Object.entries(results)) topology.setTiming(id, timing);
+    }
+  } catch {
+    // The existing results retain their timestamps while the controller is unavailable.
+  }
+}, 30000);
 const addNodeDialog = $('#add-node-dialog');
 const unifiedNodeDialog = $('#unified-node-dialog');
 function syncNodeCapabilities() {
@@ -441,7 +454,7 @@ $('#exit-form').addEventListener('submit', async event => {
 });
 
 const routeLabel = (id, labels = {}) => Object.hasOwn(labels, id) ? labels[id] : id === 'relay' ? 'Two-hop' : id === 'direct' ? 'Direct' : id;
-const configuredRoutes = ({ routes, labels, codedRoutes }) => [{ id: 'direct', hops: [], exitId: 'local' }, ...routes].map(route => ({
+const configuredRoutes = ({ routes, direct, labels, codedRoutes }) => [direct ?? { id: 'direct', hops: [], exitId: 'local' }, ...routes].map(route => ({
   ...route, label: routeLabel(route.id, labels),
   caption: codedRoutes?.[route.id]?.caption, profileLabel: codedRoutes?.[route.id]?.profile,
 }));
@@ -803,7 +816,7 @@ let routeDraft;
 const editableRoute = route => !setupConfig.enrollment && route.hops.length > 0;
 
 function relayExitChoices(routes) {
-  const exits = routes.filter(route => route.host && !route.hops.length &&
+  const exits = routes.filter(route => route.id !== "direct" && route.host && !route.hops.length &&
     setupConfig.enrollment && registeredExits.some(exit => exit.id === route.exitId && exit.relayPort));
   return [routes[0], ...exits];
 }
@@ -1247,6 +1260,16 @@ $('#topology').addEventListener('click', event => {
   const reconnect = event.target.closest('[data-reconnect-hop]');
   if (reconnect) {
     openReconnect(reconnect.dataset.reconnectHop);
+    return;
+  }
+  const adoption = event.target.closest('[data-adopt-master]');
+  if (adoption) {
+    if (!window.confirm('Verify the native master ingress and preserve existing route IDs and subscriptions?')) return;
+    adoption.disabled = true;
+    api.saveRoute({ action: 'adopt-master', exitId: adoption.dataset.adoptMaster })
+      .then(() => refreshNodes())
+      .catch(error => toast(error.message))
+      .finally(() => { adoption.disabled = false; });
     return;
   }
   const attach = event.target.closest('[data-attach-exit]');

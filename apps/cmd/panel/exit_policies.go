@@ -35,6 +35,7 @@ type exitPolicies struct {
 	registry   string
 	publicHost string
 	key        ed25519.PrivateKey
+	probeKey   []byte
 	staged     *stagedReconnect
 	seen       map[string]time.Time
 	retiring   map[string]bool
@@ -93,7 +94,11 @@ func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, err
 	if err != nil {
 		return nil, err
 	}
-	return &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key}, nil
+	probeKey, err := loadProbeKey(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key, probeKey: probeKey}, nil
 }
 
 func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
@@ -415,6 +420,17 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		record.RelayControl = hex.EncodeToString(secret[:])
 	}
 	route := routes[id]
+	if route.ID == "" && record.Node != nil && record.Node.ExitHost == p.publicHost && p.publicHost != "" {
+		catalog, err := stackstate.ReadCatalog(filepath.Dir(filepath.Dir(p.registry)))
+		if err != nil {
+			http.Error(w, "Master route catalog unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+		if catalog.Master.ID == "" && catalog.Host == record.Node.ExitHost {
+			route = masterProjection(catalog)
+		}
+	}
+	probeRows := p.healthProbeRows(route)
 	stage := p.staged
 	if stage != nil && stage.exitID == id && port != 0 && route.ID != "" {
 		route.RelayMembers = maps.Clone(route.RelayMembers)
@@ -439,7 +455,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 	if route.ID == "" {
 		registry = filterExitRegistry(registry, record.Logins)
 	}
-	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0), Relay: record.Relay, Links: linkConfig, Forwards: forwards, Engines: engines}
+	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0) + probeRows, Relay: record.Relay, Links: linkConfig, Forwards: forwards, Engines: engines}
 	if stage != nil && stage.exitID == id && port != 0 && route.ID != "" {
 		snapshot.Registry += stage.probeRegistry
 	}

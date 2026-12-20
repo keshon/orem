@@ -28,13 +28,16 @@ func (c Catalog) Topology() string {
 	for _, v := range c.Labels {
 		fmt.Fprintf(&out, "@label\t%s\t%s\n", v.Key, v.Value)
 	}
-	for _, r := range append(slices.Clone(c.Relays), c.Exits...) {
+	for _, r := range c.Routes() {
 		if r.Protocols != nil {
 			fmt.Fprintf(&out, "@protocols\t%s\t%s\n", r.ID, r.Protocols.String())
 		}
 		if r.Generation != "" {
 			fmt.Fprintf(&out, "@generation\t%s\t%s\n", r.ID, r.Generation)
 		}
+	}
+	if c.Master.ID != "" {
+		fmt.Fprintf(&out, "@master-exit\t%s\t%s\n", c.Master.ExitID, c.Master.Host)
 	}
 	for _, r := range c.Exits {
 		fmt.Fprintf(&out, "@exit-route\t%s\t%s\t%s\n", r.ID, r.ExitID, r.Host)
@@ -117,6 +120,31 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		lines = removeRouteLines(lines, id, true)
 		lines = append(lines, "# relay-exit "+id+" "+values[0]+" @"+members+" "+strings.Join(values[8:], " "), "# label "+id+" "+label, "# protocols "+id+" "+plan.String(), "# generation "+id+" "+values[1])
 		return c.candidate(lines)
+	}
+	if action == "adopt-master" {
+		if id != "direct" || c.Master.ID != "" || len(values) != 8 || !nodeID.MatchString(values[0]) || values[1] != c.Host {
+			return "", errors.New("invalid master exit adoption")
+		}
+		revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))
+		if revision != values[2] {
+			return "", errors.New("Setup changed. Review master exit adoption again")
+		}
+		plan, err := ParseProtocolProfiles(strings.Join(values[3:], " "))
+		if err != nil {
+			return "", err
+		}
+		// Materialize the legacy implicit relay so the policy projection can read
+		// the same route even without dotenv context.
+		if c.legacy != "" {
+			found := slices.ContainsFunc(lines, func(line string) bool {
+				fields := strings.Fields(line)
+				return len(fields) > 0 && fields[0] == "relay"
+			})
+			if !found {
+				lines = append(lines, "relay "+c.legacy+":443")
+			}
+		}
+		return c.candidate(append(lines, "# master-exit "+values[0]+" "+values[1], "# protocols direct "+plan.String()))
 	}
 	if action == "enable-protocols" {
 		if !exists || existing.ExitID == "local" || len(existing.Hops) != 0 || existing.Protocols != nil {

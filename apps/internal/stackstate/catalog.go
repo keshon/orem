@@ -48,6 +48,7 @@ type RouteName struct {
 // Catalog maintains storage order so topology revisions and existing subscriptions stay stable.
 type Catalog struct {
 	Host           string
+	Master         Route
 	Ingress        string
 	Relays         []Route
 	Exits          []Route
@@ -82,7 +83,12 @@ func LoadCatalog(path, host, legacy, ingress string) (Catalog, error) {
 	return ParseCatalog(string(raw), host, legacy, ingress)
 }
 
-func (c Catalog) Direct() Route { return Route{ID: "direct", ExitID: "local", Host: c.Host} }
+func (c Catalog) Direct() Route {
+	if c.Master.ID != "" {
+		return c.Master
+	}
+	return Route{ID: "direct", ExitID: "local", Host: c.Host}
+}
 func (c Catalog) Routes() []Route {
 	return append(append([]Route{c.Direct()}, c.Exits...), c.Relays...)
 }
@@ -124,6 +130,12 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 				continue
 			}
 			switch fields[1] {
+			case "master-exit":
+				if len(fields) != 4 || c.Master.ID != "" || !nodeID.MatchString(fields[2]) || fields[2] == "local" || !validHost(fields[3]) || (host != "" && host != fields[3]) {
+					return Catalog{}, errors.New("invalid master exit binding")
+				}
+				c.Master = Route{ID: "direct", ExitID: fields[2], Host: fields[3], Members: "*"}
+				continue
 			case "generation":
 				if len(fields) != 4 || !validRouteID(fields[2]) || !validRouteID(fields[3]) || fields[2] == fields[3] || generations[fields[2]] != "" {
 					return Catalog{}, errors.New("invalid route generation")
@@ -131,7 +143,7 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 				generations[fields[2]] = fields[3]
 				continue
 			case "protocols":
-				if len(fields) != 8 || !validRouteID(fields[2]) {
+				if len(fields) != 8 || (!validRouteID(fields[2]) && fields[2] != "direct") {
 					return Catalog{}, errors.New("invalid route protocol metadata")
 				}
 				plan, err := ParseProtocolProfiles(strings.Join(fields[3:], " "))
@@ -225,7 +237,16 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 		}
 		c.Relays = append(c.Relays, r)
 	}
+	if c.Master.ID != "" {
+		if exits[c.Master.ExitID].ID != "" || hosts[c.Master.Host] {
+			return Catalog{}, errors.New("master exit overlaps a registered exit")
+		}
+		exits[c.Master.ExitID] = c.Master
+	}
 	for i, r := range c.Relays {
+		if r.ExitID == "local" && c.Master.ID != "" {
+			r.ExitID, r.Host, r.Members = c.Master.ExitID, c.Master.Host, "*"
+		}
 		if r.ExitID != "local" {
 			exit, ok := exits[r.ExitID]
 			if !ok {
@@ -246,10 +267,10 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 	}
 	if !ids["relay"] && legacy != "" {
 		endpoint, err := netip.ParseAddrPort(legacy + ":443")
-		if err != nil || !endpoint.Addr().Is4() || entryPorts[endpoint] || next[endpoint] != "" && next[endpoint] != "exit:local" {
+		if err != nil || !endpoint.Addr().Is4() || entryPorts[endpoint] || next[endpoint] != "" && next[endpoint] != "exit:"+c.Direct().ExitID {
 			return Catalog{}, errors.New("invalid legacy relay")
 		}
-		c.Relays = append([]Route{{ID: "relay", ExitID: "local", Host: host, Hops: []netip.AddrPort{endpoint}}}, c.Relays...)
+		c.Relays = append([]Route{{ID: "relay", ExitID: c.Direct().ExitID, Host: c.Direct().Host, Members: c.Direct().Members, Hops: []netip.AddrPort{endpoint}}}, c.Relays...)
 	}
 	for i, r := range c.Relays {
 		if r.ID == "relay" && i > 0 {
@@ -263,6 +284,10 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 		}
 	}
 	for id, plan := range protocols {
+		if id == "direct" && c.Master.ID != "" {
+			c.Master.Protocols = &plan
+			continue
+		}
 		index := slices.IndexFunc(c.Relays, func(route Route) bool { return route.ID == id })
 		if index < 0 {
 			exitIndex := slices.IndexFunc(c.Exits, func(route Route) bool { return route.ID == id })
@@ -323,6 +348,9 @@ func (c Catalog) codedNames() map[string]RouteName {
 	names := make(map[string]RouteName)
 	for _, r := range c.Routes() {
 		destination := named(c.NodeCodes, "exit:"+r.ExitID)
+		if destination == "" && c.Master.ID != "" && r.ExitID == c.Master.ExitID {
+			destination = named(c.NodeCodes, "exit:local")
+		}
 		if destination == "" {
 			continue
 		}

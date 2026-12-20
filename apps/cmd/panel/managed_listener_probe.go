@@ -33,8 +33,8 @@ func (p *panel) stageLocalRouteProbe(route string, probe routeProbe) (func(), er
 		return nil, errors.New("could not create the local probe directory")
 	}
 	path := filepath.Join(dir, route)
-	p.exits.mu.Lock()
-	defer p.exits.mu.Unlock()
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	info, err := os.Stat(path)
 	if err == nil && time.Since(info.ModTime()) > time.Minute {
 		err = os.Remove(path)
@@ -71,33 +71,40 @@ func newRouteProbe(route string) (routeProbe, error) {
 }
 
 func (e *relayEnrollment) verifyRouteTraffic(ctx context.Context, host string, endpoint netip.AddrPort, probe routeProbe) error {
+	_, err := e.measureRouteTraffic(ctx, host, endpoint, probe)
+	return err
+}
+
+func (e *relayEnrollment) measureRouteTraffic(ctx context.Context, host string, endpoint netip.AddrPort, probe routeProbe) (time.Duration, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	transport, err := e.routeProbeTransport(endpoint.String())
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer transport.CloseIdleConnections()
 
+	start := time.Now()
 	https, err := openProbeTunnel(ctx, transport, host, "example.com:443", probe)
 	if err != nil {
-		return errors.New("HTTPS tunnel check failed at the public entry")
+		return 0, errors.New("HTTPS tunnel check failed at the public entry")
 	}
 	err = probeHTTPS(ctx, https)
 	https.Close()
 	if err != nil {
-		return errors.New("HTTPS traffic did not pass through the new route")
+		return 0, errors.New("HTTPS traffic did not pass through the new route")
 	}
 
+	elapsed := time.Since(start)
 	udp, err := openProbeTunnel(ctx, transport, host, "sp.v2.udp-over-tcp.arpa:0", probe)
 	if err != nil {
-		return errors.New("UoT tunnel check failed at the public entry")
+		return elapsed, errors.New("UoT tunnel check failed at the public entry")
 	}
 	defer udp.Close()
 	if err := probeDNS(udp); err != nil {
-		return errors.New("UoT did not return a DNS response through the new route")
+		return elapsed, errors.New("UoT did not return a DNS response through the new route")
 	}
-	return nil
+	return elapsed, nil
 }
 
 func (e *relayEnrollment) routeProbeTransport(endpoint string) (*http.Transport, error) {

@@ -105,6 +105,7 @@
     }
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
+    if (path === 'setup/health') return reply({});
     if (post && path === 'setup/routes' && inputData.action === 'create') {
       const { id, label, hops, exitId } = inputData;
       if (routes.some(route => route.id === id)) return new Response('Route already exists.', { status: 409 });

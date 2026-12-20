@@ -43,3 +43,17 @@ func TestManagedExitUsesItsRouteGrant(t *testing.T) {
 		t.Fatal("unattached node policy changed")
 	}
 }
+
+func TestMasterProjectionKeepsGrants(t *testing.T) {
+	routes, err := parseExitRoutes("first 192.0.2.10:443\n# master-exit native master.example.com\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := "direct:u1111111111111111:secret-one:enabled:::direct\n" +
+		"relay:u2222222222222222:secret-two:enabled:::first\n" +
+		"all:u3333333333333333:secret-three:enabled::\n"
+	want := strings.Replace(registry, "enabled::\n", "enabled:::direct,first\n", 1)
+	if got := routes["native"].project(registry, true); got != want {
+		t.Fatalf("master projection changed grants: %q", got)
+	}
+}

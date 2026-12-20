@@ -23,6 +23,7 @@ type stackTopology struct {
 	Exit                  string                          `json:"exit"`
 	Relay                 string                          `json:"relay"`
 	Ingress               string                          `json:"ingress"`
+	Direct                *setupRoute                     `json:"direct,omitempty"`
 	Routes                []setupRoute                    `json:"routes"`
 	Labels                map[string]string               `json:"labels,omitempty"`
 	NodeLabels            map[string]string               `json:"nodeLabels,omitempty"`
@@ -32,29 +33,37 @@ type stackTopology struct {
 	Nodes                 []setupNode                     `json:"nodes"`
 	NodeRegistration      bool                            `json:"nodeRegistration"`
 	NodeStatusUnavailable bool                            `json:"nodeStatusUnavailable,omitempty"`
+	Health                map[string]routeHealth          `json:"health,omitempty"`
 	Revision              string                          `json:"revision"`
 }
 
 type setupNode struct {
-	ID      string      `json:"id"`
-	Name    string      `json:"name"`
-	Role    string      `json:"role"`
-	Address string      `json:"address,omitempty"`
-	Policy  *exitStatus `json:"policy,omitempty"`
+	ID              string      `json:"id"`
+	Name            string      `json:"name"`
+	Role            string      `json:"role"`
+	Address         string      `json:"address,omitempty"`
+	Policy          *exitStatus `json:"policy,omitempty"`
+	MasterCandidate bool        `json:"masterCandidate,omitempty"`
 }
 
 func (t stackTopology) nodes(exits []exitStatus) []setupNode {
 	nodes := map[string]setupNode{
-		"device":     {ID: "device", Name: "Device", Role: "client"},
-		"exit:local": {ID: "exit:local", Name: "Stack exit", Role: "exit", Address: t.Exit + ":443"},
+		"device": {ID: "device", Name: "Device", Role: "client"},
+	}
+	if t.Direct == nil {
+		nodes["exit:local"] = setupNode{ID: "exit:local", Name: "Stack exit", Role: "exit", Address: t.Exit + ":443"}
 	}
 	for _, status := range exits {
 		id := "exit:" + status.ID
 		if status.ID != "local" && (status.Exit || status.Relay == nil) {
-			nodes[id] = setupNode{ID: id, Name: status.ID, Role: "exit", Policy: &status}
+			nodes[id] = setupNode{ID: id, Name: status.ID, Role: "exit", Policy: &status, MasterCandidate: t.Direct == nil && status.ExitHost == t.Exit && status.Protocols}
 		}
 	}
-	for _, route := range t.Routes {
+	routes := t.Routes
+	if t.Direct != nil {
+		routes = append([]setupRoute{*t.Direct}, routes...)
+	}
+	for _, route := range routes {
 		if route.Host != "" {
 			id := "exit:" + route.ExitID
 			node := nodes[id]
@@ -94,6 +103,9 @@ func (t stackTopology) nodes(exits []exitStatus) []setupNode {
 
 	list := make([]setupNode, 0, len(nodes))
 	for _, node := range nodes {
+		if t.Direct != nil && node.ID == "exit:"+t.Direct.ExitID && t.NodeLabels[node.ID] == "" && t.NodeLabels["exit:local"] != "" {
+			node.Name = t.NodeLabels["exit:local"]
+		}
 		if name := t.NodeLabels[node.ID]; name != "" {
 			node.Name = name
 		}
@@ -143,5 +155,13 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 	for _, v := range catalog.NodeCodes {
 		nodeIDs[v.Key] = v.Value
 	}
-	return stackTopology{Exit: catalog.Host, Relay: relay, Ingress: catalog.Ingress, Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: catalog.Names, Enrollment: p.enrollment, Revision: fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))}, nil
+	var direct *setupRoute
+	if catalog.Master.ID != "" {
+		r := catalog.Direct()
+		direct = &setupRoute{ID: r.ID, Hops: []string{}, ExitID: r.ExitID, Host: r.Host, Protocols: r.Protocols}
+		if nodeIDs["exit:"+r.ExitID] == "" {
+			nodeIDs["exit:"+r.ExitID] = nodeIDs["exit:local"]
+		}
+	}
+	return stackTopology{Direct: direct, Exit: catalog.Host, Relay: relay, Ingress: catalog.Ingress, Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: catalog.Names, Enrollment: p.enrollment, Revision: fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))}, nil
 }

@@ -146,6 +146,9 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	if !allowed && a.exitPolicy == "" {
+		allowed = a.authorizeRouteProbe(route, credentials)
+	}
 	if !allowed {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -154,7 +157,7 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a authorizer) authorizeRouteProbe(route string, credentials []byte) bool {
-	if !enrollment.ValidRoute(route) {
+	if route != "direct" && !enrollment.ValidRoute(route) {
 		return false
 	}
 	file, err := os.Open(filepath.Join(filepath.Dir(a.registry), "relay-probes", route))

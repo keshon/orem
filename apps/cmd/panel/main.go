@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -33,13 +34,16 @@ const commandGrace = 5 * time.Second
 var username = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
 type panel struct {
-	root       string
-	shell      string
-	mu         sync.Mutex
-	sessions   sessions
-	changes    changes
-	enrollment *relayEnrollment
-	exits      *exitPolicies
+	root           string
+	shell          string
+	mu             sync.Mutex
+	sessions       sessions
+	changes        changes
+	enrollment     *relayEnrollment
+	exits          *exitPolicies
+	healthMu       sync.Mutex
+	healthRevision string
+	health         map[string]routeHealth
 }
 
 func main() {
@@ -96,7 +100,16 @@ func main() {
 		IdleTimeout:       time.Minute,
 	}
 	log.Printf("Users panel at http://%s", address)
-	log.Fatal(server.Serve(listener))
+	ctx, cancel := context.WithCancel(context.Background())
+	healthDone := make(chan struct{})
+	go func() {
+		defer close(healthDone)
+		app.runHealth(ctx)
+	}()
+	err = server.Serve(listener)
+	cancel()
+	<-healthDone
+	log.Fatal(err)
 }
 
 func (p *panel) handler(host, publicHost string) http.Handler {
@@ -115,6 +128,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /logout", p.signOut)
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("GET /setup", p.setup)
+	mux.HandleFunc("GET /setup/health", p.healthStatus)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
 	mux.HandleFunc("POST /setup/user-routes/{name}", p.availableUserRoutes)
 	probeSlot := make(chan struct{}, 1)
@@ -282,6 +296,11 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 		topology.NodeStatusUnavailable = err != nil
 	}
 	topology.Nodes = topology.nodes(statuses)
+	p.healthMu.Lock()
+	if p.healthRevision == topology.Revision {
+		topology.Health = maps.Clone(p.health)
+	}
+	p.healthMu.Unlock()
 	writeJSON(w, http.StatusOK, topology)
 }
 
@@ -462,7 +481,7 @@ func (p *panel) ctlCommand(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	cmd.WaitDelay = commandGrace
 	cmd.Dir = p.root
-	if len(args) >= 2 && args[0] == "route" && (args[1] == "create-to-protocols" || args[1] == "enable-protocols" || args[1] == "replace-protocols") {
+	if len(args) >= 2 && args[0] == "route" && (args[1] == "create-to-protocols" || args[1] == "enable-protocols" || args[1] == "replace-protocols" || args[1] == "adopt-master") {
 		cmd.Env = append(os.Environ(), "CTL_VERIFIED_PROTOCOL_ROUTE=1")
 	}
 	if len(args) == 3 && args[0] == "route" && args[1] == "remove" {

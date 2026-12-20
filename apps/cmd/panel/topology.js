@@ -234,7 +234,9 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
 
   function timingText(id) {
     const result = timings.get(id);
-    return result?.milliseconds !== undefined ? result.milliseconds + ' ms' : result?.status ?? '';
+    if (result?.milliseconds === undefined) return result?.status ?? '';
+    const status = result.status ? ' (' + result.status + ')' : '';
+    return result.milliseconds + ' ms' + status;
   }
 
   function updateTimingChips() {
@@ -258,7 +260,11 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       chip.textContent = !routes.length ? '' : times.length
         ? (min === max ? min : min + '–' + max) + ' ms'
         : routes.some(route => timingText(route.id) === 'Testing…') ? '…' : '—';
-      chip.title = routes.map(route => display.route(route) + ': ' + timingText(route.id)).join('\n');
+      chip.title = routes.map(route => {
+        const result = timings.get(route.id);
+        const protocols = Object.entries(result.protocols ?? {}).map(([protocol, status]) => protocol + ': ' + status);
+        return display.route(route) + ': ' + timingText(route.id) + (result.vantage ? ' from ' + result.vantage : '') + (protocols.length ? '\n' + protocols.join('\n') : '');
+      }).join('\n');
       chip.setAttribute('aria-label', chip.title);
     }
   }
@@ -607,6 +613,8 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       } else if (graph.registration && paths.some(route => route.hops[0] === node.address)) {
         secondary += `<button type="button" data-register-relay="${escape(node.address)}">Register relay</button>`;
       }
+    } else if (node.unattached && node.masterCandidate) {
+      primary = `<button class="btn primary" type="button" data-adopt-master="${escape(node.status.id)}">Adopt master exit</button>`;
     } else if (node.unattached) {
       primary = `<button class="btn primary" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>`;
     }
@@ -754,6 +762,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       portRoutes = [];
       pinned = false;
       timings.clear();
+      for (const [id, timing] of Object.entries(config.health ?? {})) timings.set(id, timing);
       graph.enrolled = Boolean(config.enrollment);
       graph.draftExits = new Set(draftExits.map(id => graph.aliases.get(id) ?? id));
       draftRoleNode = null;
@@ -767,6 +776,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       if (!graph.nodes.has(selected)) selected = null;
       root.hidden = false;
       buildNodes();
+      updateTimingChips();
       renderDrawer();
       camera.resize({ fit: opening });
       highlightRoutes([]);

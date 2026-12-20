@@ -72,6 +72,19 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		record.Relay = &nodepolicy.RelayConfig{Route: id, Address: input.Address.String()}
 	}
 	if input.GatewayPort != 0 {
+		if input.ExitHost != "" {
+			statuses, err := p.exits.statusesLocked()
+			if err != nil {
+				http.Error(w, "Node registry unavailable.", http.StatusServiceUnavailable)
+				return
+			}
+			for _, status := range statuses {
+				if status.ID != id && status.ExitHost == input.ExitHost {
+					http.Error(w, "This exit hostname is already registered.", http.StatusConflict)
+					return
+				}
+			}
+		}
 		rows, err := os.ReadFile(p.exits.registry)
 		if err != nil {
 			http.Error(w, "Registry unavailable.", http.StatusServiceUnavailable)
