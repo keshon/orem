@@ -24,7 +24,7 @@ import (
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
-//go:embed index.html orem.svg not-found.html panel.css interaction.css panel.js relay-command.js topology.css topology-camera.js topology.js
+//go:embed web
 var assets embed.FS
 
 const commandTimeout = 30 * time.Second
@@ -112,15 +112,15 @@ func Run(args []string) error {
 
 func (p *panel) handler(host, publicHost string) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", serveAsset("index.html", "text/html; charset=utf-8"))
-	mux.HandleFunc("GET /orem.svg", serveAsset("orem.svg", "image/svg+xml"))
-	mux.HandleFunc("GET /panel.css", serveAsset("panel.css", "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /interaction.css", serveAsset("interaction.css", "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /panel.js", serveAsset("panel.js", "text/javascript; charset=utf-8"))
-	mux.HandleFunc("GET /relay-command.js", serveAsset("relay-command.js", "text/javascript; charset=utf-8"))
-	mux.HandleFunc("GET /topology.css", serveAsset("topology.css", "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /topology-camera.js", serveAsset("topology-camera.js", "text/javascript; charset=utf-8"))
-	mux.HandleFunc("GET /topology.js", serveAsset("topology.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /{$}", serveAsset("web/index.html", "text/html; charset=utf-8"))
+	mux.HandleFunc("GET /orem.svg", serveAsset("web/orem.svg", "image/svg+xml"))
+	mux.HandleFunc("GET /panel.css", serveAsset("web/styles/panel.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /interaction.css", serveAsset("web/styles/interaction.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /panel.js", serveAsset("web/scripts/panel.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /relay-command.js", serveAsset("web/scripts/relay-command.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /topology.css", serveAsset("web/styles/topology.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /topology-camera.js", serveAsset("web/scripts/topology-camera.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /topology.js", serveAsset("web/scripts/topology.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /session", p.sessionStatus)
 	mux.HandleFunc("POST /session", p.signIn)
 	mux.HandleFunc("POST /logout", p.signOut)
@@ -205,7 +205,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 }
 
 func serveNotFound(w http.ResponseWriter, r *http.Request) {
-	page, err := assets.ReadFile("not-found.html")
+	page, err := assets.ReadFile("web/not-found.html")
 	if err != nil {
 		http.Error(w, "Page not found.", http.StatusNotFound)
 		return

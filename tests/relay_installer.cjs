@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../apps/internal/panel/relay-command.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../apps/internal/panel/web/scripts/relay-command.js'), 'utf8');
 const context = { shellQuote: value => "'" + value.replaceAll("'", "'\\''") + "'" };
 vm.createContext(context);
 vm.runInContext(source, context);

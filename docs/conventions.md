@@ -14,7 +14,7 @@ The production panel HTML owns the markup for the interactive UI kit preview.
 Run `python3 docs/uikit/sync-panel-preview.py` after changing the page or its
 404 template. CI checks the generated preview for drift.
 
-`apps/cmd/panel/` is the HTTP server entrypoint. `apps/internal/panel/` owns HTTP handlers, sessions, coordination of policy publication and its embedded assets. Account and route transactions, exit grant projection and protocol path planning live in `apps/internal/controller/`. `apps/internal/health/` verifies authenticated HTTPS and UDP through public routes. `apps/cmd/authorizer/` checks new tunnels against the registry.
+`apps/cmd/panel/` is the HTTP server entrypoint. `apps/internal/panel/` owns HTTP handlers, sessions, coordination of policy publication. The browser assets are in `apps/internal/panel/web/`, with styles and scripts in their own directories. Account and route transactions, exit grant projection and protocol path planning live in `apps/internal/controller/`. `apps/internal/health/` verifies authenticated HTTPS and UDP through public routes. `apps/cmd/authorizer/` checks new tunnels against the registry.
 `apps/internal/controller/` owns account and route publication and rollback. Go readers share the on-disk account and route record decoder in
 `apps/internal/stackstate/`. Consumers keep their own validation rules.
 `oremctl` owns setup and commands; it parses `.env` as data and never

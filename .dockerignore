@@ -60,3 +60,6 @@ deploy/exit/managed/*
 
 !apps/internal/panel/
 !apps/internal/panel/*
+
+!apps/internal/panel/web/
+!apps/internal/panel/web/**
