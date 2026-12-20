@@ -154,7 +154,7 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login, _, _ := strings.Cut(string(credentials), ":")
-	w.Header().Set("X-OREM-Login", login)
+	w.Header().Set("X-Orem-Login", login)
 	w.WriteHeader(http.StatusNoContent)
 }
 

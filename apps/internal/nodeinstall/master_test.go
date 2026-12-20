@@ -20,7 +20,7 @@ func TestImportLegacyMasterKeepsIssuerAndPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{"data/relay-signer/rotation", "data/relay-gateway", ".state/relay-enrollment/peers", "data/relay-observations", "data/relay-rotation", "data/caddy"} {
+	for _, dir := range []string{"data/relay-signer/rotation", "data/relay-gateway", ".state/relay-enrollment/peers", "data/relay-observations", "data/relay-rotation", "data/caddy/caddy"} {
 		err = os.MkdirAll(filepath.Join(root, dir), 0700)
 		if err != nil {
 			t.Fatal(err)

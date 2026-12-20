@@ -369,7 +369,24 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                     status, body = api("/details")
                     if status != 200: return {}
                     return {row["name"]:row.get("trafficBytes",0) for row in json.loads(body)["users"] if row["name"] in traffic_users}
-                wait(lambda: len(traffic_totals()) == 4 and all(value > 0 for value in traffic_totals().values()), "one or more protocol traffic counters did not report", 50)
+                try:
+                    wait(lambda: len(traffic_totals()) == 4 and all(value > 0 for value in traffic_totals().values()), "one or more protocol traffic counters did not report", 50)
+                except RuntimeError:
+                    print("Controller traffic totals:",traffic_totals(),file=sys.stderr)
+                    login_names={row.split(":")[1]:row.split(":")[0] for row in (checkout/".state/users").read_text().splitlines() if row.split(":")[0] in traffic_users}
+                    ledger_path=state/"traffic.json"
+                    if ledger_path.exists():
+                        ledger=json.loads(ledger_path.read_text())
+                        print("Exit traffic totals:",{login_names[k]:v for k,v in ledger["bytes"].items() if k in login_names},file=sys.stderr)
+                        for source,counts in ledger["sources"].items():
+                            print("Exit traffic source:",source.split(":")[0],{login_names[k]:v for k,v in counts.items() if k in login_names},file=sys.stderr)
+                    for path in (state/"exit/traffic").glob("*.json"):
+                        counters=json.loads(path.read_text())["bytes"]
+                        print("Caddy counters:",{login_names[k]:v for k,v in counters.items() if k in login_names},file=sys.stderr)
+                    if args.installer_image:
+                        journal=run("journalctl","-u",unit,"-n","120","--no-pager")
+                        print("\n".join(line for line in journal.splitlines() if "traffic" in line.lower()),file=sys.stderr)
+                    raise
                 time.sleep(8)
                 before_traffic = traffic_totals()
                 time.sleep(4)

@@ -73,5 +73,7 @@ func (m *Managed) publishTraffic(ctx context.Context) {
 		return
 	}
 	response.Body.Close()
-	// The ledger remains authoritative until the next successful upload.
+	if response.StatusCode != http.StatusNoContent {
+		log.Printf("publish traffic: controller returned HTTP %d", response.StatusCode)
+	}
 }
