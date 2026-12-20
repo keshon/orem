@@ -163,23 +163,26 @@ func (c container) ingress() (Config, error) {
 	return config, config.validate()
 }
 
-// Publish owns exactly one dynamic file per registration. A different existing file is a conflict.
-func (c Config) Publish(registration nodes.Registration) error {
+func (c Config) routeConfig(registration nodes.Registration) (string, string, error) {
 	err := c.validate()
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if !nodes.ValidID(registration.ID) || !nodes.ValidHost(registration.ExitHost) {
-		return errors.New("invalid exit ingress registration")
+		return "", "", errors.New("invalid exit ingress registration")
 	}
 	name := "orem-" + registration.ID
 	ruleHTTP := "Host(`" + registration.ExitHost + "`)"
 	ruleTLS := "HostSNI(`" + registration.ExitHost + "`)"
+	priority := ""
+	if registration.LegacyRoot != "" {
+		priority = "  priority = 10000\n"
+	}
 	config := fmt.Sprintf(`
 [http.routers.%s]
   rule = %q
   entryPoints = [%q]
-  service = %q
+%s  service = %q
 [http.services.%s.loadBalancer]
   passHostHeader = true
   [[http.services.%s.loadBalancer.servers]]
@@ -187,13 +190,21 @@ func (c Config) Publish(registration nodes.Registration) error {
 [tcp.routers.%s]
   rule = %q
   entryPoints = [%q]
-  service = %q
+%s  service = %q
   [tcp.routers.%s.tls]
     passthrough = true
 [[tcp.services.%s.loadBalancer.servers]]
   address = %q
-`, name, ruleHTTP, c.HTTPEntry, name, name, name, "http://"+c.HTTPAddress(), name, ruleTLS, c.HTTPSEntry, name, name, name, c.TLSAddress())
-	path := filepath.Join(c.Directory, name+".toml")
+`, name, ruleHTTP, c.HTTPEntry, priority, name, name, name, "http://"+c.HTTPAddress(), name, ruleTLS, c.HTTPSEntry, priority, name, name, name, c.TLSAddress())
+	return filepath.Join(c.Directory, name+".toml"), config, nil
+}
+
+// Publish owns exactly one dynamic file per registration. A different existing file is a conflict.
+func (c Config) Publish(registration nodes.Registration) error {
+	path, config, err := c.routeConfig(registration)
+	if err != nil {
+		return err
+	}
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !info.Mode().IsRegular() {
@@ -216,4 +227,24 @@ func (c Config) Publish(registration nodes.Registration) error {
 		return err
 	}
 	return os.Chmod(path, 0644)
+}
+
+// Unpublish removes only the exact configuration generated for this registration.
+func (c Config) Unpublish(registration nodes.Registration) error {
+	path, config, err := c.routeConfig(registration)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("invalid owned Traefik configuration")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || string(raw) != config {
+		return errors.New("refusing to remove a changed Traefik configuration")
+	}
+	return os.Remove(path)
 }

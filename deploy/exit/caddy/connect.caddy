@@ -16,6 +16,7 @@
 			handle_response @allowed {
 				request_header -Proxy-Authorization
 				vars proxy_authorized yes
+				vars orem_login {http.reverse_proxy.header.X-OREM-Login}
 			}
 			@denied status 403 503
 			handle_response @denied {

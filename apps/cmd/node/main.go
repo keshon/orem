@@ -28,6 +28,8 @@ func main() {
 	var err error
 	if len(args) > 0 && args[0] == "install" {
 		err = nodeinstall.Install(context.Background(), os.Stdin)
+	} else if len(args) == 2 && args[0] == "rollback-master" {
+		err = nodeinstall.RollbackMaster(context.Background(), args[1])
 	} else if len(args) > 0 && args[0] == "run" {
 		err = runNode(args[1:])
 	} else if len(args) > 0 && args[0] == "exit" {

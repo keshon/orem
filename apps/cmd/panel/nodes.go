@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +34,9 @@ type registeredNode struct {
 	ExitStateDir      string     `json:"exitStateDir,omitempty"`
 	ExitTLSDir        string     `json:"exitTLSDir,omitempty"`
 	Ingress           string     `json:"ingress,omitempty"`
+	WebUpstream       string     `json:"webUpstream,omitempty"`
+	LegacyRoot        string     `json:"legacyRoot,omitempty"`
+	GatewayName       string     `json:"gatewayName,omitempty"`
 	GatewayPort       uint16     `json:"gatewayPort,omitempty"`
 	FirstPort         uint16     `json:"firstPort,omitempty"`
 	LastPort          uint16     `json:"lastPort,omitempty"`
@@ -49,6 +54,9 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		ExitHost    string     `json:"exitHost"`
 		TLSDir      string     `json:"tlsDir"`
 		Ingress     string     `json:"ingress"`
+		WebUpstream string     `json:"webUpstream"`
+		LegacyRoot  string     `json:"legacyRoot"`
+		GatewayName string     `json:"gatewayName"`
 		Users       []string   `json:"users"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
@@ -59,7 +67,17 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Validate all installer settings before issuing the one-time registration response.
-	registration := nodes.Registration{ID: id, PolicyURL: "https://" + p.exits.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir, Ingress: input.Ingress}
+	registration := nodes.Registration{ID: id, PolicyURL: "https://" + p.exits.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, LegacyRoot: input.LegacyRoot, GatewayName: input.GatewayName}
+	if input.LegacyRoot != "" {
+		_, port, err := net.SplitHostPort(p.enrollment.Gateway)
+		if err != nil || port != strconv.Itoa(int(input.GatewayPort)) || p.enrollment.GatewayName == "" {
+			http.Error(w, "Master migration must retain the existing relay gateway port and certificate name.", http.StatusConflict)
+			return
+		}
+		input.GatewayName = p.enrollment.GatewayName
+		registration.GatewayName = input.GatewayName
+		registration.PublicGateway = input.Address
+	}
 	err = registration.Validate()
 	if err != nil || input.GatewayPort != 0 && len(input.Users) == 0 || input.GatewayPort == 0 && len(input.Users) != 0 {
 		http.Error(w, "Choose valid capabilities and exit users.", http.StatusBadRequest)
@@ -67,7 +85,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	}
 	p.exits.mu.Lock()
 	defer p.exits.mu.Unlock()
-	record := registeredExit{Node: &registeredNode{Address: input.Address, LinkPort: input.LinkPort, GatewayPort: input.GatewayPort, ExitHost: input.ExitHost, ExitStateDir: input.StateDir, ExitTLSDir: input.TLSDir, Ingress: input.Ingress, FirstPort: input.FirstPort, LastPort: input.LastPort}}
+	record := registeredExit{Node: &registeredNode{Address: input.Address, LinkPort: input.LinkPort, GatewayPort: input.GatewayPort, ExitHost: input.ExitHost, ExitStateDir: input.StateDir, ExitTLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, LegacyRoot: input.LegacyRoot, GatewayName: input.GatewayName, FirstPort: input.FirstPort, LastPort: input.LastPort}}
 	if input.FirstPort != 0 {
 		record.Relay = &nodepolicy.RelayConfig{Route: id, Address: input.Address.String()}
 	}
@@ -99,7 +117,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	previous, err := p.exits.load(id)
 	if err == nil {
 		node := previous.Node
-		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.ExitHost != input.ExitHost || node.ExitHost != "" && (node.ExitStateDir != input.StateDir || node.ExitTLSDir != input.TLSDir || node.Ingress != input.Ingress) || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
+		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.ExitHost != input.ExitHost || node.ExitHost != "" && (node.ExitStateDir != input.StateDir || node.ExitTLSDir != input.TLSDir || node.Ingress != input.Ingress || node.WebUpstream != input.WebUpstream || node.LegacyRoot != input.LegacyRoot || node.GatewayName != input.GatewayName) || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
 			http.Error(w, "This node ID is already registered.", http.StatusConflict)
 			return
 		}

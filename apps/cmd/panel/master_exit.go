@@ -3,11 +3,15 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
@@ -30,7 +34,7 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 	record, err := p.exits.load(id)
 	online := p.exits.online(id)
 	p.exits.mu.Unlock()
-	if err != nil || record.Node == nil || record.Node.ExitHost != catalog.Host || !online || !record.Protocols {
+	if err != nil || record.Node == nil || record.Node.ExitHost != catalog.Host || record.Node.WebUpstream == "" || !online || !record.Protocols {
 		http.Error(w, "Register the native agent with the master hostname and wait for its policy.", http.StatusConflict)
 		return
 	}
@@ -70,6 +74,9 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 			}
 		}
 	}
+	if err == nil {
+		err = p.verifyMasterSubscription(ctx, catalog, record.Node.Address)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -92,4 +99,46 @@ func masterProjection(catalog stackstate.Catalog) exitRoute {
 		}
 	}
 	return master
+}
+
+func (p *panel) verifyMasterSubscription(ctx context.Context, catalog stackstate.Catalog, address netip.Addr) error {
+	accounts, err := stackstate.LoadAccounts(p.exits.registry)
+	if err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		if !account.Enabled() || account.Token == "" {
+			continue
+		}
+		expected, err := profiles.ForAccount(catalog, account, "")
+		if err != nil {
+			return err
+		}
+		endpoint := netip.AddrPortFrom(address, 443)
+		transport, err := p.enrollment.routeProbeTransport(endpoint.String())
+		if err != nil {
+			return err
+		}
+		defer transport.CloseIdleConnections()
+		client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+catalog.Host+"/subscriptions/"+account.Token, nil)
+		if err != nil {
+			return errors.New("invalid master subscription endpoint")
+		}
+		response, err := client.Do(req)
+		if err != nil {
+			return errors.New("existing subscription is unreachable through the candidate master")
+		}
+		body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusOK {
+			return errors.New("existing subscription did not return profiles through the candidate master")
+		}
+		decoded, err := base64.StdEncoding.DecodeString(string(body))
+		if err != nil || string(decoded) != profiles.Links(expected) {
+			return errors.New("candidate master returned an unexpected subscription")
+		}
+		return nil
+	}
+	return nil
 }

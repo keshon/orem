@@ -54,7 +54,18 @@ type xrayOutbound struct {
 	Tag      string `json:"tag"`
 }
 
+type xrayLevelPolicy struct {
+	StatsUserUplink   bool `json:"statsUserUplink"`
+	StatsUserDownlink bool `json:"statsUserDownlink"`
+}
+
+type xrayPolicy struct {
+	Levels map[string]xrayLevelPolicy `json:"levels"`
+}
+
 type xrayServer struct {
+	Stats     struct{}          `json:"stats"`
+	Policy    xrayPolicy        `json:"policy"`
 	API       xrayAPI           `json:"api"`
 	Log       map[string]string `json:"log"`
 	Inbounds  []xrayInbound     `json:"inbounds"`
@@ -62,9 +73,13 @@ type xrayServer struct {
 }
 
 func xrayConfig(address netip.Addr, p nodepolicy.Engine, api, host, target, cert, key string) xrayServer {
+	policy := xrayPolicy{Levels: map[string]xrayLevelPolicy{
+		"0": {StatsUserUplink: true, StatsUserDownlink: true},
+	}}
 	return xrayServer{
-		API: xrayAPI{Tag: "api", Listen: api, Services: []string{"HandlerService"}},
-		Log: map[string]string{"loglevel": "warning", "access": "none"},
+		Policy: policy,
+		API:    xrayAPI{Tag: "api", Listen: api, Services: []string{"HandlerService", "StatsService"}},
+		Log:    map[string]string{"loglevel": "warning", "access": "none"},
 		Inbounds: []xrayInbound{
 			{
 				Tag: "reality", Listen: address.String(), Port: p.RealityPort, Protocol: "vless",

@@ -111,6 +111,13 @@ func Install(ctx context.Context, input io.Reader) error {
 	if err != nil {
 		return err
 	}
+	if registration.LegacyRoot != "" {
+		err = importMasterState(registration)
+		if err != nil {
+			return err
+		}
+	}
+
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -157,9 +164,11 @@ func Install(ctx context.Context, input io.Reader) error {
 		if err != nil {
 			return err
 		}
-		err = entry.Publish(registration)
-		if err != nil {
-			return err
+		if registration.LegacyRoot == "" {
+			err = entry.Publish(registration)
+			if err != nil {
+				return err
+			}
 		}
 	}
 
@@ -192,7 +201,26 @@ func Install(ctx context.Context, input io.Reader) error {
 	if err != nil || registration.ExitHost == "" {
 		return err
 	}
-	return waitExit(ctx, registration)
+	endpoint := "127.0.0.1:443"
+	if registration.Ingress == "traefik" {
+		endpoint = net.JoinHostPort(registration.ExitHost, "443")
+		if registration.LegacyRoot != "" {
+			err = waitExit(ctx, registration, entry.TLSAddress())
+			if err != nil {
+				return err
+			}
+			err = entry.Publish(registration)
+			if err != nil {
+				return err
+			}
+			err = waitExit(ctx, registration, endpoint)
+			if err != nil {
+				return errors.Join(err, entry.Unpublish(registration))
+			}
+			return nil
+		}
+	}
+	return waitExit(ctx, registration, endpoint)
 }
 
 func preserve(path string, data []byte) error {
@@ -293,16 +321,12 @@ func checkExitPorts(gateway uint16, entry ingress.Config) error {
 	return nil
 }
 
-func waitExit(ctx context.Context, registration nodes.Registration) error {
+func waitExit(ctx context.Context, registration nodes.Registration, endpoint string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	key, _ := hex.DecodeString(registration.PublicKey)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	endpoint := "127.0.0.1:443"
-	if registration.Ingress == "traefik" {
-		endpoint = net.JoinHostPort(registration.ExitHost, "443")
-	}
 	for {
 		_, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
 		if err == nil {

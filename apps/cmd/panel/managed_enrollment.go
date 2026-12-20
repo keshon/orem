@@ -17,6 +17,7 @@ import (
 
 type relayExit struct {
 	host         string
+	serverName   string
 	port         uint16
 	controlToken string
 	local        *relayEnrollment
@@ -46,6 +47,9 @@ func (x relayExit) gateway() string {
 func (x relayExit) gatewayName() string {
 	if x.local != nil {
 		return x.local.GatewayName
+	}
+	if x.serverName != "" {
+		return x.serverName
 	}
 	return x.host
 }
@@ -122,7 +126,11 @@ func (p *panel) relayExit(id string) (relayExit, error) {
 		record.Applied < record.RelayVersion || record.RelayControl == "" {
 		return relayExit{}, errors.New("the exit has not acknowledged its relay gateway configuration")
 	}
-	return relayExit{host: route.Host, port: record.RelayPort, controlToken: record.RelayControl}, nil
+	target := relayExit{host: route.Host, port: record.RelayPort, controlToken: record.RelayControl}
+	if record.Node != nil {
+		target.serverName = record.Node.GatewayName
+	}
+	return target, nil
 }
 
 func (p *panel) verifyManagedEntry(ctx context.Context, target relayExit, route, hop string, policyRequired bool) error {

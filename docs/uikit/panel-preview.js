@@ -37,8 +37,8 @@
   }
   if (naming) applyNaming();
   const users = [
-    { name: 'alice', enabled: true, created: '2026-01-12' },
-    { name: 'travel', enabled: true, routes: ['east-to-remote', 'remote'] },
+    { name: 'alice', enabled: true, created: '2026-01-12', trafficBytes: 1882343210 },
+    { name: 'travel', enabled: true, trafficBytes: 14680064, routes: ['east-to-remote', 'remote'] },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
   const exits = [{ id: params.has('naming') ? 'archive' : 'remote', relayPort: 17442, applied: 7, published: 7, online: true, protocols: true, exitHost: host, privateAddress: '10.247.1.3' }];

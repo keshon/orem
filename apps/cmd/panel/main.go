@@ -152,6 +152,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 		mux.HandleFunc("GET /setup/exits/{id}", p.exits.status)
 		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)
 		mux.HandleFunc("POST /exit-policy/{id}/enroll", p.exits.enrollNode)
+		mux.HandleFunc("POST /exit-policy/{id}/traffic", p.exits.receiveTraffic)
 		mux.HandleFunc("POST /setup/relays/{id}", p.registerRelay)
 		mux.HandleFunc("POST /setup/relays/{id}/upstream", p.exits.setRelayUpstream)
 		mux.HandleFunc("POST /setup/relays/{id}/listener/{action}", p.manageListener)
@@ -254,19 +255,30 @@ func (p *panel) availableUserRoutes(w http.ResponseWriter, r *http.Request) {
 
 func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 	type user struct {
-		Name    string   `json:"name"`
-		Enabled bool     `json:"enabled"`
-		Created string   `json:"created,omitempty"`
-		Routes  []string `json:"routes,omitempty"`
+		Name         string   `json:"name"`
+		Enabled      bool     `json:"enabled"`
+		Created      string   `json:"created,omitempty"`
+		Routes       []string `json:"routes,omitempty"`
+		TrafficBytes *uint64  `json:"trafficBytes,omitempty"`
 	}
 	stack, err := stackstate.Read(p.root)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	traffic := map[string]uint64(nil)
+	if p.exits != nil && p.exits.traffic != nil {
+		report, updated := p.exits.traffic.Snapshot()
+		if !updated.IsZero() {
+			traffic = report.Bytes
+		}
+	}
 	users := make([]user, 0, len(stack.Accounts))
 	for _, a := range stack.Accounts {
 		record := user{Name: a.Name, Enabled: a.Enabled(), Created: a.Created}
+		if total, ok := traffic[a.Login]; ok {
+			record.TrafficBytes = &total
+		}
 		if a.Routes != "" {
 			record.Routes = strings.Split(a.Routes, ",")
 		}

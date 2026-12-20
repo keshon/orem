@@ -111,6 +111,7 @@ th.r, td.r { text-align: right; }
 .who { display: flex; align-items: center; gap: 12px; }
 .av { width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 550; font-size: 13px; text-transform: uppercase; }
 .nm { font-weight: 500; }
+.user-traffic { flex: 0 0 auto; color: var(--muted); font: 12px var(--mono); white-space: nowrap; }
 tr.off .av { background: var(--off-bg); color: var(--off); }
 tr.off .nm { color: var(--muted); }
 .mono { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }

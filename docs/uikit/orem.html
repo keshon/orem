@@ -237,6 +237,10 @@
       <div id="unified-exit-fields" class="route-form-fields" hidden>
         <label>Exit hostname<input id="unified-exit-host" placeholder="exit.example.com" autocomplete="off"></label>
         <label>Ingress<select id="unified-exit-ingress"><option value="">Dedicated Caddy</option><option value="traefik">Existing Traefik</option></select></label>
+        <div id="unified-master-fields" class="route-form-fields" hidden>
+          <label>Existing HTTPS frontend<input id="unified-web-upstream" type="url" placeholder="https://192.168.1.10" autocomplete="off"></label>
+          <label>Legacy stack directory<input id="unified-legacy-root" placeholder="/opt/orem-old" autocomplete="off"></label>
+        </div>
         <label>Exit relay gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
         <fieldset id="unified-exit-users"><legend>Allowed users</legend></fieldset>
         <p class="heading-note">Point the hostname to this VPS. The installer provisions the exit engine, TLS certificates and gateway. Dedicated mode requires free ports 80 and 443. Traefik mode reuses its watched file provider.</p>

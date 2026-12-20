@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
 	"github.com/keshon/orem/apps/internal/relay"
+	"github.com/keshon/orem/apps/internal/telemetry"
 )
 
 // Managed owns the local exit processes for the lifetime of a node agent.
@@ -34,6 +36,7 @@ type Managed struct {
 	started      bool
 	entry        ingress.Config
 	engines      engines.Routes
+	traffic      *telemetry.Ledger
 }
 
 func NewManaged(registration nodes.Registration, assets string, cancel context.CancelFunc) *Managed {
@@ -56,6 +59,7 @@ func (m *Managed) Apply(ctx context.Context, address netip.Addr, policy nodepoli
 	if err := m.Start(ctx, address); err != nil {
 		return err
 	}
+	m.collectTraffic(ctx)
 	m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, TLSDir: m.registration.TLSDir, Fallback: "127.0.0.1:9445"}
 	return m.engines.Apply(ctx, address, policy)
 }
@@ -80,13 +84,17 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 	peers := filepath.Join(dir, "peers")
 	rotation := filepath.Join(dir, "rotation")
 	observations := filepath.Join(dir, "observations")
-	for _, path := range []string{dir, peers, rotation, observations, filepath.Join(dir, "data"), filepath.Join(dir, "config")} {
+	for _, path := range []string{dir, peers, rotation, observations, filepath.Join(dir, "data"), filepath.Join(dir, "config"), filepath.Join(dir, "traffic")} {
 		err := os.MkdirAll(path, 0700)
 		if err != nil {
 			return err
 		}
 	}
-	err = relay.EnsureGatewayIdentity(pki, r.ExitHost)
+	gatewayName := r.ExitHost
+	if r.GatewayName != "" {
+		gatewayName = r.GatewayName
+	}
+	err = relay.EnsureGatewayIdentity(pki, gatewayName)
 	if err != nil {
 		return err
 	}
@@ -113,7 +121,14 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 		{"issuer", executable, []string{"-mode", "issuer", "-listen", "127.0.0.1:8082", "-state", peers, "-cert", signer, "-key", signer, "-active-signer", active, "-rotation-state", rotation, "-exit-policy-state", r.StateDir}},
 		{"Caddy", filepath.Join(m.assets, "orem-caddy"), []string{"run", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile"}},
 		{"gateway", executable, []string{"-mode", "gateway", "-listen", gateway, "-target", "127.0.0.1:9444", "-state", peers, "-cert", cert, "-key", key, "-ca", filepath.Join(pki, "ca.pem"), "-relay-observations", observations}},
-		{"certificate renewal", executable, []string{"-mode", "gateway-renewal", "-server-name", r.ExitHost, "-cert", cert, "-key", key, "-signer-cert", signer, "-signer-key", signer, "-active-signer", active, "-state", peers, "-relay-observations", observations, "-rotation-state", rotation}},
+		{"certificate renewal", executable, []string{"-mode", "gateway-renewal", "-server-name", gatewayName, "-cert", cert, "-key", key, "-signer-cert", signer, "-signer-key", signer, "-active-signer", active, "-state", peers, "-relay-observations", observations, "-rotation-state", rotation}},
+	}
+	if r.PublicGateway.IsValid() {
+		public := netip.AddrPortFrom(r.PublicGateway, r.GatewayPort).String()
+		processes = append(processes, struct {
+			name, binary string
+			args         []string
+		}{"legacy public gateway", executable, []string{"-mode", "gateway", "-listen", public, "-target", "127.0.0.1:9444", "-state", peers, "-cert", cert, "-key", key, "-ca", filepath.Join(pki, "ca.pem"), "-relay-observations", observations}})
 	}
 	for _, process := range processes {
 		cmd := exec.CommandContext(ctx, process.binary, process.args...)
@@ -151,11 +166,19 @@ func (m *Managed) recordFailure(err error) {
 
 func (m *Managed) writeConfigs(dir string) error {
 	r := m.registration
+	err := os.MkdirAll(filepath.Join(dir, "traffic"), 0700)
+	if err != nil {
+		return err
+	}
 	connect, err := os.ReadFile(filepath.Join(m.assets, "connect.caddy"))
 	if err != nil {
 		return err
 	}
 	config := strings.NewReplacer("auth:8081", "127.0.0.1:8081", "uot:1080", "127.0.0.1:1080").Replace(string(connect))
+	if !strings.Contains(config, "forward_proxy @uot {") {
+		return errors.New("missing NaiveProxy accounting location")
+	}
+	config = strings.Replace(config, "forward_proxy @uot {", fmt.Sprintf("orem_accounting @authorized %q\n        forward_proxy @uot {", filepath.Join(dir, "traffic")), 1)
 	err = nodepolicy.WritePrivate(filepath.Join(dir, "connect.caddy"), []byte(config))
 	if err != nil {
 		return err
@@ -209,6 +232,18 @@ func (m *Managed) writeConfigs(dir string) error {
 		options = fmt.Sprintf("http_port %d\n https_port %d\n default_bind %s", ingress.HTTPPort, ingress.HTTPSPort, m.entry.Bridge)
 		httpSite = fmt.Sprintf("http://%s:%d {\n bind %s\n redir https://%s{uri}\n}\n", r.ExitHost, ingress.HTTPPort, m.entry.Bridge, r.ExitHost)
 	}
+	web := "respond \"Welcome\" 200"
+	if r.WebUpstream != "" {
+		upstream, err := url.Parse(r.WebUpstream)
+		if err != nil {
+			return err
+		}
+		name := upstream.Hostname()
+		if net.ParseIP(name) != nil {
+			name = r.ExitHost
+		}
+		web = fmt.Sprintf("handle {\n  reverse_proxy %q {\n   header_up Host %q\n   transport http {\n    tls_server_name %q\n   }\n  }\n }", r.WebUpstream, name, name)
+	}
 	caddy := fmt.Sprintf(`{
  admin off
  %s
@@ -245,7 +280,7 @@ import connect.caddy
  handle_path /.well-known/naive-relay-control/* {
   reverse_proxy 127.0.0.1:8082
  }
- respond "Welcome" 200
+ %s
 }
 https://:9444, https://%s:9444 {
  bind 127.0.0.1
@@ -267,7 +302,7 @@ https://:9445, https://%s:9445 {
  respond "Welcome" 200
 }
  %s
-`, options, publicPort, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
+`, options, publicPort, r.ExitHost, tlsConfig, web, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
 	return nodepolicy.WritePrivate(filepath.Join(dir, "Caddyfile"), []byte(caddy))
 }
 
@@ -275,7 +310,11 @@ https://:9445, https://%s:9445 {
 func (m *Managed) ready(ctx context.Context, address netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	for _, endpoint := range []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))} {
+	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))}
+	if m.registration.PublicGateway.IsValid() {
+		endpoints = append(endpoints, netip.AddrPortFrom(m.registration.PublicGateway, m.registration.GatewayPort).String())
+	}
+	for _, endpoint := range endpoints {
 		for {
 			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", endpoint)
 			if err == nil {

@@ -263,7 +263,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       chip.title = routes.map(route => {
         const result = timings.get(route.id);
         const protocols = Object.entries(result.protocols ?? {}).map(([protocol, status]) => protocol + ': ' + status);
-        return display.route(route) + ': ' + timingText(route.id) + (result.vantage ? ' from ' + result.vantage : '') + (protocols.length ? '\n' + protocols.join('\n') : '');
+        return display.route(route) + ': ' + timingText(route.id) + (result.vantage ? ' from ' + result.vantage : '') + (result.checkedAt ? ' · ' + new Date(result.checkedAt).toLocaleTimeString() : '') + (protocols.length ? '\n' + protocols.join('\n') : '');
       }).join('\n');
       chip.setAttribute('aria-label', chip.title);
     }

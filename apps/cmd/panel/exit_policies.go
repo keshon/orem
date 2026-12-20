@@ -25,6 +25,7 @@ import (
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
 	"github.com/keshon/orem/apps/internal/stackstate"
+	"github.com/keshon/orem/apps/internal/telemetry"
 )
 
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
@@ -36,6 +37,7 @@ type exitPolicies struct {
 	publicHost string
 	key        ed25519.PrivateKey
 	probeKey   []byte
+	traffic    *telemetry.Ledger
 	staged     *stagedReconnect
 	seen       map[string]time.Time
 	retiring   map[string]bool
@@ -98,7 +100,11 @@ func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, err
 	if err != nil {
 		return nil, err
 	}
-	return &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key, probeKey: probeKey}, nil
+	traffic, err := telemetry.Open(filepath.Join(dir, "traffic.json"))
+	if err != nil {
+		return nil, err
+	}
+	return &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key, probeKey: probeKey, traffic: traffic}, nil
 }
 
 func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +189,7 @@ func (r registeredExit) isExit() bool { return r.Relay == nil || r.Node != nil &
 type exitStatus struct {
 	Exit           bool                    `json:"exit,omitempty"`
 	ExitHost       string                  `json:"exitHost,omitempty"`
+	GatewayName    string                  `json:"gatewayName,omitempty"`
 	PrivateAddress string                  `json:"privateAddress,omitempty"`
 	ID             string                  `json:"id"`
 	Applied        uint64                  `json:"applied"`
@@ -238,6 +245,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 		if record.Node != nil {
 			status.PrivateAddress = record.Node.PrivateAddress.String()
 			status.ExitHost = record.Node.ExitHost
+			status.GatewayName = record.Node.GatewayName
 			status.Protocols = record.Protocols
 		}
 		if record.Relay != nil {
@@ -420,7 +428,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		record.RelayControl = hex.EncodeToString(secret[:])
 	}
 	route := routes[id]
-	if route.ID == "" && record.Node != nil && record.Node.ExitHost == p.publicHost && p.publicHost != "" {
+	if route.ID == "" && record.Node != nil && record.Node.ExitHost != "" && record.Node.WebUpstream != "" {
 		catalog, err := stackstate.ReadCatalog(filepath.Dir(filepath.Dir(p.registry)))
 		if err != nil {
 			http.Error(w, "Master route catalog unavailable.", http.StatusServiceUnavailable)

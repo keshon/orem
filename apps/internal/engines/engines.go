@@ -33,13 +33,15 @@ type Routes struct {
 }
 
 type routeEngine struct {
-	plan            nodepolicy.Engine
-	address         netip.Addr
-	reality, trojan Xray
-	hysteria        *Hysteria
-	processes       []*engineProcess
-	auth            *http.Server
-	lastRegistry    string
+	plan             nodepolicy.Engine
+	address          netip.Addr
+	reality, trojan  Xray
+	hysteria         *Hysteria
+	processes        []*engineProcess
+	auth             *http.Server
+	lastRegistry     string
+	xrayCounters     counters
+	hysteriaCounters counters
 }
 
 type engineProcess struct {
@@ -191,7 +193,7 @@ func (r *Routes) start(ctx context.Context, address netip.Addr, plan nodepolicy.
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	engine := &routeEngine{plan: plan, address: address}
+	engine := &routeEngine{plan: plan, address: address, xrayCounters: newCounters(), hysteriaCounters: newCounters()}
 	success := false
 	defer func() {
 		if !success {

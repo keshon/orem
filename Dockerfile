@@ -2,8 +2,10 @@ ARG CADDY_VERSION=2.11.9
 FROM caddy:${CADDY_VERSION}-builder-alpine AS builder
 ARG CADDY_VERSION
 ARG FORWARDPROXY_REF=e747854e78743dba85c039b38ed185fb11d93667
+COPY apps/caddyaccounting /src/caddyaccounting
 RUN xcaddy build v${CADDY_VERSION} \
-    --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@${FORWARDPROXY_REF}
+    --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@${FORWARDPROXY_REF} \
+    --with github.com/keshon/orem/caddyaccounting=/src/caddyaccounting
 
 FROM golang:1.26-alpine AS auth-builder
 WORKDIR /src
@@ -33,6 +35,7 @@ COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/agent ./internal/agent
 COPY apps/internal/exitnode ./internal/exitnode
 COPY apps/internal/engines ./internal/engines
+COPY apps/internal/telemetry ./internal/telemetry
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/transport ./internal/transport
 RUN CGO_ENABLED=0 go build -trimpath -o /orem-node ./cmd/node
@@ -74,6 +77,7 @@ COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/nodes ./internal/nodes
 COPY apps/internal/links ./internal/links
+COPY apps/internal/telemetry ./internal/telemetry
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-panel ./cmd/panel
 
 FROM alpine:3.24 AS panel

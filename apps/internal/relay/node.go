@@ -96,7 +96,7 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		return err
 	}
 	if next.Version <= applied {
-		if r.startExit != nil && len(next.Engines) > 0 {
+		if r.startExit != nil {
 			return r.startExit(ctx, next.Links.Address, next)
 		}
 		return nil

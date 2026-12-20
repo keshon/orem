@@ -125,3 +125,6 @@ jobs:
           sudo env OREM_CTL_BIN="$scratch/oremctl" python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
             --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
             --installer-image orem-node-check --all-protocols --probe-test "$scratch/panel.test"
+          sudo env OREM_CTL_BIN="$scratch/oremctl" python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
+            --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
+            --installer-image orem-node-check --all-protocols --master-adoption --probe-test "$scratch/panel.test"

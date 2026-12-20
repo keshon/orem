@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -15,17 +16,21 @@ import (
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 type Registration struct {
-	ID          string `json:"id"`
-	PolicyURL   string `json:"policyURL"`
-	Token       string `json:"token"`
-	PublicKey   string `json:"publicKey"`
-	FirstPort   uint16 `json:"firstPort,omitempty"`
-	LastPort    uint16 `json:"lastPort,omitempty"`
-	GatewayPort uint16 `json:"gatewayPort,omitempty"`
-	StateDir    string `json:"stateDir,omitempty"`
-	ExitHost    string `json:"exitHost,omitempty"`
-	TLSDir      string `json:"tlsDir,omitempty"`
-	Ingress     string `json:"ingress,omitempty"`
+	ID            string     `json:"id"`
+	PolicyURL     string     `json:"policyURL"`
+	Token         string     `json:"token"`
+	PublicKey     string     `json:"publicKey"`
+	FirstPort     uint16     `json:"firstPort,omitempty"`
+	LastPort      uint16     `json:"lastPort,omitempty"`
+	GatewayPort   uint16     `json:"gatewayPort,omitempty"`
+	StateDir      string     `json:"stateDir,omitempty"`
+	ExitHost      string     `json:"exitHost,omitempty"`
+	TLSDir        string     `json:"tlsDir,omitempty"`
+	Ingress       string     `json:"ingress,omitempty"`
+	WebUpstream   string     `json:"webUpstream,omitempty"`
+	LegacyRoot    string     `json:"legacyRoot,omitempty"`
+	GatewayName   string     `json:"gatewayName,omitempty"`
+	PublicGateway netip.Addr `json:"publicGateway,omitempty"`
 }
 
 func ValidID(id string) bool { return identifier.MatchString(id) && id != "local" && id != "direct" }
@@ -64,6 +69,19 @@ func (r Registration) Validate() error {
 	}
 	if r.Ingress != "" && (r.Ingress != "traefik" || r.ExitHost == "") {
 		return errors.New("invalid exit ingress mode")
+	}
+	if r.LegacyRoot != "" {
+		if r.WebUpstream == "" || r.ExitHost == "" || !path.IsAbs(r.LegacyRoot) || path.Clean(r.LegacyRoot) != r.LegacyRoot || !ValidHost(r.GatewayName) || !r.PublicGateway.Is4() || r.PublicGateway.IsUnspecified() || r.PublicGateway.IsMulticast() {
+			return errors.New("legacy master import requires a local stack directory, gateway identity, public address and web frontend")
+		}
+	} else if r.GatewayName != "" || r.PublicGateway.IsValid() {
+		return errors.New("legacy gateway settings require a legacy master import")
+	}
+	if r.WebUpstream != "" {
+		upstream, err := url.Parse(r.WebUpstream)
+		if err != nil || r.ExitHost == "" || upstream.Hostname() == "" || upstream.Scheme != "https" || upstream.User != nil || upstream.Path != "" || upstream.RawQuery != "" || upstream.Fragment != "" || upstream.Hostname() == r.ExitHost || strings.ContainsAny(r.WebUpstream, "\r\n\t\"{}") {
+			return errors.New("web upstream must be a distinct HTTPS frontend")
+		}
 	}
 	if r.ExitHost != "" {
 		if r.GatewayPort == 0 || !ValidHost(r.ExitHost) {

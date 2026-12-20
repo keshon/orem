@@ -60,6 +60,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 		t.Fatalf("Caddy validation: %v\n%s", err, output)
 	}
 	runtime.entry = ingress.Config{Bridge: "172.18.0.1"}
+	runtime.registration.WebUpstream = "https://172.18.0.2:443"
 	err = runtime.writeConfigs(dir)
 	if err != nil {
 		t.Fatal(err)

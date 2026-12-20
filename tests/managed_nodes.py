@@ -194,6 +194,8 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             for role in ("entry", "middle", "exit"):
                 is_exit = role=="exit"
                 payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29455,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
+                if is_exit and args.master_adoption:
+                    payload["webUpstream"]="https://controller.test"
                 status,body=api("/setup/nodes/"+(exit_id if is_exit else role),payload)
                 assert status==201, (role,status,body)
                 command=json.loads(body)["command"]
@@ -223,11 +225,11 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             assert status==204,(status,body)
             assert (state/"exit/pki/gateway.pem").exists(), "exit identity was not provisioned"
             assert (state/"exit/Caddyfile").exists(), "exit engine was not provisioned"
-            if args.all_protocols:
+            if args.all_protocols and not args.master_adoption:
                 status,body=api("/setup/routes",{"action":"enable-protocols","id":"archive"})
                 assert status==204,(status,body)
             route={"id":"pilot","label":"Private chain","exitId":exit_id,"hop":HOSTS["entry"]+":29443","transits":[{"node":"middle","hop":HOSTS["middle"]+":29443"}]}
-            if args.all_protocols:
+            if args.all_protocols and not args.master_adoption:
                 route["allProtocols"]=True
             status,body=api("/setup/relays/entry/listener/prepare",route)
             assert status==202,(status,body)
@@ -250,6 +252,45 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             profile = run("sh",str(checkout/"ctl"),"user","link","default","pilot")
             assert HOSTS["entry"]+":29443" in profile
             subscription = run("sh",str(checkout/"ctl"),"user","subscription","default")
+            if args.master_adoption:
+                # The existing relay listeners and enrollment identities are
+                # already resident on the staged native agent. Recreate the
+                # old logical catalog before transferring master ownership.
+                (checkout/".env").write_text((checkout/".env").read_text().replace("NAIVE_DOMAIN=controller.test","NAIVE_DOMAIN=exit.test"))
+                config=checkout/".state/routes.conf"
+                lines=[]
+                for line in config.read_text().splitlines():
+                    if line.startswith("# exit-route archive ") or line.startswith("# label archive "): continue
+                    if line.startswith("# relay-exit pilot "):
+                        line="pilot "+route["hop"]+" "+route["transits"][0]["hop"]
+                    lines.append(line)
+                config.write_text("\n".join(lines)+"\n")
+                direct_before=run("sh",str(checkout/"ctl"),"user","link","default","direct").splitlines()
+                pilot_before=run("sh",str(checkout/"ctl"),"user","link","default","pilot").splitlines()
+                subscription=run("sh",str(checkout/"ctl"),"user","subscription","default")
+                def verify_master_link(link, denied=False):
+                    test_env={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_DENIED":"1" if denied else "0"}
+                    result=subprocess.run(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileTraffic$","-test.v"],env=test_env,text=True,capture_output=True,timeout=35)
+                    assert result.returncode==0,(link.split(":",1)[0],denied,result.stdout,result.stderr)
+                time.sleep(3)
+                for link in direct_before+pilot_before: verify_master_link(link)
+                status,body=api("/setup/routes",{"action":"adopt-master","exitId":exit_id})
+                assert status==204,(status,body)
+                direct=run("sh",str(checkout/"ctl"),"user","link","default","direct").splitlines()
+                assert len(direct)==4 and direct[0]==direct_before[0]
+                assert run("sh",str(checkout/"ctl"),"user","link","default","pilot").splitlines()==pilot_before
+                assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+                feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
+                assert set(direct+pilot_before)<=set(base64.b64decode(feed).decode().splitlines())
+                time.sleep(3)
+                for link in direct+pilot_before: verify_master_link(link)
+                run("sh",str(checkout/"ctl"),"user","routes","default","pilot")
+                time.sleep(3)
+                for link in direct: verify_master_link(link,True)
+                for link in pilot_before: verify_master_link(link)
+                assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+                print("PASS: staged master adoption preserved Direct and relay identity, published four profiles, verified subscription and single-route revocation")
+                return
             failed_route = {**route, "id":"pilot-fail", "label":"Second route", "hop":HOSTS["entry"]+":29446", "transits":[{"node":"middle","hop":HOSTS["middle"]+":29446"}]}
             status, body = api("/setup/relays/entry/listener/prepare",failed_route)
             assert status == 202, (status,body)
@@ -314,9 +355,31 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 run("sh",str(checkout/"ctl"),"user","routes","default","--all")
                 time.sleep(3)
                 print("PASS: four public profiles HTTPS/UDP, one-route revocation of all old profiles, control user and neighbor remain healthy, stable subscription URL")
+                # Separate credentials establish that each engine contributes
+                # independently to the controller's durable user counter.
+                traffic_users = {}
+                for protocol in ("naive+https", "vless", "trojan", "hysteria2"):
+                    name = "traffic-" + protocol.split("+")[0]
+                    run("sh", str(checkout/"ctl"), "user", "add", name)
+                    run("sh", str(checkout/"ctl"), "user", "routes", name, "archive")
+                    traffic_users[name] = next(link for link in links(name,"archive") if link.startswith(protocol+":"))
+                time.sleep(4)
+                verify(list(traffic_users.values()))
+                def traffic_totals():
+                    status, body = api("/details")
+                    if status != 200: return {}
+                    return {row["name"]:row.get("trafficBytes",0) for row in json.loads(body)["users"] if row["name"] in traffic_users}
+                wait(lambda: len(traffic_totals()) == 4 and all(value > 0 for value in traffic_totals().values()), "one or more protocol traffic counters did not report", 50)
+                time.sleep(8)
+                before_traffic = traffic_totals()
+                time.sleep(4)
+                assert traffic_totals() == before_traffic, "repeated reports duplicated user traffic"
+                print("PASS: all four protocol traffic counters reached the controller without duplication")
             def healthy(route_id):
                 status,body=api("/setup/routes/"+route_id+"/latency",{})
-                return status==200 and "milliseconds" in json.loads(body)
+                if status != 200: return False
+                result = json.loads(body)
+                return "milliseconds" in result and not result.get("status")
             wait(lambda: healthy("archive") and healthy("pilot"),"direct and relay HTTPS not ready")
             if args.installer_image:
                 run("systemctl","restart",unit)
@@ -336,7 +399,8 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                     except AssertionError:
                         if time.monotonic()>deadline: raise
                         time.sleep(.5)
-                print("PASS: all four profiles remain usable after the exit restart")
+                assert all(traffic_totals().get(name,0) >= total for name,total in before_traffic.items()), "exit restart lost account traffic"
+                print("PASS: all four profiles and durable traffic totals remain usable after the exit restart")
                 # Reconfigure the same logical route with a separate physical generation.
                 status,body=api("/setup")
                 assert status==200
@@ -396,6 +460,7 @@ if __name__=="__main__":
         parser.add_argument("--"+name,type=lambda path:Path(path).resolve(strict=True),required=True)
     parser.add_argument("--installer-image",help="test actual Setup installation using an image with exit assets and host systemd")
     parser.add_argument("--all-protocols", action="store_true")
+    parser.add_argument("--master-adoption", action="store_true")
     parser.add_argument("--probe-test",type=Path)
     parser.add_argument("--xray", type=Path)
     parser.add_argument("--hysteria", type=Path)

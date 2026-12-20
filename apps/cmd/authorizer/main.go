@@ -153,6 +153,8 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	login, _, _ := strings.Cut(string(credentials), ":")
+	w.Header().Set("X-OREM-Login", login)
 	w.WriteHeader(http.StatusNoContent)
 }
 

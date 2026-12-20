@@ -304,6 +304,9 @@ function syncNodeCapabilities() {
   $('#unified-exit-fields').querySelectorAll('input').forEach(input => { input.disabled = !exit; });
   $('#unified-exit-host').required = exit;
   $('#unified-gateway-port').required = exit;
+  const master = exit && $('#unified-exit-host').value.trim().toLowerCase() === setupConfig?.exit;
+  $('#unified-master-fields').hidden = !master;
+  $('#unified-master-fields').querySelectorAll('input').forEach(input => { input.disabled = !master; input.required = master; });
 }
 function openUnifiedNode() {
   $('#unified-node-form').reset();
@@ -330,6 +333,7 @@ $('#add-node').addEventListener('click', () => {
   else addNodeDialog.showModal();
 });
 $('#unified-node-role').addEventListener('change', syncNodeCapabilities);
+$('#unified-exit-host').addEventListener('input', syncNodeCapabilities);
 $('#unified-node-close').addEventListener('click', () => unifiedNodeDialog.close());
 unifiedNodeDialog.addEventListener('close', () => { $('#unified-node-command').textContent = ''; });
 $('#unified-node-copy').addEventListener('click', async () => {
@@ -349,6 +353,8 @@ $('#unified-node-form').addEventListener('submit', async event => {
     gatewayPort: exit ? Number($('#unified-gateway-port').value) : 0,
     exitHost: exit ? $('#unified-exit-host').value.trim().toLowerCase() : '',
     ingress: exit ? $('#unified-exit-ingress').value : '',
+    webUpstream: !$('#unified-master-fields').hidden ? $('#unified-web-upstream').value.trim() : '',
+    legacyRoot: !$('#unified-master-fields').hidden ? $('#unified-legacy-root').value.trim() : '',
     users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
   };
   error.textContent = '';
@@ -1082,7 +1088,7 @@ function reviewRoute() {
   if (enrollment && managed) {
     enrollment.url = 'https://' + exitHost + '/relay-enroll';
     enrollment.gateway = exitHost + ':' + managed.relayPort;
-    enrollment.gatewayName = exitHost;
+    enrollment.gatewayName = managed.gatewayName || exitHost;
   }
   const managedNodes = mode === 'compose' && setupConfig.enrollment
     ? hops.map(hop => {
@@ -1325,6 +1331,17 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
 }
 
+function formatTraffic(bytes) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(value) + ' ' + units[unit];
+}
+
 function render() {
   const active = users.filter(u => u.enabled).length;
   $('#stats').innerHTML = [
@@ -1338,7 +1355,7 @@ function render() {
 
   $('#rows').innerHTML = list.map(u => `
     <tr class="${u.enabled ? '' : 'off'}" data-name="${esc(u.name)}">
-      <td><div class="who"><span class="av">${esc(display.user(u.name)[0])}</span><span class="nm">${esc(display.user(u.name))}</span></div></td>
+      <td><div class="who"><span class="av">${esc(display.user(u.name)[0])}</span><span class="nm">${esc(display.user(u.name))}</span>${!streamerMode && u.trafficBytes !== undefined ? `<span class="user-traffic" title="Traffic recorded by managed exits">${esc(formatTraffic(u.trafficBytes))}</span>` : ''}</div></td>
       <td><span class="state">
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
