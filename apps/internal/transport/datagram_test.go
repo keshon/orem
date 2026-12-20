@@ -6,14 +6,15 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestUDPChainPreservesDatagramsAndSessions(t *testing.T) {
 	origin, peers := echoDatagrams(t)
-	second := startDatagramRelay(t, DatagramConfig{Upstream: origin, MaxSessions: 4, IdleTimeout: time.Second})
-	first := startDatagramRelay(t, DatagramConfig{Upstream: second, MaxSessions: 4, IdleTimeout: time.Second})
+	second := startDatagramRelay(t, DatagramConfig{Upstream: datagramTarget(origin), MaxSessions: 4, IdleTimeout: time.Second})
+	first := startDatagramRelay(t, DatagramConfig{Upstream: datagramTarget(second), MaxSessions: 4, IdleTimeout: time.Second})
 	a := dialDatagrams(t, first)
 	b := dialDatagrams(t, first)
 
@@ -42,7 +43,7 @@ func TestUDPChainPreservesDatagramsAndSessions(t *testing.T) {
 
 func TestUDPRelayReclaimsIdleSession(t *testing.T) {
 	origin, _ := echoDatagrams(t)
-	relay := startDatagramRelay(t, DatagramConfig{Upstream: origin, MaxSessions: 1, IdleTimeout: 500 * time.Millisecond})
+	relay := startDatagramRelay(t, DatagramConfig{Upstream: datagramTarget(origin), MaxSessions: 1, IdleTimeout: 500 * time.Millisecond})
 	first := dialDatagrams(t, relay)
 	second := dialDatagrams(t, relay)
 	roundTripDatagram(t, first, []byte("first"))
@@ -84,6 +85,30 @@ func TestUDPRelayReclaimsIdleSession(t *testing.T) {
 		}
 	}
 	t.Fatal("idle session was not reclaimed")
+}
+
+func datagramTarget(address netip.AddrPort) *atomic.Pointer[netip.AddrPort] {
+	target := new(atomic.Pointer[netip.AddrPort])
+	target.Store(&address)
+	return target
+}
+
+func TestUDPRelayRetargetKeepsEstablishedSessions(t *testing.T) {
+	old, oldPeers := echoDatagrams(t)
+	next, newPeers := echoDatagrams(t)
+	target := datagramTarget(old)
+	relay := startDatagramRelay(t, DatagramConfig{Upstream: target, MaxSessions: 4, IdleTimeout: time.Second})
+	first := dialDatagrams(t, relay)
+	roundTripDatagram(t, first, []byte("old"))
+	peer := readPeer(t, oldPeers)
+	target.Store(&next)
+	second := dialDatagrams(t, relay)
+	roundTripDatagram(t, second, []byte("new"))
+	readPeer(t, newPeers)
+	roundTripDatagram(t, first, []byte("old again"))
+	if got := readPeer(t, oldPeers); got != peer {
+		t.Fatal("an established UDP session changed its next hop")
+	}
 }
 
 func echoDatagrams(t *testing.T) (netip.AddrPort, <-chan netip.AddrPort) {

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,7 +15,7 @@ const datagramSize = 65536
 // DatagramConfig bounds the lifetime and number of per-client UDP sockets.
 // The listener and upstream are fixed by the caller's route configuration.
 type DatagramConfig struct {
-	Upstream    netip.AddrPort
+	Upstream    *atomic.Pointer[netip.AddrPort]
 	MaxSessions int
 	IdleTimeout time.Duration
 }
@@ -36,7 +37,7 @@ type datagramSession struct {
 // and all session sockets until cancellation or a listener failure.
 func ServeUDP(ctx context.Context, listener *net.UDPConn, config DatagramConfig) error {
 	defer listener.Close()
-	if !config.Upstream.IsValid() || config.Upstream.Port() == 0 || config.MaxSessions < 1 || config.IdleTimeout <= 0 {
+	if config.Upstream == nil || config.Upstream.Load() == nil || !config.Upstream.Load().IsValid() || config.Upstream.Load().Port() == 0 || config.MaxSessions < 1 || config.IdleTimeout <= 0 {
 		return errors.New("invalid datagram relay configuration")
 	}
 	relay := datagramRelay{config: config, listener: listener, sessions: make(map[netip.AddrPort]*datagramSession)}
@@ -65,7 +66,10 @@ func (r *datagramRelay) forward(peer netip.AddrPort, packet []byte) {
 			r.mu.Unlock()
 			return
 		}
-		socket, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(r.config.Upstream))
+		// Existing client sessions keep their connected socket. A new session
+		// observes the currently published next hop.
+		upstream := r.config.Upstream.Load()
+		socket, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(*upstream))
 		if err != nil {
 			r.mu.Unlock()
 			return

@@ -20,7 +20,7 @@ type nodeRuntime struct {
 	links       *links.Device
 	activeLinks *nodepolicy.LinkConfig
 	startExit   func(context.Context, netip.Addr, nodepolicy.Snapshot) error
-	forwards    map[nodepolicy.Forward]*forwardSocket
+	forwards    map[forwardKey]*forwardSocket
 }
 
 func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, startExit func(context.Context, netip.Addr, nodepolicy.Snapshot) error) error {

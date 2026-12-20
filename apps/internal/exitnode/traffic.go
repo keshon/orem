@@ -22,10 +22,10 @@ func (m *Managed) collectTraffic(ctx context.Context) {
 			log.Printf("open traffic ledger: %v", err)
 			return
 		}
+		m.done.Add(1)
+		go m.reportTraffic(ctx, m.traffic)
 	}
-	sampleCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := m.engines.Collect(sampleCtx, m.traffic); err != nil {
+	if err := m.engines.Collect(ctx, m.traffic); err != nil {
 		log.Printf("sample engine traffic: %v", err)
 	}
 	files, _ := filepath.Glob(filepath.Join(m.registration.StateDir, "exit", "traffic", "*.json"))
@@ -42,11 +42,24 @@ func (m *Managed) collectTraffic(ctx context.Context) {
 			log.Printf("sample Naive traffic: %v", err)
 		}
 	}
-	m.publishTraffic(ctx)
 }
 
-func (m *Managed) publishTraffic(ctx context.Context) {
-	report, updated := m.traffic.Snapshot()
+func (m *Managed) reportTraffic(ctx context.Context, ledger *telemetry.Ledger) {
+	defer m.done.Done()
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		m.publishTraffic(ctx, ledger)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (m *Managed) publishTraffic(ctx context.Context, ledger *telemetry.Ledger) {
+	report, updated := ledger.Snapshot()
 	if updated.IsZero() {
 		return
 	}

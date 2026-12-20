@@ -248,6 +248,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 			status.GatewayName = record.Node.GatewayName
 			status.Protocols = record.Protocols
 		}
+		status.Pending = record.Applied != record.Published
 		if record.Relay != nil {
 			// Setup advertises only the route and upstream. Invitations stay on the private policy channel.
 			status.Relay = &nodepolicy.RelayConfig{Route: record.Relay.Route, Upstream: record.Relay.Upstream, Address: record.Relay.Address}
@@ -520,7 +521,7 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 	if portChanged {
 		record.RelayVersion = version
 	}
-	if err == nil && ack <= version && ack > record.Applied {
+	if err == nil && ack <= version && ack != record.Applied {
 		record.Applied = ack
 		if snapshot.Relay != nil {
 			switch ack {
@@ -528,6 +529,8 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 				record.AppliedUpstream = snapshot.Relay.Upstream
 			case previousVersion:
 				record.AppliedUpstream = previousUpstream
+			default:
+				record.AppliedUpstream = ""
 			}
 		}
 		changed = true

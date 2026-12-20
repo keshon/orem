@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/transport"
@@ -31,6 +32,8 @@ func runDatagram(ctx context.Context, listen, target string, limit int) error {
 	if err != nil {
 		return err
 	}
-	config := transport.DatagramConfig{Upstream: upstream, MaxSessions: limit, IdleTimeout: 2 * time.Minute}
+	var endpoint atomic.Pointer[netip.AddrPort]
+	endpoint.Store(&upstream)
+	config := transport.DatagramConfig{Upstream: &endpoint, MaxSessions: limit, IdleTimeout: 2 * time.Minute}
 	return transport.ServeUDP(ctx, listener, config)
 }

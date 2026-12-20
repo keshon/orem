@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
@@ -20,6 +21,12 @@ type forwardSocket struct {
 	udp    *net.UDPConn
 	cancel context.CancelFunc
 	done   chan struct{}
+	target atomic.Pointer[netip.AddrPort]
+}
+
+type forwardKey struct {
+	bind netip.AddrPort
+	udp  bool
 }
 
 func (s *forwardSocket) close() {
@@ -45,7 +52,8 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 		}
 	}
 	plans := snapshot.Forwards
-	next := make(map[nodepolicy.Forward]*forwardSocket, len(plans))
+	next := make(map[forwardKey]*forwardSocket, len(plans))
+	targets := make(map[forwardKey]nodepolicy.Forward, len(plans))
 	committed := false
 	defer func() {
 		if !committed {
@@ -57,15 +65,20 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 		}
 	}()
 	for _, plan := range plans {
-		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !links.Pool.Contains(plan.Target.Addr()) || plan.Target.Port() == 0 || plan.Bind == plan.Target || next[plan] != nil {
+		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !links.Pool.Contains(plan.Target.Addr()) || plan.Target.Port() == 0 || plan.Bind == plan.Target {
 			return errors.New("invalid private protocol forwarding plan")
 		}
 		bind, err := forwardBind(plan.Bind, snapshot)
 		if err != nil {
 			return err
 		}
-		if socket := r.forwards[plan]; socket != nil {
-			next[plan] = socket
+		key := forwardKey{bind: bind, udp: plan.UDP}
+		if next[key] != nil {
+			return errors.New("duplicate protocol listener bind")
+		}
+		targets[key] = plan
+		if socket := r.forwards[key]; socket != nil {
+			next[key] = socket
 			continue
 		}
 		socket := &forwardSocket{}
@@ -77,15 +90,17 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 		if err != nil {
 			return fmt.Errorf("route %s protocol listener %s: %w", plan.Route, plan.Bind, err)
 		}
-		next[plan] = socket
+		next[key] = socket
 	}
 	for plan, socket := range r.forwards {
 		if next[plan] == nil {
 			socket.close()
 		}
 	}
-	for plan, socket := range next {
-		if r.forwards[plan] != nil {
+	for key, socket := range next {
+		plan := targets[key]
+		socket.target.Store(&plan.Target)
+		if r.forwards[key] != nil {
 			continue
 		}
 		socket.done = make(chan struct{})
@@ -94,7 +109,7 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 			runCtx, socket.cancel = context.WithCancel(ctx)
 			go func() {
 				defer close(socket.done)
-				err := transport.ServeUDP(runCtx, socket.udp, transport.DatagramConfig{Upstream: plan.Target, MaxSessions: 256, IdleTimeout: 2 * time.Minute})
+				err := transport.ServeUDP(runCtx, socket.udp, transport.DatagramConfig{Upstream: &socket.target, MaxSessions: 256, IdleTimeout: 2 * time.Minute})
 				if err != nil && runCtx.Err() == nil {
 					log.Printf("route %s UDP forward: %v", plan.Route, err)
 				}
@@ -102,7 +117,7 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 		} else {
 			go func() {
 				defer close(socket.done)
-				err := transport.ServeTCP(socket.tcp, r.relay.entries.slots, func(front net.Conn) { transport.ForwardTCP(front, plan.Target.String(), connectTimeout) })
+				err := transport.ServeTCP(socket.tcp, r.relay.entries.slots, func(front net.Conn) { transport.ForwardTCP(front, socket.target.Load().String(), connectTimeout) })
 				if err != nil && !errors.Is(err, net.ErrClosed) {
 					log.Printf("route %s TCP forward: %v", plan.Route, err)
 				}

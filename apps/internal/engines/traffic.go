@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/keshon/orem/apps/internal/telemetry"
 )
@@ -49,14 +50,18 @@ func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 		if !engine.alive() {
 			continue
 		}
-		xray, err := engine.reality.readTraffic(ctx)
+		sample, cancel := context.WithTimeout(ctx, 2*time.Second)
+		xray, err := engine.reality.readTraffic(sample)
+		cancel()
 		if err == nil {
 			engine.xrayCounters.observe(xray)
 			err = ledger.Observe("xray", engine.xrayCounters.report)
 		}
 		failures = append(failures, err)
 
-		hysteria, err := engine.hysteria.readTraffic(ctx)
+		sample, cancel = context.WithTimeout(ctx, 2*time.Second)
+		hysteria, err := engine.hysteria.readTraffic(sample)
+		cancel()
 		if err == nil {
 			engine.hysteriaCounters.observe(hysteria)
 			err = ledger.Observe("hysteria", engine.hysteriaCounters.report)

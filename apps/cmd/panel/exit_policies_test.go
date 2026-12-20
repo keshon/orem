@@ -295,6 +295,12 @@ func TestRelayPolicyKeepsAccessRegistryPrivateAndTracksAppliedUpstream(t *testin
 	if err != nil || len(applied) != 1 || applied[0].Pending || applied[0].ActiveUpstream != second.Relay.Upstream {
 		t.Fatal("applied upstream did not follow the acknowledgement")
 	}
+	poll("0")
+	unrestored, err := nodes.statuses()
+	if err != nil || len(unrestored) != 1 || !unrestored[0].Pending || unrestored[0].Applied != 0 || unrestored[0].ActiveUpstream != "" {
+		t.Fatal("a failed local restore was displayed as healthy")
+	}
+	poll("2")
 
 	record, err = nodes.load(id)
 	if err != nil {
