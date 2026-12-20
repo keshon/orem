@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/certificates"
 	"github.com/keshon/orem/apps/internal/engines"
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
@@ -37,6 +39,7 @@ type Managed struct {
 	entry        ingress.Config
 	engines      engines.Routes
 	traffic      *telemetry.Ledger
+	certificate  *certificates.Source
 }
 
 func NewManaged(registration nodes.Registration, assets string, cancel context.CancelFunc) *Managed {
@@ -60,7 +63,12 @@ func (m *Managed) Apply(ctx context.Context, address netip.Addr, policy nodepoli
 		return err
 	}
 	m.collectTraffic(ctx)
-	m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, TLSDir: m.registration.TLSDir, Fallback: "127.0.0.1:9445"}
+	if len(policy.Engines) > 0 {
+		if err := m.certificate.Refresh(); err != nil {
+			return err
+		}
+	}
+	m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, Certificate: m.certificate.Path(), Fallback: "127.0.0.1:9445"}
 	return m.engines.Apply(ctx, address, policy)
 }
 
@@ -97,6 +105,12 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 	err = relay.EnsureGatewayIdentity(pki, gatewayName)
 	if err != nil {
 		return err
+	}
+	m.certificate = &certificates.Source{Host: r.ExitHost, TLSDir: r.TLSDir, State: r.StateDir}
+	if r.TLSDir != "" {
+		if err = m.certificate.Refresh(); err != nil {
+			return err
+		}
 	}
 	err = m.writeConfigs(dir)
 	if err != nil {
@@ -145,7 +159,25 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 		go m.wait(ctx, process.name, cmd)
 	}
 	m.started = true
+	m.done.Add(1)
+	go m.refreshCertificates(ctx)
 	return m.ready(ctx, address)
+}
+
+func (m *Managed) refreshCertificates(ctx context.Context) {
+	defer m.done.Done()
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := m.certificate.Refresh(); err != nil {
+				log.Printf("refresh exit TLS certificate: %v", err)
+			}
+		}
+	}
 }
 
 func (m *Managed) wait(ctx context.Context, name string, cmd *exec.Cmd) {
@@ -214,16 +246,7 @@ func (m *Managed) writeConfigs(dir string) error {
 	// Caddy manages the public hostname once and shares that certificate across both TLS listeners.
 	tlsConfig := ""
 	if r.TLSDir != "" {
-		cert, key := filepath.Join(r.TLSDir, "cert.pem"), filepath.Join(r.TLSDir, "key.pem")
-		pair, err := tls.LoadX509KeyPair(cert, key)
-		if err != nil {
-			return err
-		}
-		err = pair.Leaf.VerifyHostname(r.ExitHost)
-		if err != nil {
-			return err
-		}
-		tlsConfig = fmt.Sprintf("tls %q %q", cert, key)
+		tlsConfig = fmt.Sprintf("tls {\n  get_certificate orem_file %q %q\n }", r.ExitHost, filepath.Join(dir, "tls.pem"))
 	}
 	publicPort := 443
 	options, httpSite := "", ""

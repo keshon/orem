@@ -3,7 +3,6 @@ package engines
 import (
 	"context"
 	"crypto/rand"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,7 +23,7 @@ import (
 
 // Config locates the exit's existing certificate and upstream binaries.
 type Config struct {
-	Assets, State, Host, TLSDir, Fallback string
+	Assets, State, Host, Certificate, Fallback string
 }
 
 type Routes struct {
@@ -185,12 +184,9 @@ func (r *routeEngine) apply(ctx context.Context, registry string) error {
 }
 
 func (r *Routes) start(ctx context.Context, address netip.Addr, plan nodepolicy.Engine) (*routeEngine, error) {
-	cert, key, err := r.Config.certificate()
-	if err != nil {
-		return nil, err
-	}
+	cert, key := r.Config.Certificate, r.Config.Certificate
 	dir := filepath.Join(r.Config.State, "engines", plan.Route)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
 	engine := &routeEngine{plan: plan, address: address, xrayCounters: newCounters(), hysteriaCounters: newCounters()}
@@ -281,24 +277,4 @@ func writeConfig(path string, value any) error {
 		return err
 	}
 	return nodepolicy.WritePrivate(path, raw)
-}
-
-func (c Config) certificate() (string, string, error) {
-	var certs []string
-	if c.TLSDir != "" {
-		certs = []string{filepath.Join(c.TLSDir, "cert.pem")}
-	} else {
-		certs, _ = filepath.Glob(filepath.Join(c.State, "exit", "data", "caddy", "certificates", "*", c.Host, c.Host+".crt"))
-	}
-	for _, cert := range certs {
-		key := strings.TrimSuffix(cert, ".crt") + ".key"
-		if c.TLSDir != "" {
-			key = filepath.Join(c.TLSDir, "key.pem")
-		}
-		pair, err := tls.LoadX509KeyPair(cert, key)
-		if err == nil && pair.Leaf.VerifyHostname(c.Host) == nil && time.Now().Before(pair.Leaf.NotAfter) {
-			return cert, key, nil
-		}
-	}
-	return "", "", errors.New("exit TLS certificate unavailable")
 }

@@ -37,65 +37,11 @@ func (p *panel) verifyProtocolTraffic(ctx context.Context, host string, entry ne
 func verifyProtocol(ctx context.Context, ca, host string, entry netip.Addr, profiles stackstate.ProtocolProfiles, protocol stackstate.Protocol, secret string) error {
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
+	local, closeClient, err := startProbeClient(ctx, ca, host, entry, profiles, protocol, secret, nil)
 	if err != nil {
 		return err
 	}
-	local := reserved.Addr().(*net.TCPAddr).AddrPort()
-	reserved.Close()
-	tls := probeTLS{Enabled: true, ServerName: host, CertificatePath: ca}
-	outbound := probeOutbound{Type: protocol, Server: entry.String(), TLS: tls}
-	switch protocol {
-	case stackstate.VLESS:
-		outbound.TLS.CertificatePath = ""
-		outbound.TLS.UTLS = &probeFingerprint{Enabled: true, Fingerprint: "chrome"}
-		outbound.TLS.Reality = &probeReality{Enabled: true, PublicKey: profiles.RealityPublic, ShortID: profiles.ShortID}
-		outbound.ServerPort = profiles.RealityPort
-		outbound.UUID = secret
-		outbound.Flow = "xtls-rprx-vision"
-	case stackstate.Trojan:
-		outbound.ServerPort = profiles.TrojanPort
-		outbound.Password = secret
-	case stackstate.Hysteria2:
-		outbound.ServerPort = profiles.HysteriaPort
-		outbound.Password = secret
-	}
-	config := probeClient{Log: map[string]string{"level": "warn"}, Inbounds: []probeInbound{{Type: "socks", Listen: "127.0.0.1", ListenPort: local.Port()}}, Outbounds: []probeOutbound{outbound}}
-	raw, err := json.Marshal(config)
-	if err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp("", "orem-probe-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "client.json")
-	if err = nodepolicy.WritePrivate(path, raw); err != nil {
-		return err
-	}
-	executable := os.Getenv("OREM_PROBE_BIN")
-	if executable == "" {
-		executable = "orem-probe"
-	}
-	cmd := exec.CommandContext(ctx, executable, "run", "-c", path)
-	// The configuration contains a short-lived secret. Do not retain client logs.
-	if err = cmd.Start(); err != nil {
-		return errors.New("protocol probe executable unavailable")
-	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	for {
-		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", local.String())
-		if err == nil {
-			conn.Close()
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return errors.New("client did not start")
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
+	defer closeClient()
 	tcp, _, err := socksRequest(ctx, local, 1, []byte{3, 11, 'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm', 1, 187})
 	if err != nil {
 		return fmt.Errorf("HTTPS connection: %w", err)
@@ -134,6 +80,71 @@ func verifyProtocol(ctx context.Context, ca, host string, entry netip.Addr, prof
 		return errors.New("invalid UDP DNS response")
 	}
 	return checkPrivateDestination(ctx, local)
+}
+
+func startProbeClient(ctx context.Context, ca, host string, entry netip.Addr, profiles stackstate.ProtocolProfiles, protocol stackstate.Protocol, secret string, pins []string) (netip.AddrPort, func(), error) {
+	reserved, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return netip.AddrPort{}, nil, err
+	}
+	local := reserved.Addr().(*net.TCPAddr).AddrPort()
+	reserved.Close()
+	tls := probeTLS{Enabled: true, ServerName: host, CertificatePath: ca, PublicKeySHA256: pins}
+	outbound := probeOutbound{Type: protocol, Server: entry.String(), TLS: tls}
+	switch protocol {
+	case stackstate.VLESS:
+		outbound.TLS.CertificatePath = ""
+		outbound.TLS.UTLS = &probeFingerprint{Enabled: true, Fingerprint: "chrome"}
+		outbound.TLS.Reality = &probeReality{Enabled: true, PublicKey: profiles.RealityPublic, ShortID: profiles.ShortID}
+		outbound.ServerPort = profiles.RealityPort
+		outbound.UUID = secret
+		outbound.Flow = "xtls-rprx-vision"
+	case stackstate.Trojan:
+		outbound.ServerPort = profiles.TrojanPort
+		outbound.Password = secret
+	case stackstate.Hysteria2:
+		outbound.ServerPort = profiles.HysteriaPort
+		outbound.Password = secret
+	}
+	config := probeClient{Log: map[string]string{"level": "warn"}, Inbounds: []probeInbound{{Type: "socks", Listen: "127.0.0.1", ListenPort: local.Port()}}, Outbounds: []probeOutbound{outbound}}
+	raw, err := json.Marshal(config)
+	if err != nil {
+		return netip.AddrPort{}, nil, err
+	}
+	dir, err := os.MkdirTemp("", "orem-probe-")
+	if err != nil {
+		return netip.AddrPort{}, nil, err
+	}
+	path := filepath.Join(dir, "client.json")
+	if err = nodepolicy.WritePrivate(path, raw); err != nil {
+		_ = os.RemoveAll(dir)
+		return netip.AddrPort{}, nil, err
+	}
+	executable := os.Getenv("OREM_PROBE_BIN")
+	if executable == "" {
+		executable = "orem-probe"
+	}
+	cmd := exec.CommandContext(ctx, executable, "run", "-c", path)
+	// The configuration contains a short-lived secret. Do not retain client logs.
+	if err = cmd.Start(); err != nil {
+		_ = os.RemoveAll(dir)
+		return netip.AddrPort{}, nil, errors.New("protocol probe executable unavailable")
+	}
+	closeClient := func() { _ = cmd.Process.Kill(); _ = cmd.Wait(); _ = os.RemoveAll(dir) }
+	for {
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", local.String())
+		if err == nil {
+			conn.Close()
+			break
+		}
+		select {
+		case <-ctx.Done():
+			closeClient()
+			return netip.AddrPort{}, nil, errors.New("client did not start")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return local, closeClient, nil
 }
 
 func socksRequest(ctx context.Context, local netip.AddrPort, command byte, target []byte) (net.Conn, netip.AddrPort, error) {
@@ -215,6 +226,7 @@ type probeTLS struct {
 	Enabled         bool              `json:"enabled"`
 	ServerName      string            `json:"server_name"`
 	CertificatePath string            `json:"certificate_path,omitempty"`
+	PublicKeySHA256 []string          `json:"certificate_public_key_sha256,omitempty"`
 	UTLS            *probeFingerprint `json:"utls,omitempty"`
 	Reality         *probeReality     `json:"reality,omitempty"`
 }

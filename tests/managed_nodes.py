@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import concurrent.futures
 import base64
+import hashlib
 import urllib.parse
 import json
 import os
@@ -337,6 +338,66 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 direct_profiles=links("default","archive")
                 assert len(direct_profiles)==4
                 verify(direct_profiles)
+                # Keep the same authenticated streams open while the external
+                # issuer replaces its leaf and key. Fresh handshakes must see
+                # the new key without replacing any engine process.
+                echo_port=24443
+                echo_code="""
+import socketserver
+class Echo(socketserver.BaseRequestHandler):
+    def handle(self):
+        while data := self.request.recv(4096):
+            self.request.sendall(data)
+with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
+    server.serve_forever()
+"""
+                start("controller","tls-echo",sys.executable,"-c",echo_code)
+                streams=[]
+                done=directory/"rotation-done"
+                for index, link in enumerate(profile.splitlines()):
+                    ready=directory/f"rotation-ready-{index}"
+                    continuity_env={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_CONTINUITY_TARGET":f"93.184.216.34:{echo_port}","OREM_TEST_CONTINUITY_READY":str(ready),"OREM_TEST_CONTINUITY_DONE":str(done)}
+                    log=stack.enter_context((directory/f"rotation-{index}.log").open("w+"))
+                    process=subprocess.Popen(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileContinuity$","-test.v"],env=continuity_env,stdout=log,stderr=log)
+                    stack.callback(stop,process)
+                    streams.append((process,ready,log))
+                wait(lambda: all(ready.exists() and p.poll() is None for p,ready,_ in streams),"persistent streams did not start",30)
+                renewed_key=directory/"renewed.key"
+                renewed_cert=directory/"renewed.pem"
+                csr=directory/"renewed.csr"
+                extension=directory/"renewed.ext"
+                extension.write_text("subjectAltName=DNS:exit.test\nextendedKeyUsage=serverAuth\n")
+                run("openssl","req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=exit.test","-keyout",str(renewed_key),"-out",str(csr))
+                run("openssl","x509","-req","-in",str(csr),"-CA",str(directory/"tls.pem"),"-CAkey",str(directory/"tls.key"),"-CAcreateserial","-days","2","-extfile",str(extension),"-out",str(renewed_cert))
+                public=subprocess.check_output(["openssl","x509","-in",renewed_cert,"-pubkey","-noout"])
+                der=subprocess.check_output(["openssl","pkey","-pubin","-outform","DER"],input=public)
+                pin=base64.b64encode(hashlib.sha256(der).digest()).decode()
+                for src,dest in ((renewed_cert,directory/"tls/cert.pem"),(renewed_key,directory/"tls/key.pem")):
+                    next_file=dest.with_suffix(".next")
+                    shutil.copy(src,next_file)
+                    os.replace(next_file,dest)
+                def check_new_key():
+                    if any(p.poll() is not None for p,_,_ in streams):
+                        raise RuntimeError("a persistent stream ended during TLS renewal")
+                    for link in direct_profiles:
+                        if not link.startswith(("trojan:","hysteria2:")): continue
+                        pinned={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_CONTINUITY_TARGET":f"93.184.216.34:{echo_port}","OREM_TEST_PUBLIC_KEY_PIN":pin}
+                        try:
+                            result=subprocess.run(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileContinuity$","-test.v"],env=pinned,capture_output=True,timeout=20)
+                        except subprocess.TimeoutExpired:
+                            return False
+                        if result.returncode!=0: return False
+                    return True
+                wait(check_new_key,"Trojan and Hysteria did not load the renewed key",100)
+                expected=subprocess.check_output(["openssl","x509","-in",renewed_cert,"-serial","-noout"]).strip()
+                handshake=subprocess.run(["ip","netns","exec",ns["controller"],"openssl","s_client","-connect",HOSTS["exit"]+":443","-servername","exit.test","-showcerts"],input=b"",capture_output=True,timeout=10,check=True)
+                served=subprocess.check_output(["openssl","x509","-serial","-noout"],input=handshake.stdout).strip()
+                assert served==expected,"Caddy still serves the old certificate"
+                done.touch()
+                for process,_,log in streams:
+                    assert process.wait(timeout=10)==0,log.name
+                verify(direct_profiles)
+                print("PASS: all four existing streams survived certificate rotation; fresh TLS handshakes use the renewed certificate")
                 neighbor=links("default","pilot-fail")
                 run("sh",str(checkout/"ctl"),"user","routes","default","pilot-fail","archive")
                 time.sleep(4)

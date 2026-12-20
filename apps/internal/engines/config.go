@@ -37,6 +37,7 @@ type xrayReality struct {
 type xrayCertificate struct {
 	CertificateFile string `json:"certificateFile"`
 	KeyFile         string `json:"keyFile"`
+	OCSPStapling    uint64 `json:"ocspStapling"`
 }
 
 type xrayTLS struct {
@@ -89,7 +90,7 @@ func xrayConfig(address netip.Addr, p nodepolicy.Engine, api, host, target, cert
 			{
 				Tag: "trojan", Listen: address.String(), Port: p.TrojanPort, Protocol: "trojan",
 				Settings: xraySettings{Clients: []xrayUser{}},
-				Stream:   &xrayStream{Network: "raw", Security: "tls", TLS: &xrayTLS{Certificates: []xrayCertificate{{CertificateFile: cert, KeyFile: key}}}},
+				Stream:   &xrayStream{Network: "raw", Security: "tls", TLS: &xrayTLS{Certificates: []xrayCertificate{{CertificateFile: cert, KeyFile: key, OCSPStapling: 60}}}},
 			},
 		},
 		Outbounds: []xrayOutbound{{Protocol: "freedom", Tag: "direct"}},

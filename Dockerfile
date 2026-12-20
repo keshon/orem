@@ -35,6 +35,7 @@ COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/agent ./internal/agent
 COPY apps/internal/exitnode ./internal/exitnode
 COPY apps/internal/engines ./internal/engines
+COPY apps/internal/certificates ./internal/certificates
 COPY apps/internal/telemetry ./internal/telemetry
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/transport ./internal/transport
