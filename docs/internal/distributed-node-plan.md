@@ -126,6 +126,12 @@ The Go `stackstate` package now parses the existing route and account files, val
 
 The account model also derives independent credentials for VLESS, Trojan and Hysteria 2 from the account secret, stable login, route ID and protocol. A password change rotates these derived credentials, while renaming an account or route preserves the identity. NaiveProxy uses its existing credentials. Engine reconciliation and verified publication of the new protocols remain the next delivery work.
 
+## Managed multi-protocol routes
+
+Setup can prepare a new four-protocol route through native managed relays to a native managed exit. The controller reserves two additional ports on each relay (REALITY TCP and Hysteria 2 UDP share a port number, while Trojan has a separate TCP port). Relay agents forward opaque traffic between authenticated WireGuard peers. At the exit, one Xray process per route handles REALITY and Trojan, and one official Hysteria process handles QUIC. The existing Naive gateway retains its route identity and UoT. Each engine has a separate private listener and receives only the route's allowed credentials. REALITY uses a private HTTPS decoy that rejects CONNECT, so its fallback cannot reach the direct Naive gateway. Hysteria authentication and traffic control bind loopback.
+
+The controller publishes the route catalog and all four profiles only after successful HTTPS and UDP probes for each public ingress. The profiles share the route ID and existing subscription URL. Xray updates users through its private API and Hysteria updates its HTTP credential table and disconnects revoked sessions. Removing a route retires its engine and listener reservations. The current implementation supports creating and removing multi-protocol relay routes. Reconnecting an existing multi-protocol route and attaching the additional protocols to a direct or legacy exit require separate lifecycle support. Public port selection, actual client-network compatibility and certificate renewal on real domains remain field gates.
+
 ## Delivery sequence
 
 1. Stabilize and inventory existing deployments. Record ports, ingress owners, public DNS/TLS, existing credentials and route IDs privately. Fix the current subscription refresh path with a real client test.

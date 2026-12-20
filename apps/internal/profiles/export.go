@@ -87,6 +87,10 @@ func clientFiles(c stackstate.Catalog, account stackstate.Account) (map[string]s
 	files := make(map[string]string)
 	for _, link := range links {
 		name := "share-link-route-" + link.Route + ".txt"
+		if link.Protocol != stackstate.Naive {
+			files["share-link-protocol-"+string(link.Protocol)+"-"+link.Route+".txt"] = link.Link + "\n"
+			continue
+		}
 		switch link.Route {
 		case "direct":
 			name = "share-link.txt"
@@ -134,7 +138,7 @@ func writeFiles(dir string, files map[string]string) error {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		generated := name == "naive.json" || name == "share-link.txt" || name == "share-link-2hop.txt" || strings.HasPrefix(name, "share-link-route-") && strings.HasSuffix(name, ".txt")
+		generated := name == "naive.json" || name == "share-link.txt" || name == "share-link-2hop.txt" || (strings.HasPrefix(name, "share-link-route-") || strings.HasPrefix(name, "share-link-protocol-")) && strings.HasSuffix(name, ".txt")
 		if _, keep := files[name]; !keep && generated && !entry.IsDir() {
 			err = os.Remove(filepath.Join(dir, name))
 			if err != nil {

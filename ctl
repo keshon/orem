@@ -91,6 +91,7 @@ case "$action" in
     route)
         case "${2:-}" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
+            create-to-protocols) [ "${CTL_VERIFIED_PROTOCOL_ROUTE:-}" = 1 ] && [ "$#" -ge 11 ] || die 'Use Setup to prepare and verify protocol routes' ;;
             create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;
             commit-reconnect|plan-reconnect) [ "$#" -eq 6 ] || die 'Invalid reconnect operation' ;;
             remove) [ "$#" -eq 3 ] || die 'Usage: sh ctl route remove ID' ;;

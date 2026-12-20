@@ -11,10 +11,11 @@ import (
 )
 
 type setupRoute struct {
-	ID     string   `json:"id"`
-	Hops   []string `json:"hops"`
-	ExitID string   `json:"exitId"`
-	Host   string   `json:"host,omitempty"`
+	ID        string                       `json:"id"`
+	Hops      []string                     `json:"hops"`
+	ExitID    string                       `json:"exitId"`
+	Host      string                       `json:"host,omitempty"`
+	Protocols *stackstate.ProtocolProfiles `json:"protocols,omitempty"`
 }
 
 type stackTopology struct {
@@ -121,7 +122,7 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 		if r.ExitID == "local" {
 			host = ""
 		}
-		routes = append(routes, setupRoute{ID: r.ID, Hops: hops, ExitID: r.ExitID, Host: host})
+		routes = append(routes, setupRoute{ID: r.ID, Hops: hops, ExitID: r.ExitID, Host: host, Protocols: r.Protocols})
 		if r.ID == "relay" {
 			relay = r.Hops[0].Addr().String()
 		}

@@ -1077,6 +1077,7 @@ function reviewRoute() {
     : `<section class="review-route-path"><h3>${esc(label)}</h3>${reviewPath(path, 'Full hop order')}</section>
        ${managedEntry
          ? `<p id="managed-listener-status" role="status">Prepare the port on the relay, then verify HTTPS and UDP before publishing.</p>
+            ${setupConfig.nodes.some(node => node.policy?.id === exitId && node.policy?.protocols && node.policy?.exitHost) && managedNodes.every(node => node.policy?.protocols) ? `<label class="check-row"><input type="checkbox" id="all-protocols" checked> Enable REALITY, Trojan and Hysteria 2 (two additional ports per relay)</label>` : ''}
             <button type="button" class="btn sm" id="discard-managed-listener" hidden>Discard prepared entry</button>`
          : `<section class="relay-commands"><h3>Deploy relays</h3>
              <p>Run the commands in the order shown, then save the route.</p>
@@ -1098,7 +1099,12 @@ function reviewRoute() {
   $('#route-back').hidden = false;
   if (managedEntry) {
     const transits = managedNodes.slice(1).map((node, index) => ({ node: node.policy.id, hop: hops[index + 1] }));
-    routeDraft.managed = { node: managedEntry.policy.id, transits, prepared: false };
+    routeDraft.managed = { node: managedEntry.policy.id, transits, prepared: false, allProtocols: false };
+    const toggle = $('#all-protocols');
+    if (toggle) {
+      routeDraft.managed.allProtocols = toggle.checked;
+      toggle.addEventListener('change', () => { routeDraft.managed.allProtocols = toggle.checked; });
+    }
     $('#discard-managed-listener').addEventListener('click', async event => {
       const button = event.currentTarget;
       const submit = $('#route-submit');
@@ -1123,6 +1129,7 @@ function reviewRoute() {
 function listenerPayload(draft) {
   const payload = { id: draft.id, label: draft.label, exitId: draft.exitId, hop: draft.hops[0] };
   if (draft.managed.transits.length) payload.transits = draft.managed.transits;
+  if (draft.managed.allProtocols) payload.allProtocols = true;
   return payload;
 }
 
@@ -1142,6 +1149,7 @@ $('#route-form').addEventListener('submit', async event => {
       const payload = listenerPayload(draft);
       if (!draft.managed.prepared) {
         $('#discard-managed-listener').hidden = false;
+        if ($('#all-protocols')) $('#all-protocols').disabled = true;
         await api.managedListener(draft.managed.node, 'prepare', payload);
         draft.managed.prepared = true;
         button.textContent = 'Verify and publish';
@@ -1452,23 +1460,14 @@ async function pickProfile(user, subscription = false) {
     ]);
     if (request !== profileRequest || !dialog.open || !signedIn) return;
 
-    const profiles = configuredRoutes(config)
-      .filter(({ id, host }) => !host && (!user.routes || user.routes.includes(id)))
-      .map(({ id, label, profileLabel, hops }) => ({
-        protocol: 'NaiveProxy', label: profileLabel ?? label, endpoint: hops[0] ?? config.exit + ':443',
-        getLink: () => api.link(user.name, id),
-      }));
-    const remoteRoutes = new Map(configuredRoutes(config).filter(route => route.host && !route.hops.length).map(route => [route.host, route]));
-    const remoteEntries = new Map(configuredRoutes(config).filter(route => route.host && route.hops.length).map(route => [route.hops[0], route]));
-    for (const { endpoint, link } of transports) {
-      const url = new URL(link);
-      const remote = remoteRoutes.get(url.hostname) ?? remoteEntries.get(url.hostname + ':' + (url.port || '443'));
-      if (!remote) continue;
-      profiles.push({
-        protocol: 'NaiveProxy', label: remote.profileLabel ?? remote.label,
-        endpoint, getLink: () => Promise.resolve({ link }),
-      });
-    }
+    const routesById = new Map(configuredRoutes(config).map(route => [route.id, route]));
+    const names = { 'naive+https': 'NaiveProxy', vless: 'VLESS REALITY', trojan: 'Trojan', hysteria2: 'Hysteria 2' };
+    const profiles = transports.flatMap(({ route, protocol, endpoint, link }) => {
+      const config = routesById.get(route);
+      if (!config || !names[protocol]) return [];
+      return [{ protocol: names[protocol], label: config.profileLabel ?? config.label,
+        endpoint, getLink: () => Promise.resolve({ link }) }];
+    });
 
     options.replaceChildren(...profiles.map(({ protocol, label, endpoint, getLink }) => {
       const row = document.createElement(subscription ? 'div' : 'button');

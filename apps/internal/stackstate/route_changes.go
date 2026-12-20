@@ -28,6 +28,11 @@ func (c Catalog) Topology() string {
 	for _, v := range c.Labels {
 		fmt.Fprintf(&out, "@label\t%s\t%s\n", v.Key, v.Value)
 	}
+	for _, r := range c.Relays {
+		if r.Protocols != nil {
+			fmt.Fprintf(&out, "@protocols\t%s\t%s\n", r.ID, r.Protocols.String())
+		}
+	}
 	for _, r := range c.Exits {
 		fmt.Fprintf(&out, "@exit-route\t%s\t%s\t%s\n", r.ID, r.ExitID, r.Host)
 	}
@@ -91,6 +96,19 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	}
 	existing, exists := c.Route(id)
 	node := ""
+	var protocolMetadata string
+	if action == "create-to-protocols" {
+		if len(values) < 7 {
+			return "", errors.New("missing verified protocol details")
+		}
+		plan, err := ParseProtocolProfiles(strings.Join(values[1:6], " "))
+		if err != nil {
+			return "", err
+		}
+		protocolMetadata = "# protocols " + id + " " + plan.String()
+		values = append([]string{values[0]}, values[6:]...)
+		action = "create-to"
+	}
 	if action == "create-to" {
 		if len(values) < 2 || id == "relay" || !nodeID.MatchString(values[0]) {
 			return "", errors.New("Choose a managed exit node")
@@ -110,6 +128,9 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 			return "", errors.New("Route ID already exists or missing entry")
 		}
 	case "edit":
+		if existing.Protocols != nil {
+			return "", errors.New("recreate the managed protocol listeners before editing this path")
+		}
 		if !exists || id == "direct" || len(existing.Hops) == 0 || len(values) == 0 {
 			return "", errors.New("Unknown or invalid relay route")
 		}
@@ -157,6 +178,9 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	if action != "edit" || id != "relay" || label != "Two-hop" || c.Label("relay") != "" {
 		changed = append(changed, "# label "+id+" "+label)
 	}
+	if protocolMetadata != "" {
+		changed = append(changed, protocolMetadata)
+	}
 	return c.candidate(changed)
 }
 
@@ -189,7 +213,7 @@ func (c Catalog) changeNode(lines []string, id, label string, values []string) (
 func removeRouteLines(lines []string, id string, label bool) []string {
 	return slices.DeleteFunc(lines, func(line string) bool {
 		f := strings.Fields(line)
-		return len(f) > 0 && f[0] == id || len(f) >= 3 && f[0] == "#" && f[2] == id && (f[1] == "relay-exit" || label && f[1] == "label")
+		return len(f) > 0 && f[0] == id || len(f) >= 3 && f[0] == "#" && f[2] == id && (f[1] == "relay-exit" || label && (f[1] == "label" || f[1] == "protocols"))
 	})
 }
 
@@ -214,6 +238,9 @@ func (c Catalog) reconnect(lines, args []string) (string, error) {
 		index := slices.Index(route.Hops, hop)
 		if index < 0 {
 			continue
+		}
+		if route.Protocols != nil {
+			return "", errors.New("recreate the managed protocol listeners before reconnecting this path")
 		}
 		if route.ExitID == args[1] {
 			return "", errors.New("A path through this relay already uses the selected exit")

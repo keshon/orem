@@ -32,10 +32,14 @@ COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/agent ./internal/agent
 COPY apps/internal/exitnode ./internal/exitnode
+COPY apps/internal/engines ./internal/engines
+COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/transport ./internal/transport
 RUN CGO_ENABLED=0 go build -trimpath -o /orem-node ./cmd/node
 
 FROM ghcr.io/sagernet/sing-box:v1.14.5 AS uot-binary
+FROM ghcr.io/xtls/xray-core:26.11.9 AS xray-binary
+FROM tobyxdd/hysteria:v2.14.0 AS hysteria-binary
 
 FROM alpine:3.24 AS route-relay
 RUN apk add --no-cache ca-certificates
@@ -43,6 +47,8 @@ COPY --from=node-builder /orem-node /usr/local/bin/route-relay
 COPY --from=builder /usr/bin/caddy /usr/local/share/orem/orem-caddy
 COPY --from=auth-builder /naive-auth /usr/local/share/orem/orem-auth
 COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/share/orem/orem-uot
+COPY --from=xray-binary /usr/local/bin/xray /usr/local/share/orem/orem-xray
+COPY --from=hysteria-binary /usr/local/bin/hysteria /usr/local/share/orem/orem-hysteria
 COPY deploy/exit/caddy/connect.caddy deploy/exit/managed/egress.json /usr/local/share/orem/
 ENTRYPOINT ["/usr/local/bin/route-relay"]
 
@@ -74,6 +80,7 @@ FROM alpine:3.24 AS panel
 RUN apk add --no-cache ca-certificates
 WORKDIR /stack
 COPY --from=panel-builder /naive-panel /usr/local/bin/naive-panel
+COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/bin/orem-probe
 COPY --from=ctl-builder /oremctl /usr/local/bin/oremctl
 COPY ctl ./ctl
 COPY lib ./lib

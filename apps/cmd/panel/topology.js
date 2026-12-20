@@ -534,8 +534,9 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
         </details>
       </div>
       <details class="route-chain" name="graph-route-chains" data-path-route="${escape(route.id)}"${expandedRoute === route.id ? ' open' : ''}>
-        <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span></summary>
+        <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span>${route.protocols ? '<span>4 protocols</span>' : ''}</summary>
         <ol aria-label="Full hop order">${hops.join('')}</ol>
+          ${route.protocols ? `<div class="route-protocols"><span>NaiveProxy</span><span>REALITY · ${escape(display.endpoint(route.hops[0].replace(/:\d+$/, ':' + route.protocols.realityPort)))}</span><span>Trojan · ${escape(display.endpoint(route.hops[0].replace(/:\d+$/, ':' + route.protocols.trojanPort)))}</span><span>Hysteria 2 · ${escape(display.endpoint(route.hops[0].replace(/:\d+$/, ':' + route.protocols.hysteriaPort)))}</span></div>` : ''}
       </details>
     </li>`;
   }

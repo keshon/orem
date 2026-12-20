@@ -156,7 +156,9 @@ func run(args []string) error {
 	for _, link := range links {
 		switch args[0] {
 		case "available":
-			fmt.Println(link.Route)
+			if link.Protocol == stackstate.Naive {
+				fmt.Println(link.Route)
+			}
 		case "link":
 			fmt.Println(link.Link)
 		default:

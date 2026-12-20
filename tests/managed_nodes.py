@@ -7,6 +7,9 @@ interfaces, listeners and credentials are temporary and isolated in namespaces.
 
 import argparse
 import contextlib
+import concurrent.futures
+import base64
+import urllib.parse
 import json
 import os
 from pathlib import Path
@@ -24,7 +27,7 @@ from ctl_fixture import prepare_ctl
 
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = {"controller": "198.18.55.1", "entry": "198.18.55.2", "middle": "198.18.55.3", "exit": "198.18.55.4"}
-NAMES = "198.18.55.1 controller.test example.com\n198.18.55.4 exit.test\n127.0.0.1 localhost\n"
+NAMES = "198.18.55.1 controller.test\n93.184.216.34 example.com\n198.18.55.4 exit.test\n127.0.0.1 localhost\n"
 
 
 def namespace(stack, name):
@@ -55,6 +58,10 @@ def network(stack, prefix):
         run("ip", "-n", name, "link", "set", "eth0", "up")
         run("ip", "-n", fabric, "link", "set", peer, "master", "bridge0")
         run("ip", "-n", fabric, "link", "set", peer, "up")
+    # Globally scoped address contained entirely inside the isolated fabric.
+    # Xray rejects private/special destination ranges by default.
+    run("ip", "-n", result["controller"], "addr", "add", "93.184.216.34/32", "dev", "lo")
+    run("ip", "-n", result["exit"], "route", "add", "93.184.216.34/32", "via", HOSTS["controller"])
     run("ip", "-n", result["exit"], "addr", "add", "1.1.1.1/32", "dev", "lo")
     run("ip", "-n", result["exit"], "addr", "add", "8.8.8.8/32", "dev", "lo")
     return result
@@ -144,7 +151,10 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             stack.callback(remove_installation)
         for name, source in (("orem-caddy",args.caddy),("orem-auth",args.authorizer),("orem-uot",args.sing_box),("connect.caddy",ROOT/"deploy/exit/caddy/connect.caddy"),("egress.json",ROOT/"deploy/exit/managed/egress.json")):
             shutil.copy(source,directory/name)
-        env = {**os.environ, "SSL_CERT_FILE": str(directory / "tls.pem"), "XDG_DATA_HOME": str(directory / "data"), "XDG_CONFIG_HOME": str(directory / "config")}
+        if args.xray and args.hysteria:
+            shutil.copy(args.xray,directory/"orem-xray")
+            shutil.copy(args.hysteria,directory/"orem-hysteria")
+        env = {**os.environ, "SSL_CERT_FILE": str(directory / "tls.pem"), "OREM_PROBE_BIN": str(args.sing_box), "XDG_DATA_HOME": str(directory / "data"), "XDG_CONFIG_HOME": str(directory / "config")}
 
         def start(role, name, *command):
             output = stack.enter_context((directory / (name + ".log")).open("w"))
@@ -157,7 +167,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             data = ["--data", json.dumps(body)] if body is not None else []
             jar = directory / "cookie"
             cookies = (["--cookie-jar", str(jar)] + (["--cookie", str(jar)] if jar.exists() else [])) if cookie else []
-            result = subprocess.run(["ip", "netns", "exec", ns["controller"], "curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", "150", *headers, *cookies, *data, "-w", "\n%{http_code}", "http://127.0.0.1:8090"+path], capture_output=True, text=True, timeout=155, check=True).stdout
+            result = subprocess.run(["ip", "netns", "exec", ns["controller"], "curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", "300", *headers, *cookies, *data, "-w", "\n%{http_code}", "http://127.0.0.1:8090"+path], capture_output=True, text=True, timeout=305, check=True).stdout
             response, status = result.rsplit("\n", 1)
             return int(status), response
 
@@ -183,7 +193,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             agents = {}
             for role in ("entry", "middle", "exit"):
                 is_exit = role=="exit"
-                payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29445,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
+                payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29449,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
                 status,body=api("/setup/nodes/"+(exit_id if is_exit else role),payload)
                 assert status==201, (role,status,body)
                 command=json.loads(body)["command"]
@@ -214,6 +224,8 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             assert (state/"exit/pki/gateway.pem").exists(), "exit identity was not provisioned"
             assert (state/"exit/Caddyfile").exists(), "exit engine was not provisioned"
             route={"id":"pilot","label":"Private chain","exitId":exit_id,"hop":HOSTS["entry"]+":29443","transits":[{"node":"middle","hop":HOSTS["middle"]+":29443"}]}
+            if args.all_protocols:
+                route["allProtocols"]=True
             status,body=api("/setup/relays/entry/listener/prepare",route)
             assert status==202,(status,body)
             def entry_ready():
@@ -235,12 +247,12 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             profile = run("sh",str(checkout/"ctl"),"user","link","default","pilot")
             assert HOSTS["entry"]+":29443" in profile
             subscription = run("sh",str(checkout/"ctl"),"user","subscription","default")
-            failed_route = {**route, "id":"pilot-fail", "label":"Second route", "hop":HOSTS["entry"]+":29444", "transits":[{"node":"middle","hop":HOSTS["middle"]+":29444"}]}
+            failed_route = {**route, "id":"pilot-fail", "label":"Second route", "hop":HOSTS["entry"]+":29446", "transits":[{"node":"middle","hop":HOSTS["middle"]+":29446"}]}
             status, body = api("/setup/relays/entry/listener/prepare",failed_route)
             assert status == 202, (status,body)
             def second_ready():
                 record=records()["entry"]
-                return record.get("Applied",0)==record.get("Published",-1) and "29444" in record.get("PublishedListeners",{})
+                return record.get("Applied",0)==record.get("Published",-1) and "29446" in record.get("PublishedListeners",{})
             wait(second_ready,"second route was not prepared")
             stop(agents["middle"])
             status,body=api("/setup/relays/entry/listener/publish",failed_route)
@@ -257,7 +269,44 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 time.sleep(.5)
             assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
             assert run("sh",str(checkout/"ctl"),"user","link","default","pilot")==profile
-            assert HOSTS["entry"]+":29444" in run("sh",str(checkout/"ctl"),"user","link","default","pilot-fail")
+            assert HOSTS["entry"]+":29446" in run("sh",str(checkout/"ctl"),"user","link","default","pilot-fail")
+            if args.all_protocols and args.probe_test:
+                def links(name, route_id):
+                    return run("sh",str(checkout/"ctl"),"user","link",name,route_id).splitlines()
+                def probe(link, denied=False):
+                    test_env={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_DENIED":"1" if denied else "0"}
+                    result=subprocess.run(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileTraffic$","-test.v"],env=test_env,text=True,capture_output=True,timeout=35)
+                    assert result.returncode==0,(link.split(":",1)[0],denied,result.stdout,result.stderr)
+                def verify(profiles, denied=False):
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                        list(pool.map(lambda link:probe(link,denied),profiles))
+                assert {link.split(":",1)[0] for link in profile.splitlines()} == {"naive+https","vless","trojan","hysteria2"}
+                feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
+                assert set(profile.splitlines()) <= set(base64.b64decode(feed).decode().splitlines())
+                run("sh",str(checkout/"ctl"),"user","add","control")
+                run("sh",str(checkout/"ctl"),"user","routes","control","pilot","pilot-fail")
+                wait(lambda: records()[exit_id].get("Applied",0)==records()[exit_id].get("Published",-1),"control account policy not ready")
+                time.sleep(3)
+                control=links("control","pilot")
+                verify(control)
+                verify(profile.splitlines())
+                neighbor=links("default","pilot-fail")
+                run("sh",str(checkout/"ctl"),"user","routes","default","pilot-fail","archive")
+                time.sleep(4)
+                verify(profile.splitlines(),True)
+                # A regular TLS handshake on REALITY must not reach the direct Naive gateway.
+                naive=urllib.parse.urlsplit(next(link for link in profile.splitlines() if link.startswith("naive+https:")))
+                reality=urllib.parse.urlsplit(next(link for link in profile.splitlines() if link.startswith("vless:")))
+                bypass=naive._replace(netloc=naive.netloc.rsplit(":",1)[0]+":"+str(reality.port)).geturl()
+                verify([bypass],True)
+                verify(control)
+                verify(neighbor)
+                assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+                feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
+                assert not set(profile.splitlines()) & set(base64.b64decode(feed).decode().splitlines())
+                run("sh",str(checkout/"ctl"),"user","routes","default","--all")
+                time.sleep(3)
+                print("PASS: four public profiles HTTPS/UDP, one-route revocation of all old profiles, control user and neighbor remain healthy, stable subscription URL")
             def healthy(route_id):
                 status,body=api("/setup/routes/"+route_id+"/latency",{})
                 return status==200 and "milliseconds" in json.loads(body)
@@ -269,6 +318,10 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 agents["exit"]=start("exit","exit-restored",args.node,"run","-config",directory/"exit.json","-interval","1s")
             wait(lambda: healthy("archive") and healthy("pilot") and healthy("pilot-fail"),"exit restart did not restore routes",60)
             assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+            if args.all_protocols and args.probe_test:
+                verify(profile.splitlines())
+                verify(control)
+                print("PASS: all four profiles remain usable after the exit restart")
             if args.installer_image:
                 assert (state/"node-token").read_bytes()==signin
                 assert (state/"exit/pki/signer.pem").read_bytes()==signer
@@ -285,6 +338,10 @@ if __name__=="__main__":
     for name in ("node","panel","caddy","authorizer","sing-box"):
         parser.add_argument("--"+name,type=lambda path:Path(path).resolve(strict=True),required=True)
     parser.add_argument("--installer-image",help="test actual Setup installation using an image with exit assets and host systemd")
+    parser.add_argument("--all-protocols", action="store_true")
+    parser.add_argument("--probe-test",type=Path)
+    parser.add_argument("--xray", type=Path)
+    parser.add_argument("--hysteria", type=Path)
     args=parser.parse_args()
     if os.geteuid()!=0: parser.error("network namespace lab requires root")
     signal.signal(signal.SIGTERM,interrupt)

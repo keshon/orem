@@ -5,6 +5,9 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/keshon/orem/apps/internal/stackstate"
@@ -44,6 +47,15 @@ func ForAccount(c stackstate.Catalog, a stackstate.Account, id string) ([]Profil
 				return nil, err
 			}
 			out = append(out, Profile{Route: route.ID, Protocol: stackstate.Naive, Endpoint: endpoint, Link: naiveLink(c, a.Name, credential, route)})
+			if route.Protocols != nil {
+				for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
+					credential, err := a.CredentialFor(route, protocol)
+					if err != nil {
+						return nil, err
+					}
+					out = append(out, protocolProfile(c, route, protocol, credential))
+				}
+			}
 		}
 	}
 	return out, nil
@@ -103,4 +115,39 @@ func Links(profiles []Profile) string {
 		out.WriteByte('\n')
 	}
 	return out.String()
+}
+
+func protocolProfile(c stackstate.Catalog, r stackstate.Route, protocol stackstate.Protocol, credential stackstate.Credential) Profile {
+	p := r.Protocols
+	query := url.Values{"sni": {r.Host}}
+	port := p.RealityPort
+	name := "REALITY"
+	switch protocol {
+	case stackstate.VLESS:
+		query.Set("security", "reality")
+		query.Set("type", "tcp")
+		query.Set("encryption", "none")
+		query.Set("flow", "xtls-rprx-vision")
+		query.Set("fp", "chrome")
+		query.Set("pbk", p.RealityPublic)
+		query.Set("sid", p.ShortID)
+	case stackstate.Trojan:
+		name = "Trojan"
+		port = p.TrojanPort
+		query.Set("security", "tls")
+		query.Set("type", "tcp")
+	case stackstate.Hysteria2:
+		name = "Hysteria 2"
+		port = p.HysteriaPort
+	}
+	label := c.Label(r.ID)
+	if label == "" {
+		label = r.ID
+	}
+	if code := c.Names[r.ID].Caption; code != "" {
+		label = code
+	}
+	endpoint := net.JoinHostPort(r.Hops[0].Addr().String(), strconv.Itoa(int(port)))
+	link := url.URL{Scheme: string(protocol), User: url.User(credential.Secret), Host: endpoint, RawQuery: query.Encode(), Fragment: label + " " + name}
+	return Profile{Route: r.ID, Protocol: protocol, Endpoint: endpoint, Link: link.String()}
 }

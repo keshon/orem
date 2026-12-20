@@ -37,6 +37,9 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	if !strings.Contains(string(caddy), ":443, exit.example.com") || !strings.Contains(string(caddy), "https://exit.example.com:9444") {
 		t.Fatal("exit must manage the same public hostname on both TLS listeners")
 	}
+	if !strings.Contains(string(caddy), "https://exit.example.com:9445") || !strings.Contains(string(caddy), "respond @connect 405") {
+		t.Fatal("REALITY fallback must reject proxy CONNECT")
+	}
 	egress, err := os.ReadFile(filepath.Join(dir, "egress.json"))
 	if err != nil {
 		t.Fatal(err)

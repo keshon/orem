@@ -36,3 +36,6 @@ deploy/exit/caddy/*
 !deploy/exit/managed/
 deploy/exit/managed/*
 !deploy/exit/managed/egress.json
+
+!apps/internal/engines/
+!apps/internal/engines/*.go

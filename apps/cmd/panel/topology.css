@@ -385,3 +385,6 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 .route-step[aria-current="step"]:hover { background: var(--interaction-selected-hover); }
 .route-step[aria-current="step"]::before { background: var(--bm-accent); border-color: var(--bm-accent); }
 .route-step small { color: var(--bm-muted); font: 10px var(--bm-mono); overflow-wrap: anywhere; }
+
+.route-protocols { display: grid; gap: 5px; padding: 8px 0 2px; color: var(--bm-muted); font-size: 12px; }
+.route-protocols span { overflow-wrap: anywhere; }

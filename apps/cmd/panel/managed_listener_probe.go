@@ -163,7 +163,7 @@ func openProbeTunnel(ctx context.Context, transport *http.Transport, host, desti
 	return &probeTunnel{read: response.Body, write: write}, nil
 }
 
-func probeHTTPS(ctx context.Context, tunnel *probeTunnel) error {
+func probeHTTPS(ctx context.Context, tunnel net.Conn) error {
 	conn := tls.Client(tunnel, &tls.Config{ServerName: "example.com", MinVersion: tls.VersionTLS12})
 	if err := conn.HandshakeContext(ctx); err != nil {
 		return err

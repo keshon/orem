@@ -1,0 +1,21 @@
+package nodepolicy
+
+import "net/netip"
+
+// Forward identifies one opaque protocol listener and its adjacent private peer.
+type Forward struct {
+	Route  string         `json:"route"`
+	Bind   netip.AddrPort `json:"bind"`
+	Target netip.AddrPort `json:"target"`
+	UDP    bool           `json:"udp,omitempty"`
+}
+
+// Engine identifies a route-specific set of private protocol inbounds.
+type Engine struct {
+	Route          string `json:"route"`
+	RealityPort    uint16 `json:"realityPort"`
+	TrojanPort     uint16 `json:"trojanPort"`
+	HysteriaPort   uint16 `json:"hysteriaPort"`
+	RealityPrivate string `json:"realityPrivate"`
+	ShortID        string `json:"shortId"`
+}

@@ -129,7 +129,7 @@ func Install(ctx context.Context, input io.Reader) error {
 		return err
 	}
 	if registration.ExitHost != "" {
-		for _, name := range []string{"orem-caddy", "orem-auth", "orem-uot", "connect.caddy", "egress.json"} {
+		for _, name := range []string{"orem-caddy", "orem-auth", "orem-uot", "orem-xray", "orem-hysteria", "connect.caddy", "egress.json"} {
 			asset, err := os.ReadFile(filepath.Join(filepath.Dir(executable), name))
 			if err != nil {
 				return fmt.Errorf("read exit asset %s: %w", name, err)
@@ -277,7 +277,7 @@ func preserveRegistration(path string, data []byte, registration nodes.Registrat
 }
 
 func checkExitPorts(gateway uint16, entry ingress.Config) error {
-	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:9444", ":" + strconv.Itoa(int(gateway))}
+	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:9444", "127.0.0.1:9445", ":" + strconv.Itoa(int(gateway))}
 	if entry.Bridge == "" {
 		endpoints = append(endpoints, ":80", ":443")
 	} else {

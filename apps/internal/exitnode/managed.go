@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/engines"
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
@@ -32,6 +33,7 @@ type Managed struct {
 	failure      chan error
 	started      bool
 	entry        ingress.Config
+	engines      engines.Routes
 }
 
 func NewManaged(registration nodes.Registration, assets string, cancel context.CancelFunc) *Managed {
@@ -41,12 +43,21 @@ func NewManaged(registration nodes.Registration, assets string, cancel context.C
 func (m *Managed) Close() error {
 	m.cancel()
 	m.done.Wait()
+	m.engines.Close()
 	select {
 	case err := <-m.failure:
 		return err
 	default:
 		return nil
 	}
+}
+
+func (m *Managed) Apply(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
+	if err := m.Start(ctx, address); err != nil {
+		return err
+	}
+	m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, TLSDir: m.registration.TLSDir, Fallback: "127.0.0.1:9445"}
+	return m.engines.Apply(ctx, address, policy)
 }
 
 func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
@@ -248,8 +259,15 @@ https://:9444, https://%s:9444 {
  }
  respond 404
 }
+https://:9445, https://%s:9445 {
+ bind 127.0.0.1
  %s
-`, options, publicPort, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
+ @connect method CONNECT
+ respond @connect 405
+ respond "Welcome" 200
+}
+ %s
+`, options, publicPort, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
 	return nodepolicy.WritePrivate(filepath.Join(dir, "Caddyfile"), []byte(caddy))
 }
 
@@ -257,7 +275,7 @@ https://:9444, https://%s:9444 {
 func (m *Managed) ready(ctx context.Context, address netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	for _, endpoint := range []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))} {
+	for _, endpoint := range []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))} {
 		for {
 			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", endpoint)
 			if err == nil {

@@ -231,7 +231,9 @@ func (p *panel) availableUserRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	routes := make([]string, 0, len(links))
 	for _, link := range links {
-		routes = append(routes, link.Route)
+		if link.Protocol == stackstate.Naive {
+			routes = append(routes, link.Route)
+		}
 	}
 	writeJSON(w, http.StatusOK, routes)
 }
@@ -401,7 +403,7 @@ func (p *panel) link(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if len(links) != 1 {
+	if len(links) == 0 {
 		http.Error(w, "Unexpected link export.", http.StatusInternalServerError)
 		return
 	}
@@ -460,6 +462,9 @@ func (p *panel) ctlCommand(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	cmd.WaitDelay = commandGrace
 	cmd.Dir = p.root
+	if len(args) >= 2 && args[0] == "route" && args[1] == "create-to-protocols" {
+		cmd.Env = append(os.Environ(), "CTL_VERIFIED_PROTOCOL_ROUTE=1")
+	}
 	if len(args) == 3 && args[0] == "route" && args[1] == "remove" {
 		cmd.Env = append(os.Environ(), "CTL_LOCAL_ROUTE_REMOVE=1")
 	}

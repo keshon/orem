@@ -20,12 +20,13 @@ import (
 )
 
 type listenerDraft struct {
-	ID       string            `json:"id"`
-	Label    string            `json:"label"`
-	ExitID   string            `json:"exitId"`
-	Hop      string            `json:"hop"`
-	Transit  *listenerTransit  `json:"transit,omitempty"`
-	Transits []listenerTransit `json:"transits,omitempty"`
+	ID           string            `json:"id"`
+	Label        string            `json:"label"`
+	ExitID       string            `json:"exitId"`
+	Hop          string            `json:"hop"`
+	Transit      *listenerTransit  `json:"transit,omitempty"`
+	Transits     []listenerTransit `json:"transits,omitempty"`
+	AllProtocols bool              `json:"allProtocols,omitempty"`
 }
 
 type listenerTransit struct {
@@ -60,6 +61,9 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "prepare" && len(draft.Transits) > 1 {
 		timeout += time.Duration(min(len(draft.Transits), 7)-1) * 32 * time.Second
+	}
+	if draft.AllProtocols {
+		timeout += 2 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
@@ -147,6 +151,35 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	var protocols protocolPath
+	if !draft.AllProtocols {
+		p.exits.mu.Lock()
+		paths, readErr := p.exits.protocolPaths()
+		p.exits.mu.Unlock()
+		if readErr != nil {
+			http.Error(w, "Protocol reservation unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+		if _, exists := paths[draft.ID]; exists {
+			http.Error(w, "This route already reserves all four protocols. Retry with the same selection or discard it.", http.StatusConflict)
+			return
+		}
+	}
+	if draft.AllProtocols {
+		if private == nil || target.local != nil {
+			http.Error(w, "All protocols require native managed relays and exit.", http.StatusConflict)
+			return
+		}
+		endpoints := []netip.AddrPort{endpoint}
+		for _, hop := range hops {
+			endpoints = append(endpoints, hop.endpoint)
+		}
+		protocols, err = p.exits.reserveProtocols(draft.ID, path, endpoints, action == "prepare")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	}
 	gateway := target.gateway()
 	if private != nil {
 		gateway = netip.AddrPortFrom(private[draft.ExitID], target.port).String()
@@ -188,6 +221,12 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		if err := p.exits.queueListener(ctx, node, endpoint.Port(), draft, target, entryTarget); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
+		}
+		if draft.AllProtocols {
+			if err := p.exits.waitProtocols(ctx, protocols); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 		}
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -246,9 +285,19 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	if draft.AllProtocols {
+		if err := p.verifyProtocolTraffic(ctx, target.host, endpoint.Addr(), protocols.Public, draft.ID, probe); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	}
 	args := []string{"route", "create", draft.ID, draft.Label}
 	if target.local == nil {
 		args = []string{"route", "create-to", draft.ID, draft.Label, draft.ExitID}
+	}
+	if draft.AllProtocols {
+		args = []string{"route", "create-to-protocols", draft.ID, draft.Label, draft.ExitID}
+		args = append(args, protocolArgs(protocols.Public)...)
 	}
 	args = append(args, draft.Hop)
 	for _, hop := range hops {
@@ -316,8 +365,9 @@ func (p *panel) listenerNode(node string, endpoint netip.AddrPort, draft listene
 	p.exits.mu.Lock()
 	record, err := p.exits.load(node)
 	online := p.exits.online(node)
+	reserved := p.exits.protocolPortReserved(node, endpoint.Port(), draft.ID)
 	p.exits.mu.Unlock()
-	if err != nil || !online || record.Relay == nil || !advertisesPort(record.ListenerPorts, endpoint.Port()) {
+	if err != nil || reserved || !online || record.Relay == nil || !advertisesPort(record.ListenerPorts, endpoint.Port()) {
 		return registeredExit{}, errors.New("the selected relay has not enabled this port")
 	}
 	matches := record.Relay.Address == endpoint.Addr().String()
@@ -431,7 +481,7 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	record, err := p.load(node)
-	if err != nil || record.Relay == nil || !p.online(node) || !advertisesPort(record.ListenerPorts, port) {
+	if err != nil || p.protocolPortReserved(node, port, draft.ID) || record.Relay == nil || !p.online(node) || !advertisesPort(record.ListenerPorts, port) {
 		return errors.New("the selected relay has not enabled this port")
 	}
 	if pending, listenerExit := record.listenerAt(port); pending != nil {
@@ -497,7 +547,7 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint16, draft listenerDraft, gateway, bind string) error {
 	p.mu.Lock()
 	record, err := p.load(node)
-	if err != nil || record.Relay == nil || record.Relay.Address == "" || !p.online(node) ||
+	if err != nil || p.protocolPortReserved(node, port, draft.ID) || record.Relay == nil || record.Relay.Address == "" || !p.online(node) ||
 		!advertisesPort(record.ListenerPorts, port) {
 		p.mu.Unlock()
 		return errors.New("the transit relay is not ready")

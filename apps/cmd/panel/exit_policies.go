@@ -67,6 +67,7 @@ type registeredExit struct {
 	ListenerExit         string
 	PublishedListener    string
 	MultiListener        bool
+	Protocols            bool `json:"protocols,omitempty"`
 	ListenerExits        map[uint16]string
 	PublishedListeners   map[uint16]string
 }
@@ -185,6 +186,7 @@ type exitStatus struct {
 	PreparingFor   string                  `json:"preparingFor,omitempty"`
 	PreparedFor    string                  `json:"preparedFor,omitempty"`
 	ListenerPorts  string                  `json:"listenerPorts,omitempty"`
+	Protocols      bool                    `json:"protocols,omitempty"`
 }
 
 func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
@@ -222,6 +224,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 		if record.Node != nil {
 			status.PrivateAddress = record.Node.PrivateAddress.String()
 			status.ExitHost = record.Node.ExitHost
+			status.Protocols = record.Protocols
 		}
 		if record.Relay != nil {
 			// Setup advertises only the route and upstream. Invitations stay on the private policy channel.
@@ -281,12 +284,16 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var linkConfig *nodepolicy.LinkConfig
+	protocolChanged := false
 	if record.Node != nil {
 		key := r.Header.Get("X-OREM-Link-Key")
 		if r.Header.Get("X-OREM-Node") != "1" || !links.ValidKey(key) || record.Node.PublicKey != key {
 			http.Error(w, "Node identity does not match the registration.", http.StatusConflict)
 			return
 		}
+		protocols := r.Header.Get("X-OREM-Protocols") == "1"
+		protocolChanged = record.Protocols != protocols
+		record.Protocols = protocols
 		linkConfig, err = p.linksFor(id, record)
 		if err != nil {
 			http.Error(w, "Private link configuration unavailable.", http.StatusServiceUnavailable)
@@ -294,6 +301,11 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if r.Header.Get("X-OREM-Node") != "" {
 		http.Error(w, "This registration uses a legacy policy channel.", http.StatusConflict)
+		return
+	}
+	forwards, engines, err := p.protocolPolicy(id)
+	if err != nil {
+		http.Error(w, "Protocol policy unavailable.", http.StatusServiceUnavailable)
 		return
 	}
 	if record.Relay != nil {
@@ -332,7 +344,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		} else if plan != nil && !time.Now().Before(record.PreparationExpires) {
 			record.Relay.Prepare = nil
 		}
-		if capabilitiesChanged || plan != nil && record.Relay.Prepare == nil {
+		if capabilitiesChanged || protocolChanged || plan != nil && record.Relay.Prepare == nil {
 			data, err := json.Marshal(record)
 			if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
 				http.Error(w, "Could not save the relay preparation result.", http.StatusServiceUnavailable)
@@ -340,7 +352,14 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !record.isExit() {
-			p.publish(w, r, record, nodepolicy.Snapshot{Node: id, Relay: record.Relay, Links: linkConfig}, 0, nil)
+			p.publish(w, r, record, nodepolicy.Snapshot{Node: id, Relay: record.Relay, Links: linkConfig, Forwards: forwards}, 0, nil)
+			return
+		}
+	}
+	if protocolChanged && record.Relay == nil {
+		raw, err := json.Marshal(record)
+		if err != nil || nodepolicy.WritePrivate(p.registration(id), raw) != nil {
+			http.Error(w, "Could not save node protocol capability.", http.StatusServiceUnavailable)
 			return
 		}
 	}
@@ -386,7 +405,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 	if route.ID == "" {
 		registry = filterExitRegistry(registry, record.Logins)
 	}
-	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0), Relay: record.Relay, Links: linkConfig}
+	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0), Relay: record.Relay, Links: linkConfig, Forwards: forwards, Engines: engines}
 	if stage != nil && stage.exitID == id && port != 0 && route.ID != "" {
 		snapshot.Registry += stage.probeRegistry
 	}

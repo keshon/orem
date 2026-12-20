@@ -27,6 +27,8 @@ type Snapshot struct {
 	RelayRoutes  []string     `json:"relayRoutes,omitempty"`
 	Relay        *RelayConfig `json:"relay,omitempty"`
 	Links        *LinkConfig  `json:"links,omitempty"`
+	Forwards     []Forward    `json:"forwards,omitempty"`
+	Engines      []Engine     `json:"engines,omitempty"`
 }
 
 // RelayConfig is applied only by an entry enrolled for Route.
@@ -168,7 +170,7 @@ func sign(snapshot Snapshot, key ed25519.PrivateKey) ([]byte, error) {
 
 func samePolicy(a, b Snapshot) bool {
 	sameRelay := equalRelayConfig(a.Relay, b.Relay)
-	return sameRelay && EqualLinks(a.Links, b.Links) && a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
+	return sameRelay && slices.Equal(a.Forwards, b.Forwards) && slices.Equal(a.Engines, b.Engines) && EqualLinks(a.Links, b.Links) && a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
 }
 
 func equalRelayConfig(a, b *RelayConfig) bool {

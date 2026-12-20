@@ -13,7 +13,7 @@
     { id: 'remote', hops: [], exitId: 'remote', host },
   ];
   routes.push(
-    { id: 'east-to-remote', hops: ['192.0.2.10:28443'], exitId: 'remote', host },
+    { id: 'east-to-remote', hops: ['192.0.2.10:28443'], exitId: 'remote', host, protocols: { realityPort: 28444, trojanPort: 28445, hysteriaPort: 28444 } },
     { id: 'east-through-west', hops: ['198.51.100.10:29451', '192.0.2.20:443'], exitId: 'local' },
   );
   const topology = {
@@ -187,10 +187,20 @@
         return empty();
       }
     }
-    if (path.endsWith('/transport-profiles')) return reply([
-      ['naive+https', 443],
-    ].map(([protocol, port]) => ({ protocol, endpoint: host + ':' + port,
-      link: protocol + '://preview:example@' + host + ':' + port + '#Remote' })));
+    if (path.endsWith('/transport-profiles')) {
+      const user = users.find(user => user.name === decodeURIComponent(path.split('/')[1]));
+      return reply([{ id: 'direct', hops: [], host: topology.exit }, ...routes]
+        .filter(route => user?.enabled && (!user.routes || user.routes.includes(route.id)))
+        .flatMap(route => {
+          const endpoint = route.hops[0] ?? (route.host ?? topology.exit) + ':443';
+          const profiles = [{ route: route.id, protocol: 'naive+https', endpoint, link: profile(route.id).link }];
+          if (route.protocols) for (const [protocol, port] of [['vless', route.protocols.realityPort], ['trojan', route.protocols.trojanPort], ['hysteria2', route.protocols.hysteriaPort]]) {
+            const address = endpoint.replace(/:\d+$/, ':' + port);
+            profiles.push({ route: route.id, protocol, endpoint: address, link: protocol + '://preview@' + address + '#' + route.id });
+          }
+          return profiles;
+        }));
+    }
     if (/^users\/[^/]+\/link\//.test(path)) return reply(profile(path.split('/').at(-1)));
     if (/^users\/[^/]+\/subscription\//.test(path)) return reply({ url: 'https://proxy.example.com/subscriptions/example' });
     if (/^setup\/routes\/[^/]+\/latency$/.test(path)) {

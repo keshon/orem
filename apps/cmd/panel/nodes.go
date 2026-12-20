@@ -128,7 +128,7 @@ func nodeInstallCommand(registration nodes.Registration, enrollment *relayEnroll
 		return "", err
 	}
 	var script strings.Builder
-	script.WriteString("sh <<'OREM_INSTALL'\nset -eu\numask 077\nscratch=$(mktemp -d)\ntrap 'rm -f -- \"$scratch/node\" \"$scratch/image.tar\" \"$scratch/orem-caddy\" \"$scratch/orem-auth\" \"$scratch/orem-uot\" \"$scratch/connect.caddy\" \"$scratch/egress.json\"; rmdir -- \"$scratch\"' EXIT\n")
+	script.WriteString("sh <<'OREM_INSTALL'\nset -eu\numask 077\nscratch=$(mktemp -d)\ntrap 'rm -f -- \"$scratch/node\" \"$scratch/image.tar\" \"$scratch/orem-caddy\" \"$scratch/orem-auth\" \"$scratch/orem-uot\" \"$scratch/orem-xray\" \"$scratch/orem-hysteria\" \"$scratch/connect.caddy\" \"$scratch/egress.json\"; rmdir -- \"$scratch\"' EXIT\n")
 	script.WriteString("if [ \"$(id -u)\" -ne 0 ]; then printf '%s\\n' 'Run as root.' >&2; exit 1; fi\n")
 	script.WriteString("if ! command -v docker >/dev/null 2>&1; then\n  apt-get update\n  apt-get install -y --no-install-recommends docker.io ca-certificates curl\n  systemctl enable --now docker\nfi\n")
 	if enrollment.ArchiveURL != "" {
@@ -137,7 +137,7 @@ func nodeInstallCommand(registration nodes.Registration, enrollment *relayEnroll
 		fmt.Fprintf(&script, "docker image inspect %s >/dev/null 2>&1 || docker pull %s\n", shellWord(enrollment.Image), shellWord(enrollment.Image))
 	}
 	if registration.ExitHost != "" {
-		for _, asset := range []string{"orem-caddy", "orem-auth", "orem-uot", "connect.caddy", "egress.json"} {
+		for _, asset := range []string{"orem-caddy", "orem-auth", "orem-uot", "orem-xray", "orem-hysteria", "connect.caddy", "egress.json"} {
 			fmt.Fprintf(&script, "docker run --rm --network none --entrypoint cat %s /usr/local/share/orem/%s > \"$scratch/%s\"\n", shellWord(enrollment.Image), asset, asset)
 		}
 	}
@@ -316,6 +316,9 @@ func (p *exitPolicies) waitLinks(ctx context.Context, path []string) error {
 
 // removeLinks runs under the policy lock after route listeners are retired.
 func (p *exitPolicies) removeLinks(route string) error {
+	if err := p.removeProtocols(route); err != nil {
+		return err
+	}
 	routes, err := p.linkRoutes()
 	if err != nil {
 		return err

@@ -22,11 +22,12 @@ var loginPattern = regexp.MustCompile(`^u[0-9a-f]{16}$`)
 
 // Route describes the stable route identity, ordered relay listeners and destination.
 type Route struct {
-	ID      string
-	ExitID  string
-	Host    string
-	Hops    []netip.AddrPort
-	Members string
+	ID        string
+	ExitID    string
+	Host      string
+	Hops      []netip.AddrPort
+	Members   string
+	Protocols *ProtocolProfiles
 }
 
 type NamedValue struct{ Key, Value string }
@@ -97,6 +98,7 @@ func named(values []NamedValue, key string) string {
 
 func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 	c := Catalog{Host: host, Ingress: ingress, raw: config, legacy: legacy}
+	protocols := make(map[string]ProtocolProfiles)
 	ids := make(map[string]bool)
 	exits := make(map[string]Route)
 	hosts := make(map[string]bool)
@@ -113,6 +115,16 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 				continue
 			}
 			switch fields[1] {
+			case "protocols":
+				if len(fields) != 8 || !validRouteID(fields[2]) {
+					return Catalog{}, errors.New("invalid route protocol metadata")
+				}
+				plan, err := ParseProtocolProfiles(strings.Join(fields[3:], " "))
+				if _, exists := protocols[fields[2]]; err != nil || exists {
+					return Catalog{}, errors.New("invalid or duplicate route protocol metadata")
+				}
+				protocols[fields[2]] = plan
+				continue
 			case "exit-route":
 				if len(fields) != 6 || !validRouteID(fields[2]) || fields[2] == "relay" || ids[fields[2]] || !nodeID.MatchString(fields[3]) || exits[fields[3]].ID != "" || !validHost(fields[4]) || hosts[fields[4]] || !validMembers(fields[5], false) {
 					return Catalog{}, errors.New("invalid exit route")
@@ -234,6 +246,21 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 		if label.Key != "direct" && label.Key != "relay" && !ids[label.Key] {
 			return Catalog{}, errors.New("label references unknown route")
 		}
+	}
+	for id, plan := range protocols {
+		index := slices.IndexFunc(c.Relays, func(route Route) bool { return route.ID == id })
+		if index < 0 || c.Relays[index].ExitID == "local" {
+			return Catalog{}, errors.New("protocol metadata requires a managed exit route")
+		}
+		entry := c.Relays[index].Hops[0]
+		for _, port := range []uint16{plan.RealityPort, plan.TrojanPort} {
+			address := netip.AddrPortFrom(entry.Addr(), port)
+			if entryPorts[address] {
+				return Catalog{}, errors.New("protocol ingress overlaps a configured route entry")
+			}
+			entryPorts[address] = true
+		}
+		c.Relays[index].Protocols = &plan
 	}
 	c.Names = c.codedNames()
 	return c, nil

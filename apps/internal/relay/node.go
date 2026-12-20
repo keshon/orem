@@ -20,10 +20,11 @@ type nodeRuntime struct {
 	relay       relayRuntime
 	links       *links.Device
 	activeLinks *nodepolicy.LinkConfig
-	startExit   func(context.Context, netip.Addr) error
+	startExit   func(context.Context, netip.Addr, nodepolicy.Snapshot) error
+	forwards    map[nodepolicy.Forward]*forwardSocket
 }
 
-func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, startExit func(context.Context, netip.Addr) error) error {
+func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, startExit func(context.Context, netip.Addr, nodepolicy.Snapshot) error) error {
 	device, err := links.Open(ctx, source.Dir, source.Node)
 	if err != nil {
 		return err
@@ -45,6 +46,11 @@ func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string,
 	source.ListenerPorts = entries.advertisedPorts()
 	source.MultiListener = true
 	runtime := &nodeRuntime{source: source, links: device, startExit: startExit, relay: relayRuntime{source: source, target: target, entries: entries}}
+	defer func() {
+		for _, socket := range runtime.forwards {
+			socket.close()
+		}
+	}()
 	agent.Run(ctx, source, runtime, interval)
 	return nil
 }
@@ -70,10 +76,13 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	if r.startExit != nil {
-		err = r.startExit(ctx, saved.Links.Address)
+		err = r.startExit(ctx, saved.Links.Address, saved)
 		if err != nil {
 			return 0, err
 		}
+	}
+	if err := r.reconcileForwards(ctx, saved.Forwards); err != nil {
+		return 0, err
 	}
 	if saved.Relay != nil {
 		return r.relay.Restore(ctx)
@@ -83,8 +92,14 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 
 func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate, applied uint64) error {
 	next, err := r.source.Install(candidate)
-	if err != nil || next.Version <= applied {
+	if err != nil {
 		return err
+	}
+	if next.Version <= applied {
+		if r.startExit != nil && len(next.Engines) > 0 {
+			return r.startExit(ctx, next.Links.Address, next)
+		}
+		return nil
 	}
 	if next.Links == nil {
 		return errors.New("node policy has no private links")
@@ -97,10 +112,13 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		r.activeLinks = next.Links
 	}
 	if r.startExit != nil {
-		err = r.startExit(ctx, next.Links.Address)
+		err = r.startExit(ctx, next.Links.Address, next)
 		if err != nil {
 			return err
 		}
+	}
+	if err := r.reconcileForwards(ctx, next.Forwards); err != nil {
+		return err
 	}
 	if next.Relay != nil {
 		return r.relay.applySnapshot(ctx, next)
