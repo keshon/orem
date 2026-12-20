@@ -483,6 +483,35 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                         time.sleep(.5)
                 assert all(traffic_totals().get(name,0) >= total for name,total in before_traffic.items()), "exit restart lost account traffic"
                 print("PASS: all four profiles and durable traffic totals remain usable after the exit restart")
+                # Break only the exit's controller connection. All public and
+                # private traffic remains usable while local engine processes recover.
+                firewall = ["ip", "netns", "exec", ns["exit"], "iptables"]
+                rule = ["OUTPUT", "-p", "tcp", "-d", HOSTS["controller"], "--dport", "443", "-j", "REJECT"]
+                run(*firewall, "-A", *rule)
+                try:
+                    killed = set()
+                    for pid in run("ip", "netns", "pids", ns["exit"]).split():
+                        try:
+                            binary = Path(os.readlink(f"/proc/{pid}/exe")).name
+                        except FileNotFoundError:
+                            continue
+                        if binary in ("orem-xray", "orem-hysteria"):
+                            os.kill(int(pid), signal.SIGKILL)
+                            killed.add(binary)
+                    assert killed == {"orem-xray", "orem-hysteria"}, killed
+                    deadline = time.monotonic() + 55
+                    while True:
+                        try:
+                            verify(control)
+                            verify(direct_profiles)
+                            break
+                        except AssertionError:
+                            if time.monotonic() > deadline:
+                                raise
+                            time.sleep(.5)
+                    print("PASS: local engines recovered all four public profiles while the controller was unreachable")
+                finally:
+                    run(*firewall, "-D", *rule)
                 # Reconfigure the same logical route with a separate physical generation.
                 status,body=api("/setup")
                 assert status==200

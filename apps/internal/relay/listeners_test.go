@@ -133,6 +133,27 @@ func TestManagedEntryOpensRestoresAndDrains(t *testing.T) {
 	}
 	conn, reader = check()
 	exchange(conn, reader)
+	previous := entries.current[uint16(port)]
+	if err := entries.restore(t.Context(), saved.Relay, dir, roots); err != nil {
+		t.Fatal(err)
+	}
+	if entries.current[uint16(port)] != previous {
+		t.Fatal("local reconciliation replaced a healthy listener")
+	}
+	previous.socket.Close()
+	select {
+	case <-previous.done:
+	case <-time.After(time.Second):
+		t.Fatal("listener did not stop")
+	}
+	if err := entries.restore(t.Context(), saved.Relay, dir, roots); err != nil {
+		t.Fatal(err)
+	}
+	if entries.current[uint16(port)] == previous {
+		t.Fatal("local reconciliation retained the failed listener")
+	}
+	conn, reader = check()
+	exchange(conn, reader)
 }
 
 func managedEntryFixture(t *testing.T, dir string) (string, *httptest.Server, *httptest.Server, string) {

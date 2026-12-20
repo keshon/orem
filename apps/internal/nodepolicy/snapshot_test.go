@@ -1,0 +1,70 @@
+package nodepolicy
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestUnifiedPolicyPublication(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "node-enrolled"), []byte("identity"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source := Source{Dir: dir, Node: "exit-a", Key: public, Unified: true}
+	candidate := func(version uint64, registry string) Candidate {
+		t.Helper()
+		signed, err := Sign(source.Node, version, []byte(registry), private)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := verify(signed, source.Node, public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Candidate{Snapshot: snapshot, signed: signed}
+	}
+
+	old := candidate(1, "old registry")
+	if _, err := source.Install(old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Installed(dir); err == nil {
+		t.Fatal("an unconfirmed first policy is visible to the authorizer")
+	}
+	if err := source.Commit(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteRegistry(dir, old.Snapshot); err != nil {
+		t.Fatal(err)
+	}
+	newer := candidate(2, "new registry")
+	if _, err := source.Install(newer); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a process crash after persisting the desired revision.
+	saved, err := Installed(dir)
+	if err != nil || saved.Version != 1 || saved.Registry != old.Snapshot.Registry {
+		t.Fatalf("unapplied policy leaked into local access rules: %v", err)
+	}
+	registry, err := os.ReadFile(filepath.Join(dir, "users"))
+	if err != nil || string(registry) != old.Snapshot.Registry {
+		t.Fatal("staging changed the registry export")
+	}
+	if err := source.Commit(old); err == nil {
+		t.Fatal("superseded candidate could be committed")
+	}
+	if err := source.Commit(newer); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = Installed(dir)
+	if err != nil || saved.Version != 2 || saved.Registry != newer.Snapshot.Registry {
+		t.Fatal("committed snapshot was not published")
+	}
+}

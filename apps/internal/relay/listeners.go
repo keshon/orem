@@ -32,6 +32,7 @@ type managedEntry struct {
 	plan   nodepolicy.RelayListenerPlan
 	socket net.Listener
 	path   *relayPath
+	done   chan struct{}
 }
 
 func managedListeners(allowed string, slots chan struct{}) (*relayListeners, error) {
@@ -89,12 +90,21 @@ func (l *relayListeners) apply(ctx context.Context, config *nodepolicy.RelayConf
 }
 
 func (l *relayListeners) restore(ctx context.Context, config *nodepolicy.RelayConfig, dir, httpsCA string) error {
+	l.removeStopped()
 	entries := make(map[uint16]*managedEntry)
 	var failures error
 	for _, plan := range config.ListenerPlans() {
 		if entries[plan.Port] != nil {
 			failures = errors.Join(failures, fmt.Errorf("duplicate listener port %d", plan.Port))
 			continue
+		}
+		if current := l.current[plan.Port]; current != nil && current.plan == plan {
+			entries[plan.Port] = current
+			continue
+		}
+		if current := l.current[plan.Port]; current != nil {
+			current.close()
+			delete(l.current, plan.Port)
 		}
 		entry, err := l.open(ctx, config, plan, dir, httpsCA, false)
 		if err != nil {
@@ -108,6 +118,7 @@ func (l *relayListeners) restore(ctx context.Context, config *nodepolicy.RelayCo
 }
 
 func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConfig, dir, httpsCA string, enrollIdentity bool) (map[uint16]*managedEntry, error) {
+	l.removeStopped()
 	plans := config.ListenerPlans()
 	ports := make(map[uint16]bool, len(plans))
 	routes := make(map[string]bool, len(plans))
@@ -218,11 +229,24 @@ func (l *relayListeners) serve(entry *managedEntry) {
 	} else {
 		forward = func(front net.Conn) { transport.ForwardTCP(front, entry.plan.ForwardTo, connectTimeout) }
 	}
+	entry.done = make(chan struct{})
 	go func() {
+		defer close(entry.done)
 		if err := transport.ServeTCP(entry.socket, l.slots, forward); err != nil && !errors.Is(err, net.ErrClosed) {
 			log.Printf("managed relay listener on %d: %v", entry.plan.Port, err)
 		}
 	}()
+}
+
+func (l *relayListeners) removeStopped() {
+	for port, entry := range l.current {
+		select {
+		case <-entry.done:
+			entry.close()
+			delete(l.current, port)
+		default:
+		}
+	}
 }
 
 func (l *relayListeners) close() {

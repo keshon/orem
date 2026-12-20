@@ -1,6 +1,7 @@
 package nodepolicy
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 )
 
 // Source exchanges the applied version for the next signed state.
@@ -32,7 +35,26 @@ type Candidate struct {
 }
 
 func (s Source) Install(candidate Candidate) (Snapshot, error) {
+	if s.Unified {
+		return stage(s.Dir, s.Node, s.Key, candidate.signed)
+	}
 	return Apply(s.Dir, s.Node, s.Key, candidate.signed)
+}
+
+// Commit publishes the verified candidate as the authoritative local policy.
+func (s Source) Commit(candidate Candidate) error {
+	_, err := verify(candidate.signed, s.Node, s.Key)
+	if err != nil {
+		return err
+	}
+	staged, err := os.ReadFile(filepath.Join(s.Dir, "node-policy.json"))
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(staged, candidate.signed) {
+		return errors.New("candidate is no longer the staged policy")
+	}
+	return WritePrivate(filepath.Join(s.Dir, "node-active.json"), staged)
 }
 
 func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) (Candidate, error) {

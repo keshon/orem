@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -195,7 +196,16 @@ func equalOption[T comparable](a, b *T) bool {
 // Consumers mount the agent's state directory read-only.
 func Installed(dir string) (Snapshot, error) {
 	var snapshot Snapshot
-	data, err := os.ReadFile(filepath.Join(dir, "node-policy.json"))
+	// Unified nodes publish a single active snapshot for all local readers.
+	// Legacy registry-only exits retain their original file format.
+	name := "node-policy.json"
+	_, err := os.Stat(filepath.Join(dir, "node-enrolled"))
+	if err == nil {
+		name = "node-active.json"
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return snapshot, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		return snapshot, err
 	}
@@ -262,6 +272,16 @@ func Restore(dir, node string, key ed25519.PublicKey) (Snapshot, error) {
 // Apply uses the signed snapshot as the high-water mark. After a partial write,
 // retrying the same version finishes installing the registry.
 func Apply(dir, node string, key ed25519.PublicKey, data []byte) (Snapshot, error) {
+	next, err := stage(dir, node, key, data)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	err = WriteRegistry(dir, next)
+	return next, err
+}
+
+// stage persists the signed high-water mark without publishing access rules.
+func stage(dir, node string, key ed25519.PublicKey, data []byte) (Snapshot, error) {
 	next, err := verify(data, node, key)
 	if err != nil {
 		return Snapshot{}, err
@@ -289,16 +309,17 @@ func Apply(dir, node string, key ed25519.PublicKey, data []byte) (Snapshot, erro
 			return Snapshot{}, err
 		}
 	}
+	return next, nil
+}
+
+// WriteRegistry maintains the legacy registry export from an active snapshot.
+func WriteRegistry(dir string, snapshot Snapshot) error {
 	path := filepath.Join(dir, "users")
 	current, err := os.ReadFile(path)
-	if err == nil && bytes.Equal(current, []byte(next.Registry)) {
-		return next, nil
+	if err == nil && bytes.Equal(current, []byte(snapshot.Registry)) {
+		return nil
 	}
-	err = WritePrivate(path, []byte(next.Registry))
-	if err != nil {
-		return Snapshot{}, err
-	}
-	return next, nil
+	return WritePrivate(path, []byte(snapshot.Registry))
 }
 
 func WritePrivate(path string, data []byte) error {
@@ -308,9 +329,21 @@ func WritePrivate(path string, data []byte) error {
 	}
 	defer os.Remove(file.Name())
 	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
 	closeErr := file.Close()
 	if err != nil || closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
-	return os.Rename(file.Name(), path)
+	err = os.Rename(file.Name(), path)
+	if err != nil || runtime.GOOS == "windows" {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }

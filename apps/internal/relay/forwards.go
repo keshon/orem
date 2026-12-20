@@ -19,6 +19,7 @@ type forwardSocket struct {
 	tcp    net.Listener
 	udp    *net.UDPConn
 	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 func (s *forwardSocket) close() {
@@ -35,6 +36,14 @@ func (s *forwardSocket) close() {
 
 // reconcileForwards stages new sockets before releasing the previously applied listeners.
 func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy.Snapshot) error {
+	for plan, socket := range r.forwards {
+		select {
+		case <-socket.done:
+			socket.close()
+			delete(r.forwards, plan)
+		default:
+		}
+	}
 	plans := snapshot.Forwards
 	next := make(map[nodepolicy.Forward]*forwardSocket, len(plans))
 	committed := false
@@ -79,10 +88,12 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 		if r.forwards[plan] != nil {
 			continue
 		}
+		socket.done = make(chan struct{})
 		if socket.udp != nil {
 			var runCtx context.Context
 			runCtx, socket.cancel = context.WithCancel(ctx)
 			go func() {
+				defer close(socket.done)
 				err := transport.ServeUDP(runCtx, socket.udp, transport.DatagramConfig{Upstream: plan.Target, MaxSessions: 256, IdleTimeout: 2 * time.Minute})
 				if err != nil && runCtx.Err() == nil {
 					log.Printf("route %s UDP forward: %v", plan.Route, err)
@@ -90,6 +101,7 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 			}()
 		} else {
 			go func() {
+				defer close(socket.done)
 				err := transport.ServeTCP(socket.tcp, r.relay.entries.slots, func(front net.Conn) { transport.ForwardTCP(front, plan.Target.String(), connectTimeout) })
 				if err != nil && !errors.Is(err, net.ErrClosed) {
 					log.Printf("route %s TCP forward: %v", plan.Route, err)

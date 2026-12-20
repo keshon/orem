@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -71,39 +70,54 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	r.activeLinks = saved.Links
-	_, err = nodepolicy.Restore(r.source.Dir, r.source.Node, r.source.Key)
+	err = nodepolicy.WriteRegistry(r.source.Dir, saved)
 	if err != nil {
 		return 0, err
 	}
+	var failures error
 	if r.startExit != nil {
-		err = r.startExit(ctx, saved.Links.Address, saved)
-		if err != nil {
-			return 0, err
-		}
+		failures = r.startExit(ctx, saved.Links.Address, saved)
 	}
-	if err := r.reconcileForwards(ctx, saved); err != nil {
-		return 0, err
-	}
+	failures = errors.Join(failures, r.reconcileForwards(ctx, saved))
 	if saved.Relay != nil {
-		return r.relay.Restore(ctx)
+		_, err = r.relay.Restore(ctx)
+		failures = errors.Join(failures, err)
+	} else {
+		r.relay.entries.close()
+	}
+	if failures != nil {
+		return 0, failures
 	}
 	return saved.Version, nil
 }
 
-func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate, applied uint64) error {
+func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate, applied uint64) (err error) {
 	next, err := r.source.Install(candidate)
 	if err != nil {
 		return err
 	}
 	if next.Version <= applied {
-		if r.startExit != nil {
-			return r.startExit(ctx, next.Links.Address, next)
-		}
 		return nil
 	}
 	if next.Links == nil {
 		return errors.New("node policy has no private links")
 	}
+	// An unsuccessful candidate must not remain the running configuration.
+	defer func() {
+		if err != nil {
+			version, recoveryErr := r.Restore(ctx)
+			if version == 0 && recoveryErr == nil {
+				// There is no committed policy on a fresh node. Retire any
+				// candidate listeners and engines before retrying enrollment.
+				r.relay.entries.close()
+				if r.startExit != nil && r.activeLinks != nil {
+					recoveryErr = r.startExit(ctx, r.activeLinks.Address, nodepolicy.Snapshot{})
+				}
+				recoveryErr = errors.Join(recoveryErr, r.reconcileForwards(ctx, nodepolicy.Snapshot{}))
+			}
+			err = errors.Join(err, recoveryErr)
+		}
+	}()
 	if !nodepolicy.EqualLinks(r.activeLinks, next.Links) {
 		err = r.links.Apply(ctx, *next.Links)
 		if err != nil {
@@ -111,18 +125,35 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		}
 		r.activeLinks = next.Links
 	}
+	var entries map[uint16]*managedEntry
+	if next.Relay != nil {
+		if !relayPolicyMatchesMode(next.Relay, true) {
+			return errors.New("signed policy does not match the node relay mode")
+		}
+		entries, err = r.relay.entries.stage(ctx, next.Relay, r.source.Dir, r.relay.httpsCA, true)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				r.relay.entries.closeStaged(entries)
+			}
+		}()
+	}
 	if r.startExit != nil {
 		err = r.startExit(ctx, next.Links.Address, next)
 		if err != nil {
 			return err
 		}
 	}
-	if err := r.reconcileForwards(ctx, next); err != nil {
+	err = r.reconcileForwards(ctx, next)
+	if err != nil {
 		return err
 	}
-	if next.Relay != nil {
-		return r.relay.applySnapshot(ctx, next)
+	err = r.source.Commit(candidate)
+	if err != nil {
+		return err
 	}
-	r.relay.entries.close()
-	return saveAppliedRelayPolicy(filepath.Join(r.source.Dir, "node-policy.json"), activePolicyPath(r.source))
+	r.relay.entries.activate(entries)
+	return nodepolicy.WriteRegistry(r.source.Dir, next)
 }

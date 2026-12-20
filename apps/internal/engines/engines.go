@@ -149,6 +149,9 @@ func (r *routeEngine) apply(ctx context.Context, registry string) error {
 	if r.lastRegistry == registry && registry != "" {
 		return nil
 	}
+	// An interrupted update may have changed one engine. Force the next
+	// reconciliation to restore all credentials even if the old registry returns.
+	r.lastRegistry = ""
 	allowed := map[stackstate.Protocol]map[string]string{stackstate.VLESS: {}, stackstate.Trojan: {}, stackstate.Hysteria2: {}}
 	for row := range strings.SplitSeq(registry, "\n") {
 		a := stackstate.ParseAccount(row)

@@ -34,7 +34,6 @@ type Managed struct {
 	assets       string
 	cancel       context.CancelFunc
 	done         sync.WaitGroup
-	failure      chan error
 	started      bool
 	entry        ingress.Config
 	engines      engines.Routes
@@ -43,19 +42,14 @@ type Managed struct {
 }
 
 func NewManaged(registration nodes.Registration, assets string, cancel context.CancelFunc) *Managed {
-	return &Managed{registration: registration, assets: assets, cancel: cancel, failure: make(chan error, 1)}
+	return &Managed{registration: registration, assets: assets, cancel: cancel}
 }
 
 func (m *Managed) Close() error {
 	m.cancel()
 	m.done.Wait()
 	m.engines.Close()
-	select {
-	case err := <-m.failure:
-		return err
-	default:
-		return nil
-	}
+	return nil
 }
 
 func (m *Managed) Apply(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
@@ -145,18 +139,8 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 		}{"legacy public gateway", executable, []string{"-mode", "gateway", "-listen", public, "-target", "127.0.0.1:9444", "-state", peers, "-cert", cert, "-key", key, "-ca", filepath.Join(pki, "ca.pem"), "-relay-observations", observations}})
 	}
 	for _, process := range processes {
-		cmd := exec.CommandContext(ctx, process.binary, process.args...)
-		cmd.Env, cmd.Stdout, cmd.Stderr = env, os.Stdout, os.Stderr
-		cmd.Dir = dir
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-		cmd.WaitDelay = 5 * time.Second
-		err = cmd.Start()
-		if err != nil {
-			m.recordFailure(fmt.Errorf("start %s: %w", process.name, err))
-			return err
-		}
 		m.done.Add(1)
-		go m.wait(ctx, process.name, cmd)
+		go m.supervise(ctx, process.name, process.binary, process.args, env, dir)
 	}
 	m.started = true
 	m.done.Add(1)
@@ -180,20 +164,25 @@ func (m *Managed) refreshCertificates(ctx context.Context) {
 	}
 }
 
-func (m *Managed) wait(ctx context.Context, name string, cmd *exec.Cmd) {
+func (m *Managed) supervise(ctx context.Context, name, binary string, args, env []string, dir string) {
 	defer m.done.Done()
-	err := cmd.Wait()
-	if ctx.Err() == nil {
-		m.recordFailure(fmt.Errorf("exit %s stopped: %v", name, err))
+	for ctx.Err() == nil {
+		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd.Env, cmd.Stdout, cmd.Stderr = env, os.Stdout, os.Stderr
+		cmd.Dir = dir
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = 5 * time.Second
+		err := cmd.Run()
+		if ctx.Err() != nil {
+			return
+		}
+		log.Printf("exit %s stopped (%v); retrying", name, err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
 	}
-}
-
-func (m *Managed) recordFailure(err error) {
-	select {
-	case m.failure <- err:
-	default:
-	}
-	m.cancel()
 }
 
 func (m *Managed) writeConfigs(dir string) error {

@@ -25,12 +25,6 @@ func Run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interva
 }
 
 func run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interval time.Duration, client *http.Client) {
-	applied, err := runtime.Restore(ctx)
-	if err != nil {
-		log.Printf("restore policy for %s: %v", source.Node, err)
-		applied = 0
-	}
-
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -40,6 +34,13 @@ func run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interva
 		case <-timer.C:
 		}
 
+		// Repair local resources even when no controller is reachable. The
+		// acknowledgement describes the state restored during this iteration.
+		applied, err := runtime.Restore(ctx)
+		if err != nil {
+			log.Printf("restore policy for %s: %v", source.Node, err)
+			applied = 0
+		}
 		candidate, err := source.Fetch(ctx, client, applied)
 		if err == nil {
 			err = runtime.Apply(ctx, candidate, applied)

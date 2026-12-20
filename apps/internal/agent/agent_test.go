@@ -108,3 +108,55 @@ func TestAgentAcknowledgesOnlyAppliedPolicy(t *testing.T) {
 		}
 	}
 }
+
+type offlineRuntime struct {
+	attempts int
+}
+
+func (r *offlineRuntime) Restore(context.Context) (uint64, error) {
+	r.attempts++
+	if r.attempts < 3 {
+		return 0, errors.New("local resource unavailable")
+	}
+	return 7, nil
+}
+
+func (*offlineRuntime) Apply(context.Context, nodepolicy.Candidate, uint64) error {
+	return errors.New("unexpected remote policy")
+}
+
+func TestAgentRetriesLocalRecoveryWhenControllerUnavailable(t *testing.T) {
+	acks := make(chan string, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case acks <- r.Header.Get("X-Applied-Policy"):
+		default:
+		}
+		http.Error(w, "offline", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	endpoint, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		run(ctx, nodepolicy.Source{URL: endpoint, Node: "exit-a"}, &offlineRuntime{}, 10*time.Millisecond, server.Client())
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	for _, want := range []string{"0", "0", "7", "7"} {
+		select {
+		case got := <-acks:
+			if got != want {
+				t.Fatalf("ack = %s, want %s", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("local recovery stopped during controller outage")
+		}
+	}
+}
