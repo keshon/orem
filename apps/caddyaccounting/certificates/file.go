@@ -16,7 +16,7 @@ import (
 	"github.com/caddyserver/certmagic"
 )
 
-func init() { caddy.RegisterModule(File{}) }
+func init() { caddy.RegisterModule(new(File)) }
 
 type File struct {
 	Host string `json:"host"`
@@ -27,7 +27,7 @@ type File struct {
 	pair *tls.Certificate
 }
 
-func (File) CaddyModule() caddy.ModuleInfo {
+func (*File) CaddyModule() caddy.ModuleInfo {
 	return caddy.ModuleInfo{ID: "tls.get_certificate.orem_file", New: func() caddy.Module { return new(File) }}
 }
 
