@@ -462,7 +462,7 @@ func (p *panel) ctlCommand(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	cmd.WaitDelay = commandGrace
 	cmd.Dir = p.root
-	if len(args) >= 2 && args[0] == "route" && args[1] == "create-to-protocols" {
+	if len(args) >= 2 && args[0] == "route" && (args[1] == "create-to-protocols" || args[1] == "enable-protocols" || args[1] == "replace-protocols") {
 		cmd.Env = append(os.Environ(), "CTL_VERIFIED_PROTOCOL_ROUTE=1")
 	}
 	if len(args) == 3 && args[0] == "route" && args[1] == "remove" {

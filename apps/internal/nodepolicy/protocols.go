@@ -12,10 +12,12 @@ type Forward struct {
 
 // Engine identifies a route-specific set of private protocol inbounds.
 type Engine struct {
-	Route          string `json:"route"`
-	RealityPort    uint16 `json:"realityPort"`
-	TrojanPort     uint16 `json:"trojanPort"`
-	HysteriaPort   uint16 `json:"hysteriaPort"`
-	RealityPrivate string `json:"realityPrivate"`
-	ShortID        string `json:"shortId"`
+	Route           string     `json:"route"`
+	Bind            netip.Addr `json:"bind,omitempty"`
+	CredentialRoute string     `json:"credentialRoute,omitempty"`
+	RealityPort     uint16     `json:"realityPort"`
+	TrojanPort      uint16     `json:"trojanPort"`
+	HysteriaPort    uint16     `json:"hysteriaPort"`
+	RealityPrivate  string     `json:"realityPrivate"`
+	ShortID         string     `json:"shortId"`
 }

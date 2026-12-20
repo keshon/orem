@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"maps"
 	"net/http"
 	"os"
@@ -36,6 +37,7 @@ type exitPolicies struct {
 	key        ed25519.PrivateKey
 	staged     *stagedReconnect
 	seen       map[string]time.Time
+	retiring   map[string]bool
 }
 
 const nodeFreshness = 45 * time.Second
@@ -43,9 +45,11 @@ const nodeFreshness = 45 * time.Second
 type stagedReconnect struct {
 	exitID        string
 	grants        map[string]string
+	logicalIDs    map[string]string
 	routes        []string
 	version       uint64
 	probeRegistry string
+	direct        bool
 }
 
 type registeredExit struct {
@@ -187,6 +191,7 @@ type exitStatus struct {
 	PreparedFor    string                  `json:"preparedFor,omitempty"`
 	ListenerPorts  string                  `json:"listenerPorts,omitempty"`
 	Protocols      bool                    `json:"protocols,omitempty"`
+	ReservedPorts  []uint16                `json:"reservedPorts,omitempty"`
 }
 
 func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
@@ -211,6 +216,10 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 		return nil, err
 	}
 	exits := []exitStatus{}
+	paths, err := p.protocolPaths()
+	if err != nil {
+		return nil, err
+	}
 	for _, file := range files {
 		id, matches := strings.CutSuffix(file.Name(), ".registration")
 		if !matches || !exitID.MatchString(id) {
@@ -232,6 +241,16 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 			status.ActiveUpstream = record.AppliedUpstream
 			status.PreparedFor = record.PreparedFor
 			status.ListenerPorts = record.ListenerPorts
+			for _, plan := range record.Relay.ListenerPlans() {
+				status.ReservedPorts = append(status.ReservedPorts, plan.Port)
+			}
+			for _, path := range paths {
+				for _, plan := range path.Forwards[id] {
+					status.ReservedPorts = append(status.ReservedPorts, plan.Bind.Port())
+				}
+			}
+			slices.Sort(status.ReservedPorts)
+			status.ReservedPorts = slices.Compact(status.ReservedPorts)
 			if record.Relay.Prepare != nil {
 				status.PreparingFor = record.Relay.Prepare.ServerName
 			}
@@ -281,6 +300,14 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 	presented := hashExitToken(strings.TrimPrefix(auth[0], "Bearer "))
 	if err != nil || subtle.ConstantTimeCompare([]byte(record.TokenHash), []byte(presented)) != 1 {
 		http.Error(w, "Forbidden.", http.StatusForbidden)
+		return
+	}
+	if err := p.cleanupPublishedReplacements(); err != nil {
+		log.Printf("retire previous route generation: %v", err)
+	}
+	record, err = p.load(id)
+	if err != nil {
+		http.Error(w, "Node registration unavailable.", http.StatusServiceUnavailable)
 		return
 	}
 	var linkConfig *nodepolicy.LinkConfig
@@ -395,6 +422,13 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 			route.RelayMembers = make(map[string]string)
 		}
 		maps.Copy(route.RelayMembers, stage.grants)
+		if len(stage.logicalIDs) > 0 {
+			route.LogicalIDs = maps.Clone(route.LogicalIDs)
+			if route.LogicalIDs == nil {
+				route.LogicalIDs = make(map[string]string)
+			}
+			maps.Copy(route.LogicalIDs, stage.logicalIDs)
+		}
 		for _, routeID := range stage.routes {
 			if !slices.Contains(route.Relays, routeID) {
 				route.Relays = append(route.Relays, routeID)
@@ -485,9 +519,12 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 		p.seen = make(map[string]time.Time)
 	}
 	p.seen[id] = time.Now()
+	if record.Applied == version {
+		p.scheduleRetirements(record, snapshot)
+	}
 	if stage != nil && stage.exitID == id {
 		stage.version = 0
-		if port != 0 && len(snapshot.RelayRoutes) > 0 {
+		if port != 0 && (len(snapshot.RelayRoutes) > 0 || stage.direct) {
 			stage.version = version
 		}
 	}

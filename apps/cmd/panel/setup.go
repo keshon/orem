@@ -11,11 +11,12 @@ import (
 )
 
 type setupRoute struct {
-	ID        string                       `json:"id"`
-	Hops      []string                     `json:"hops"`
-	ExitID    string                       `json:"exitId"`
-	Host      string                       `json:"host,omitempty"`
-	Protocols *stackstate.ProtocolProfiles `json:"protocols,omitempty"`
+	ID         string                       `json:"id"`
+	Hops       []string                     `json:"hops"`
+	ExitID     string                       `json:"exitId"`
+	Host       string                       `json:"host,omitempty"`
+	Protocols  *stackstate.ProtocolProfiles `json:"protocols,omitempty"`
+	Generation string                       `json:"generation,omitempty"`
 }
 
 type stackTopology struct {
@@ -31,7 +32,7 @@ type stackTopology struct {
 	Nodes                 []setupNode                     `json:"nodes"`
 	NodeRegistration      bool                            `json:"nodeRegistration"`
 	NodeStatusUnavailable bool                            `json:"nodeStatusUnavailable,omitempty"`
-	Revision              string                          `json:"-"`
+	Revision              string                          `json:"revision"`
 }
 
 type setupNode struct {
@@ -122,13 +123,13 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 		if r.ExitID == "local" {
 			host = ""
 		}
-		routes = append(routes, setupRoute{ID: r.ID, Hops: hops, ExitID: r.ExitID, Host: host, Protocols: r.Protocols})
+		routes = append(routes, setupRoute{ID: r.ID, Hops: hops, ExitID: r.ExitID, Host: host, Protocols: r.Protocols, Generation: r.Generation})
 		if r.ID == "relay" {
 			relay = r.Hops[0].Addr().String()
 		}
 	}
 	for _, r := range catalog.Exits {
-		routes = append(routes, setupRoute{ID: r.ID, Hops: []string{}, ExitID: r.ExitID, Host: r.Host})
+		routes = append(routes, setupRoute{ID: r.ID, Hops: []string{}, ExitID: r.ExitID, Host: r.Host, Protocols: r.Protocols})
 	}
 	labels := make(map[string]string)
 	nodeLabels := make(map[string]string)

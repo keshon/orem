@@ -23,6 +23,7 @@ import (
 
 type protocolPath struct {
 	Route    string                          `json:"route"`
+	Replaces string                          `json:"replaces,omitempty"`
 	Exit     string                          `json:"exit"`
 	Nodes    []string                        `json:"nodes"`
 	Hops     []netip.AddrPort                `json:"hops"`
@@ -57,7 +58,14 @@ func (p *exitPolicies) saveProtocolPaths(paths map[string]protocolPath) error {
 
 // reserveProtocols owns private engine ports and public relay listeners for this path.
 // A retry reuses its keys and all previously reserved sockets.
-func (p *exitPolicies) reserveProtocols(route string, nodes []string, hops []netip.AddrPort, prepare bool) (protocolPath, error) {
+type protocolReservation struct {
+	ID, StableID, Replaces string
+	Nodes                  []string
+	Hops                   []netip.AddrPort
+}
+
+func (p *exitPolicies) reserveProtocols(reservation protocolReservation, prepare bool) (protocolPath, error) {
+	route, nodes, hops := reservation.ID, reservation.Nodes, reservation.Hops
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	paths, err := p.protocolPaths()
@@ -65,7 +73,7 @@ func (p *exitPolicies) reserveProtocols(route string, nodes []string, hops []net
 		return protocolPath{}, err
 	}
 	if previous, ok := paths[route]; ok {
-		if !slices.Equal(previous.Nodes, nodes) || !slices.Equal(previous.Hops, hops) {
+		if !slices.Equal(previous.Nodes, nodes) || !slices.Equal(previous.Hops, hops) || previous.Engine.CredentialRoute != reservation.StableID || previous.Replaces != reservation.Replaces {
 			return protocolPath{}, errors.New("protocol route already reserved for another path")
 		}
 		return previous, nil
@@ -73,8 +81,8 @@ func (p *exitPolicies) reserveProtocols(route string, nodes []string, hops []net
 	if !prepare {
 		return protocolPath{}, errors.New("prepare protocol listeners first")
 	}
-	if len(nodes) != len(hops)+1 || len(hops) == 0 {
-		return protocolPath{}, errors.New("protocol route requires managed relays and exit")
+	if len(nodes) != len(hops)+1 {
+		return protocolPath{}, errors.New("protocol route requires a managed exit")
 	}
 	exit := nodes[len(nodes)-1]
 	exitRecord, err := p.load(exit)
@@ -153,7 +161,11 @@ func (p *exitPolicies) reserveProtocols(route string, nodes []string, hops []net
 	if _, err = rand.Read(short[:]); err != nil {
 		return protocolPath{}, err
 	}
-	path := protocolPath{Route: route, Exit: exit, Nodes: slices.Clone(nodes), Hops: slices.Clone(hops), Forwards: make(map[string][]nodepolicy.Forward), Engine: nodepolicy.Engine{Route: route, RealityPort: reality, TrojanPort: trojan, HysteriaPort: reality, RealityPrivate: base64.RawURLEncoding.EncodeToString(key.Bytes()), ShortID: hex.EncodeToString(short[:])}}
+	path := protocolPath{Route: route, Replaces: reservation.Replaces, Exit: exit, Nodes: slices.Clone(nodes), Hops: slices.Clone(hops), Forwards: make(map[string][]nodepolicy.Forward), Engine: nodepolicy.Engine{Route: route, CredentialRoute: reservation.StableID, RealityPort: reality, TrojanPort: trojan, HysteriaPort: reality, RealityPrivate: base64.RawURLEncoding.EncodeToString(key.Bytes()), ShortID: hex.EncodeToString(short[:])}}
+	if len(hops) == 0 {
+		path.Engine.Bind = exitRecord.Node.Address
+		path.Public = stackstate.ProtocolProfiles{RealityPort: reality, TrojanPort: trojan, HysteriaPort: reality, RealityPublic: base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), ShortID: path.Engine.ShortID}
+	}
 	nextReality := netip.AddrPortFrom(exitRecord.Node.PrivateAddress, reality)
 	nextTrojan := netip.AddrPortFrom(exitRecord.Node.PrivateAddress, trojan)
 	for i := len(hops) - 1; i >= 0; i-- {
@@ -217,12 +229,23 @@ func (p *exitPolicies) waitProtocols(ctx context.Context, path protocolPath) err
 	for {
 		pending := ""
 		p.mu.Lock()
-		for _, id := range path.Nodes {
+		for index, id := range path.Nodes {
 			record, err := p.load(id)
 			saved, readErr := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
 			if err != nil || readErr != nil || record.Applied != saved.Version || !p.online(id) || id == path.Exit && !slices.Contains(saved.Engines, path.Engine) || id != path.Exit && !containsForwards(saved.Forwards, path.Forwards[id]) {
 				pending = id
 				break
+			}
+			if id != path.Exit {
+				if record.Relay == nil {
+					pending = id
+					break
+				}
+				listener, _ := record.listenerAt(path.Hops[index].Port())
+				if listener == nil || listener.Route != path.Route || !listenerApplied(record, listener) {
+					pending = id
+					break
+				}
 			}
 		}
 		p.mu.Unlock()
@@ -285,4 +308,88 @@ func (p *exitPolicies) protocolPortReserved(node string, port uint16, route stri
 
 func protocolArgs(p stackstate.ProtocolProfiles) []string {
 	return []string{strconv.Itoa(int(p.RealityPort)), strconv.Itoa(int(p.TrojanPort)), strconv.Itoa(int(p.HysteriaPort)), p.RealityPublic, p.ShortID}
+}
+
+// cleanupPublishedReplacements uses the catalog as the commit record, so a
+// controller restart after publication also retires the superseded generation.
+// The policy lock must be held by the caller.
+func (p *exitPolicies) cleanupPublishedReplacements() error {
+	paths, err := p.protocolPaths()
+	if err != nil {
+		return err
+	}
+	var pending []protocolPath
+	for _, path := range paths {
+		if path.Replaces != "" {
+			pending = append(pending, path)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	routes, err := readExitRoutes(p.registry)
+	if err != nil {
+		return err
+	}
+	for _, path := range pending {
+		if routes[path.Exit].LogicalIDs[path.Route] != path.Engine.CredentialRoute {
+			continue
+		}
+		if old, exists := paths[path.Replaces]; exists {
+			err = p.retireProtocolPath(old)
+			if err != nil {
+				return err
+			}
+		}
+		paths, err = p.protocolPaths()
+		if err != nil {
+			return err
+		}
+		path.Replaces = ""
+		paths[path.Route] = path
+		err = p.saveProtocolPaths(paths)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Retire the desired resources before requesting removal of the remote issuer key.
+// A retry after a partial write can safely use the same path reservation.
+func (p *exitPolicies) retireProtocolPath(path protocolPath) error {
+	if len(path.Hops) > 0 {
+		err := p.recordRetirement(path.Route, path.Exit)
+		if err != nil {
+			return err
+		}
+	}
+	for _, id := range path.Nodes {
+		record, err := p.load(id)
+		if err != nil {
+			return err
+		}
+		if record.Relay == nil {
+			continue
+		}
+		changed := false
+		for _, listener := range record.Relay.ListenerPlans() {
+			if listener.Route == path.Route {
+				record.clearListener(listener.Port)
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		raw, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		err = nodepolicy.WritePrivate(p.registration(id), raw)
+		if err != nil {
+			return err
+		}
+	}
+	return p.removeLinks(path.Route)
 }

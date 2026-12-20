@@ -27,6 +27,8 @@ type listenerDraft struct {
 	Transit      *listenerTransit  `json:"transit,omitempty"`
 	Transits     []listenerTransit `json:"transits,omitempty"`
 	AllProtocols bool              `json:"allProtocols,omitempty"`
+	Replace      string            `json:"replace,omitempty"`
+	Revision     string            `json:"revision,omitempty"`
 }
 
 type listenerTransit struct {
@@ -71,6 +73,39 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "Could not read the configured routes.", http.StatusServiceUnavailable)
 		return
+	}
+	var previous, previousExit string
+	if draft.Replace != "" {
+		index := slices.IndexFunc(topology.Routes, func(route setupRoute) bool { return route.ID == draft.Replace })
+		if index < 0 || !draft.AllProtocols || topology.Routes[index].Protocols == nil || len(topology.Routes[index].Hops) == 0 {
+			http.Error(w, "Choose an existing managed multi-protocol route.", http.StatusConflict)
+			return
+		}
+		existing := topology.Routes[index]
+		if action == "publish" && existing.Generation == draft.ID {
+			p.exits.mu.Lock()
+			err = p.exits.cleanupPublishedReplacements()
+			p.exits.mu.Unlock()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if action != "discard" && topology.Revision != draft.Revision {
+			http.Error(w, "Setup changed. Review the replacement path again.", http.StatusConflict)
+			return
+		}
+		previousExit = existing.ExitID
+		previous = existing.Generation
+		if previous == "" {
+			previous = existing.ID
+		}
+		if draft.ID == previous || draft.ID == draft.Replace {
+			http.Error(w, "Prepare a separate listener generation.", http.StatusConflict)
+			return
+		}
 	}
 	record, err := p.listenerNode(node, endpoint, draft, topology)
 	if err != nil {
@@ -127,7 +162,14 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		p.exits.mu.Lock()
-		err = p.exits.removeLinks(draft.ID)
+		paths, err := p.exits.protocolPaths()
+		if err == nil {
+			if path, exists := paths[draft.ID]; exists {
+				err = p.exits.retireProtocolPath(path)
+			} else {
+				err = p.exits.removeLinks(draft.ID)
+			}
+		}
 		p.exits.mu.Unlock()
 		if err != nil {
 			http.Error(w, "Could not release private link reservation.", http.StatusServiceUnavailable)
@@ -174,7 +216,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		for _, hop := range hops {
 			endpoints = append(endpoints, hop.endpoint)
 		}
-		protocols, err = p.exits.reserveProtocols(draft.ID, path, endpoints, action == "prepare")
+		protocols, err = p.exits.reserveProtocols(protocolReservation{ID: draft.ID, StableID: draft.Replace, Replaces: previous, Nodes: path, Hops: endpoints}, action == "prepare")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -266,6 +308,20 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		exitID: draft.ExitID, routes: []string{draft.ID},
 		grants: map[string]string{draft.ID: ""}, probeRegistry: probe.registry,
 	}
+	if draft.Replace != "" {
+		routes, err := readExitRoutes(p.exits.registry)
+		if err != nil {
+			http.Error(w, "Could not read the previous route grants.", http.StatusServiceUnavailable)
+			return
+		}
+		route := routes[previousExit]
+		if !slices.Contains(route.Relays, previous) {
+			http.Error(w, "The previous route changed. Review Setup again.", http.StatusConflict)
+			return
+		}
+		stage.grants[draft.ID] = route.RelayMembers[previous]
+		stage.logicalIDs = map[string]string{draft.ID: draft.Replace}
+	}
 	var release func()
 	if target.local != nil {
 		release, err = p.stageLocalRouteProbe(draft.ID, probe)
@@ -286,7 +342,11 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if draft.AllProtocols {
-		if err := p.verifyProtocolTraffic(ctx, target.host, endpoint.Addr(), protocols.Public, draft.ID, probe); err != nil {
+		credentialRoute := draft.ID
+		if draft.Replace != "" {
+			credentialRoute = draft.Replace
+		}
+		if err := p.verifyProtocolTraffic(ctx, target.host, endpoint.Addr(), protocols.Public, credentialRoute, probe); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -299,9 +359,31 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		args = []string{"route", "create-to-protocols", draft.ID, draft.Label, draft.ExitID}
 		args = append(args, protocolArgs(protocols.Public)...)
 	}
+	if draft.Replace != "" {
+		args = []string{"route", "replace-protocols", draft.Replace, draft.Label, draft.ExitID, draft.ID, draft.Revision}
+		args = append(args, protocolArgs(protocols.Public)...)
+	}
 	args = append(args, draft.Hop)
 	for _, hop := range hops {
 		args = append(args, hop.endpoint.String())
+	}
+	if draft.Replace != "" {
+		cutover, stop := context.WithTimeout(context.Background(), commandTimeout)
+		defer stop()
+		_, err = p.ctlCommand(cutover, args...).Output()
+		if err != nil {
+			writeRouteFailure(w, err)
+			return
+		}
+		p.exits.mu.Lock()
+		err = p.exits.cleanupPublishedReplacements()
+		p.exits.mu.Unlock()
+		if err != nil {
+			http.Error(w, "Route published. Retry to finish retiring its previous listeners.", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	p.writeRoute(w, args)
 }
@@ -372,7 +454,7 @@ func (p *panel) listenerNode(node string, endpoint netip.AddrPort, draft listene
 	}
 	matches := record.Relay.Address == endpoint.Addr().String()
 	for _, route := range topology.Routes {
-		if route.ID == draft.ID || slices.Contains(route.Hops, draft.Hop) {
+		if route.ID == draft.ID || route.Generation == draft.ID || slices.Contains(route.Hops, draft.Hop) {
 			return registeredExit{}, errors.New("this route ID or public entry is already in use")
 		}
 		if record.Relay.Address == "" && route.ID == record.Relay.Route && len(route.Hops) > 0 {

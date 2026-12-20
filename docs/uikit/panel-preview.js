@@ -17,7 +17,7 @@
     { id: 'east-through-west', hops: ['198.51.100.10:29451', '192.0.2.20:443'], exitId: 'local' },
   );
   const topology = {
-    exit: 'proxy.example.com', routes,
+    exit: 'proxy.example.com', routes, revision: 'preview-v1',
     labels: { 'east-to-remote': 'East to remote', 'east-through-west': 'East through West', west: 'Via West', 'long-chain': 'Via North', remote: 'Remote direct' },
     nodeLabels: { ['relay:' + relay]: 'East', 'exit:remote': 'Remote exit' },
     enrollment: { url: 'https://proxy.example.com/relay-enroll', gateway: 'proxy.example.com:17442',
@@ -41,11 +41,11 @@
     { name: 'travel', enabled: true, routes: ['east-to-remote', 'remote'] },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
-  const exits = [{ id: params.has('naming') ? 'archive' : 'remote', relayPort: 17442, applied: 7, published: 7, online: true }];
+  const exits = [{ id: params.has('naming') ? 'archive' : 'remote', relayPort: 17442, applied: 7, published: 7, online: true, protocols: true, exitHost: host, privateAddress: '10.247.1.3' }];
   const relays = params.has('managed') ? [{
     id: 'east-entry', relay: { route: 'relay', upstream: 'proxy.example.com:17442' },
     activeUpstream: 'proxy.example.com:17442', online: true, applied: 7, published: 7,
-    listenerPorts: '18443',
+    listenerPorts: '18443,18444,18445,18446,18447,18448', protocols: true, privateAddress: '10.247.1.2', reservedPorts: [18443,18444,18445],
   }] : [];
   const reconnectPlans = new Map();
   const listenerPlans = new Map();
@@ -113,6 +113,12 @@
       topology.labels[id] = label;
       return empty();
     }
+    if (post && path === 'setup/routes' && inputData.action === 'enable-protocols') {
+      const route = routes.find(route => route.id === inputData.id);
+      if (!route) return new Response('Unknown route.', { status: 404 });
+      route.protocols = { realityPort: 30000, trojanPort: 30001, hysteriaPort: 30000 };
+      return empty();
+    }
     if (post && /^setup\/relays\/[^/]+\/listener\/(prepare|publish|discard)$/.test(path)) {
       const [, , node, , action] = path.split('/');
       const { id, label, hop, exitId, transit } = inputData;
@@ -124,8 +130,13 @@
       if (action === 'discard') { listenerPlans.delete(node); return empty(); }
       if (params.has('probe-failure')) return new Response('UoT did not return a DNS response through the new route.', { status: 409 });
       const exit = routes.find(route => route.exitId === exitId && !route.hops.length);
-      routes.push({ id, hops: transit ? [hop, transit.hop] : [hop], exitId, host: exit?.host });
-      topology.labels[id] = label;
+      const hops = [hop, ...(inputData.transits ?? (transit ? [transit] : [])).map(item => item.hop)];
+      const protocols = inputData.allProtocols ? { realityPort: 30000, trojanPort: 30001, hysteriaPort: 30000 } : undefined;
+      const replacement = routes.find(route => route.id === inputData.replace);
+      if (replacement) Object.assign(replacement, { hops, exitId, host: exit?.host, generation: id, protocols });
+      else routes.push({ id, hops, exitId, host: exit?.host, protocols });
+      topology.labels[replacement?.id ?? id] = label;
+      listenerPlans.delete(node);
       return empty();
     }
     if (post && path.startsWith('setup/nodes/')) {

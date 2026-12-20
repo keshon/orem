@@ -193,7 +193,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             agents = {}
             for role in ("entry", "middle", "exit"):
                 is_exit = role=="exit"
-                payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29449,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
+                payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29455,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
                 status,body=api("/setup/nodes/"+(exit_id if is_exit else role),payload)
                 assert status==201, (role,status,body)
                 command=json.loads(body)["command"]
@@ -223,6 +223,9 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             assert status==204,(status,body)
             assert (state/"exit/pki/gateway.pem").exists(), "exit identity was not provisioned"
             assert (state/"exit/Caddyfile").exists(), "exit engine was not provisioned"
+            if args.all_protocols:
+                status,body=api("/setup/routes",{"action":"enable-protocols","id":"archive"})
+                assert status==204,(status,body)
             route={"id":"pilot","label":"Private chain","exitId":exit_id,"hop":HOSTS["entry"]+":29443","transits":[{"node":"middle","hop":HOSTS["middle"]+":29443"}]}
             if args.all_protocols:
                 route["allProtocols"]=True
@@ -290,6 +293,9 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 control=links("control","pilot")
                 verify(control)
                 verify(profile.splitlines())
+                direct_profiles=links("default","archive")
+                assert len(direct_profiles)==4
+                verify(direct_profiles)
                 neighbor=links("default","pilot-fail")
                 run("sh",str(checkout/"ctl"),"user","routes","default","pilot-fail","archive")
                 time.sleep(4)
@@ -301,6 +307,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 verify([bypass],True)
                 verify(control)
                 verify(neighbor)
+                verify(direct_profiles)
                 assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
                 feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
                 assert not set(profile.splitlines()) & set(base64.b64decode(feed).decode().splitlines())
@@ -319,9 +326,59 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             wait(lambda: healthy("archive") and healthy("pilot") and healthy("pilot-fail"),"exit restart did not restore routes",60)
             assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
             if args.all_protocols and args.probe_test:
-                verify(profile.splitlines())
-                verify(control)
+                deadline=time.monotonic()+45
+                while True:
+                    try:
+                        verify(profile.splitlines())
+                        verify(control)
+                        verify(direct_profiles)
+                        break
+                    except AssertionError:
+                        if time.monotonic()>deadline: raise
+                        time.sleep(.5)
                 print("PASS: all four profiles remain usable after the exit restart")
+                # Reconfigure the same logical route with a separate physical generation.
+                status,body=api("/setup")
+                assert status==200
+                revision=json.loads(body)["revision"]
+                replacement={"id":"path-pilot-next","replace":"pilot","revision":revision,"label":"Private chain","exitId":exit_id,"hop":HOSTS["middle"]+":29449","transits":[{"node":"entry","hop":HOSTS["entry"]+":29449"}],"allProtocols":True}
+                before=links("default","pilot")
+                status,body=api("/setup/relays/middle/listener/prepare",replacement)
+                assert status==202,(status,body)
+                assert links("default","pilot")==before
+                verify(before)
+                status,body=api("/setup/relays/middle/listener/publish",replacement)
+                assert status==204,(status,body)
+                after=links("default","pilot")
+                assert len(after)==4 and after!=before
+                def secrets_by_protocol(profiles):
+                    return {urllib.parse.urlsplit(link).scheme:(urllib.parse.urlsplit(link).username,urllib.parse.urlsplit(link).password) for link in profiles}
+                assert secrets_by_protocol(before)==secrets_by_protocol(after),"replacement rotated stable route credentials"
+                assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+                time.sleep(3)
+                verify(after)
+                verify(before,True)
+                verify(links("control","pilot"))
+                verify(neighbor)
+                verify(direct_profiles)
+                run("sh",str(checkout/"ctl"),"user","routes","default","pilot-fail","archive")
+                time.sleep(3)
+                verify(after,True)
+                verify(links("control","pilot"))
+                verify(neighbor)
+                verify(direct_profiles)
+                assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+                retirement_file=checkout/".state/exit-policy/retirements.json"
+                wait(lambda: retirement_file.exists() and not json.loads(retirement_file.read_text()), "retired relay identity was not released")
+                print("PASS: Setup replaced a two-relay path, preserved route credentials, ID, grants and subscription; old listeners and enrollment retired and revocation still works")
+                run("sh",str(checkout/"ctl"),"user","routes","control","pilot-fail")
+                status,body=api("/setup/routes",{"action":"remove","id":"pilot"})
+                assert status==204,(status,body)
+                wait(lambda: not json.loads(retirement_file.read_text()),"removed generation identity was not retired")
+                assert "path-pilot-next" not in json.loads((checkout/".state/exit-policy/protocol-paths.json").read_text())
+                verify(neighbor)
+                verify(direct_profiles)
+                print("PASS: deleting the reconfigured route released its physical generation")
             if args.installer_image:
                 assert (state/"node-token").read_bytes()==signin
                 assert (state/"exit/pki/signer.pem").read_bytes()==signer

@@ -89,8 +89,15 @@ func (r *Routes) Apply(ctx context.Context, address netip.Addr, policy nodepolic
 			return errors.New("invalid route engine plan")
 		}
 		seen[plan.Route] = true
+		bind := address
+		if plan.Bind.IsValid() {
+			if !plan.Bind.Is4() || plan.Bind.IsUnspecified() {
+				return errors.New("invalid public engine bind")
+			}
+			bind = plan.Bind
+		}
 		engine := r.active[plan.Route]
-		if engine != nil && (engine.plan != plan || engine.address != address) {
+		if engine != nil && (engine.plan != plan || engine.address != bind) {
 			return fmt.Errorf("retire the previous engine for route %s first", plan.Route)
 		}
 		if engine != nil && !engine.alive() {
@@ -100,7 +107,7 @@ func (r *Routes) Apply(ctx context.Context, address netip.Addr, policy nodepolic
 		}
 		if engine == nil {
 			var err error
-			engine, err = r.start(ctx, address, plan)
+			engine, err = r.start(ctx, bind, plan)
 			if err != nil {
 				return fmt.Errorf("route %s: %w", plan.Route, err)
 			}
@@ -148,6 +155,10 @@ func (r *routeEngine) apply(ctx context.Context, registry string) error {
 			continue
 		}
 		route := stackstate.Route{ID: r.plan.Route}
+		if r.plan.CredentialRoute != "" {
+			route.ID = r.plan.CredentialRoute
+			a.Routes = route.ID
+		}
 		for protocol, users := range allowed {
 			credential, err := a.CredentialFor(route, protocol)
 			if err != nil {

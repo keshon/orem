@@ -63,6 +63,10 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid route data.", http.StatusBadRequest)
 		return
 	}
+	if input.Action == "enable-protocols" {
+		p.enableDirectProtocols(w, r, input.ID)
+		return
+	}
 	if input.Action == "remove" {
 		p.removeSetupRoute(w, input.ID)
 		return
@@ -191,9 +195,26 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 
 	p.exits.mu.Lock()
 	defer p.exits.mu.Unlock()
-	if p.exits.staged != nil && slices.Contains(p.exits.staged.routes, id) {
-		http.Error(w, "Wait for the current route checks to finish.", http.StatusConflict)
+	if stage := p.exits.staged; stage != nil {
+		busy := slices.Contains(stage.routes, id)
+		for _, logical := range stage.logicalIDs {
+			busy = busy || logical == id
+		}
+		if busy {
+			http.Error(w, "Wait for the current route checks to finish.", http.StatusConflict)
+			return
+		}
+	}
+	paths, err := p.exits.protocolPaths()
+	if err != nil {
+		http.Error(w, "Could not read the protocol reservations.", http.StatusServiceUnavailable)
 		return
+	}
+	var retire []protocolPath
+	for _, path := range paths {
+		if path.Route == id || path.Engine.CredentialRoute == id {
+			retire = append(retire, path)
+		}
 	}
 	nodes, err := p.exits.statusesLocked()
 	if err != nil {
@@ -210,6 +231,17 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 		return
 	}
 
+	if len(retire) > 0 {
+		for _, path := range retire {
+			err = p.exits.retireProtocolPath(path)
+			if err != nil {
+				http.Error(w, "Route removed but a protocol reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	for _, node := range nodes {
 		if node.Relay == nil {
 			continue
@@ -308,11 +340,13 @@ func validExitHostname(host string) bool {
 }
 
 type exitRoute struct {
-	ID           string
-	Host         string
-	Logins       string
-	Relays       []string
-	RelayMembers map[string]string
+	ID              string
+	Host            string
+	Logins          string
+	Relays          []string
+	RelayMembers    map[string]string
+	DirectProtocols bool
+	LogicalIDs      map[string]string
 }
 
 func readExitRoutes(path string) (map[string]exitRoute, error) {
@@ -336,15 +370,22 @@ func parseExitRoutes(config string) (map[string]exitRoute, error) {
 	}
 	routes := make(map[string]exitRoute)
 	for _, exit := range catalog.Exits {
-		routes[exit.ExitID] = exitRoute{ID: exit.ID, Host: exit.Host, Logins: exit.Members, RelayMembers: make(map[string]string)}
+		routes[exit.ExitID] = exitRoute{ID: exit.ID, Host: exit.Host, Logins: exit.Members, RelayMembers: make(map[string]string), DirectProtocols: exit.Protocols != nil}
 	}
 	for _, relay := range catalog.Relays {
 		if relay.ExitID == "local" {
 			continue
 		}
 		route := routes[relay.ExitID]
-		route.Relays = append(route.Relays, relay.ID)
-		route.RelayMembers[relay.ID] = relay.Members
+		listener := relay.ListenerID()
+		route.Relays = append(route.Relays, listener)
+		route.RelayMembers[listener] = relay.Members
+		if relay.Generation != "" {
+			if route.LogicalIDs == nil {
+				route.LogicalIDs = make(map[string]string)
+			}
+			route.LogicalIDs[listener] = relay.ID
+		}
 		routes[relay.ExitID] = route
 	}
 	return routes, nil
@@ -363,6 +404,9 @@ func (route exitRoute) project(registry string, relayCapable bool) string {
 		var grants []string
 		if account.AllowsGrant(route.ID, stackstate.Member(route.Logins, account.Login)) {
 			grants = append(grants, "direct")
+			if route.DirectProtocols && route.ID != "direct" {
+				grants = append(grants, route.ID)
+			}
 		}
 		if relayCapable {
 			for _, id := range route.Relays {
@@ -370,7 +414,11 @@ func (route exitRoute) project(registry string, relayCapable bool) string {
 				if !explicit {
 					members = route.Logins
 				}
-				if account.AllowsGrant(id, stackstate.Member(members, account.Login)) {
+				logical := id
+				if route.LogicalIDs[id] != "" {
+					logical = route.LogicalIDs[id]
+				}
+				if account.AllowsGrant(logical, stackstate.Member(members, account.Login)) {
 					grants = append(grants, id)
 				}
 			}

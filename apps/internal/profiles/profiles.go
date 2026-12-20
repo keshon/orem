@@ -147,7 +147,11 @@ func protocolProfile(c stackstate.Catalog, r stackstate.Route, protocol stacksta
 	if code := c.Names[r.ID].Caption; code != "" {
 		label = code
 	}
-	endpoint := net.JoinHostPort(r.Hops[0].Addr().String(), strconv.Itoa(int(port)))
+	host := r.Host
+	if len(r.Hops) > 0 {
+		host = r.Hops[0].Addr().String()
+	}
+	endpoint := net.JoinHostPort(host, strconv.Itoa(int(port)))
 	link := url.URL{Scheme: string(protocol), User: url.User(credential.Secret), Host: endpoint, RawQuery: query.Encode(), Fragment: label + " " + name}
 	return Profile{Route: r.ID, Protocol: protocol, Endpoint: endpoint, Link: link.String()}
 }

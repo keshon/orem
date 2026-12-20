@@ -823,7 +823,11 @@ function addRouteHop(address = '') {
   for (const node of setupConfig.nodes.filter(node => node.role === 'relay')) {
     select.append(new Option(node.name + ' (' + node.address + ')', node.address));
   }
-  const syncPort = () => { port.value = select.value.split(':')[1] ?? ''; };
+  const syncPort = () => {
+    const node = setupConfig.nodes.find(node => node.role === 'relay' && node.address.split(':')[0] === select.value.split(':')[0] && node.policy?.listenerPorts);
+    const free = node?.policy?.listenerPorts?.split(',').find(value => !node.policy.reservedPorts?.includes(Number(value)));
+    port.value = routeEditor?.replace && free ? free : select.value.split(':')[1] ?? '';
+  };
   select.value = address;
   syncPort();
   select.addEventListener('change', syncPort);
@@ -846,7 +850,7 @@ $('#route-add-hop').addEventListener('click', () => {
 function openRouteEditor(mode, route, hops = [], exitId) {
   if (!setupConfig) return;
   const routes = configuredRoutes(setupConfig);
-  routeEditor = { mode, route };
+  routeEditor = { mode, route, replace: mode === 'compose' && Boolean(route?.protocols && route.hops.length) };
   routeDraft = null;
   const title = { compose: 'Add route', add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename route' };
   const description = {
@@ -856,8 +860,8 @@ function openRouteEditor(mode, route, hops = [], exitId) {
     edit: 'Set the entry relay and choose where it sends traffic.',
     rename: 'Change the route name shown in Setup and when copying a link.',
   };
-  $('#route-title').textContent = title[mode];
-  $('#route-description').textContent = description[mode];
+  $('#route-title').textContent = routeEditor.replace ? 'Reconfigure route' : title[mode];
+  $('#route-description').textContent = routeEditor.replace ? 'Choose free ports for the replacement path. The current route stays active until verification succeeds.' : description[mode];
   $('#route-description').hidden = false;
   const scopedRoutes = routes.filter(item =>
     mode === 'edit' ? item.exitId === route.exitId : item.hops.length || item.exitId === 'local');
@@ -871,7 +875,7 @@ function openRouteEditor(mode, route, hops = [], exitId) {
   const selectedId = selected?.id ?? choices[0]?.id;
   $('#route-base').replaceChildren(...choices.map(choice => nextNodeOption(choice, selectedId)));
   $('#route-base-field').hidden = mode !== 'extend' && mode !== 'edit';
-  const exitChoices = relayExitChoices(routes);
+  const exitChoices = relayExitChoices(routes).filter(item => !routeEditor.replace || setupConfig.nodes.some(node => node.policy?.id === item.exitId && node.policy?.protocols && node.policy?.exitHost));
   $('#route-exit').replaceChildren(...exitChoices.map(item => new Option(
     nodeLabel(setupConfig, 'exit:' + item.exitId, item.host ? item.exitId : 'Stack exit'), item.exitId)));
   $('#route-exit-field').hidden = mode !== 'compose' && (mode !== 'add' || exitChoices.length < 2);
@@ -887,6 +891,8 @@ function openRouteEditor(mode, route, hops = [], exitId) {
   $('#route-fields').hidden = false;
   $('#route-review').hidden = true;
   $('#route-back').hidden = true;
+  $('#route-back').disabled = false;
+  $('#route-cancel').disabled = false;
   clearRouteFieldError();
   $('#route-error').textContent = '';
   $('#route-submit').textContent = mode === 'rename' ? 'Review name' : 'Review route';
@@ -987,7 +993,7 @@ function routeConflict(draft, current) {
 }
 
 function reviewRoute() {
-  const { mode, route } = routeEditor;
+  const { mode, route, replace } = routeEditor;
   const routes = configuredRoutes(setupConfig);
   const label = $('#route-name').value.trim();
   if (!label) return routeFieldError($('#route-name'), 'Enter a route name.');
@@ -1011,6 +1017,12 @@ function reviewRoute() {
       if (!relay.value) return routeFieldError(relay, 'Choose a relay for this hop.');
       const hop = normalizeEndpoint(relay.value.split(':')[0] + ':' + port.value);
       if (!port.value || !hop) return routeFieldError(port, 'Enter a port from 1 to 65535.');
+      if (replace) {
+        const node = setupConfig.nodes.find(node => node.role === 'relay' && node.address.split(':')[0] === relay.value.split(':')[0] && node.policy?.listenerPorts);
+        const available = node?.policy.listenerPorts.split(',').map(Number).filter(value => !node.policy.reservedPorts?.includes(value)) ?? [];
+        if (!available.includes(Number(port.value))) return routeFieldError(port, 'Choose a free managed port.');
+        if (available.length < 3) return routeFieldError(port, 'This relay needs three free managed ports for the replacement.');
+      }
       if (currentEntries.has(hop)) return routeFieldError(port, 'This port already serves a route. Choose a free port.');
       if (index === 0 && transit.has(hop)) {
         return routeFieldError(port, 'This port handles transit traffic. Choose a free entry port.');
@@ -1039,7 +1051,8 @@ function reviewRoute() {
     hops = [entry, ...tail];
     if (hops.length > 8) return routeFieldError($('#route-base input:checked'), 'Choose a shorter path. A route supports up to eight relays.');
   }
-  const draft = { id: route?.id ?? routeID(label), label, hops, exitId };
+  const draft = { id: replace ? 'path-' + crypto.randomUUID().replace(/-/g,'').slice(0,20) : route?.id ?? routeID(label), label, hops, exitId };
+  if (replace) Object.assign(draft,{replace:route.id,revision:setupConfig.revision});
   const conflict = mode === 'rename' ? null : routeConflict(draft, route);
   if (conflict) {
     const field = rows[conflict.index]?.querySelector('input') ??
@@ -1069,15 +1082,16 @@ function reviewRoute() {
     managedNodes.slice(1).every(node => node.policy.relay?.address) &&
     new Set(managedNodes.map(node => node.policy.id)).size === managedNodes.length
     ? managedNodes[0] : null;
+  if (replace && (!managedEntry || !managedNodes.every(node => node.policy?.protocols) || !setupConfig.nodes.some(node => node.policy?.id === exitId && node.policy?.protocols && node.policy?.exitHost))) return 'The replacement requires protocol-capable managed nodes.';
   const exitName = nodeLabel(setupConfig, 'exit:' + exitId, exitHost);
   const path = ['Device', ...hops, exitName];
   $('#route-description').hidden = true;
   $('#route-review').innerHTML = mode === 'rename'
     ? `<p>New route name <strong>${esc(label)}</strong></p><p>Existing subscription URLs will keep working.</p>`
-    : `<section class="review-route-path"><h3>${esc(label)}</h3>${reviewPath(path, 'Full hop order')}</section>
+    : `<section class="review-route-path"><h3>${esc(label)}</h3>${replace ? `<p>Current path</p>${reviewPath(['Device', ...route.hops, nodeLabel(setupConfig, 'exit:' + route.exitId, route.host)], 'Current path')}<p>Replacement path</p>` : ''}${reviewPath(path, 'Full hop order')}</section>
        ${managedEntry
          ? `<p id="managed-listener-status" role="status">Prepare the port on the relay, then verify HTTPS and UDP before publishing.</p>
-            ${setupConfig.nodes.some(node => node.policy?.id === exitId && node.policy?.protocols && node.policy?.exitHost) && managedNodes.every(node => node.policy?.protocols) ? `<label class="check-row"><input type="checkbox" id="all-protocols" checked> Enable REALITY, Trojan and Hysteria 2 (two additional ports per relay)</label>` : ''}
+            ${setupConfig.nodes.some(node => node.policy?.id === exitId && node.policy?.protocols && node.policy?.exitHost) && managedNodes.every(node => node.policy?.protocols) ? `<label class="check-row"><input type="checkbox" id="all-protocols" checked ${replace ? 'disabled' : ''}> Enable REALITY, Trojan and Hysteria 2 (two additional ports per relay)</label>` : ''}
             <button type="button" class="btn sm" id="discard-managed-listener" hidden>Discard prepared entry</button>`
          : `<section class="relay-commands"><h3>Deploy relays</h3>
              <p>Run the commands in the order shown, then save the route.</p>
@@ -1130,6 +1144,7 @@ function listenerPayload(draft) {
   const payload = { id: draft.id, label: draft.label, exitId: draft.exitId, hop: draft.hops[0] };
   if (draft.managed.transits.length) payload.transits = draft.managed.transits;
   if (draft.managed.allProtocols) payload.allProtocols = true;
+  if (draft.replace) Object.assign(payload, {replace:draft.replace,revision:draft.revision});
   return payload;
 }
 
@@ -1149,6 +1164,9 @@ $('#route-form').addEventListener('submit', async event => {
       const payload = listenerPayload(draft);
       if (!draft.managed.prepared) {
         $('#discard-managed-listener').hidden = false;
+        $('#route-back').disabled = true;
+        $('#route-cancel').disabled = true;
+        $('#discard-managed-listener').disabled = true;
         if ($('#all-protocols')) $('#all-protocols').disabled = true;
         await api.managedListener(draft.managed.node, 'prepare', payload);
         draft.managed.prepared = true;
@@ -1169,6 +1187,7 @@ $('#route-form').addEventListener('submit', async event => {
     return;
   } finally {
     button.disabled = false;
+    if (draft.managed && $('#discard-managed-listener')) $('#discard-managed-listener').disabled = false;
     if (draft.managed?.prepared) {
       button.textContent = 'Verify and publish';
       $('#discard-managed-listener').disabled = false;
@@ -1176,12 +1195,15 @@ $('#route-form').addEventListener('submit', async event => {
   }
   routeDialog.close();
   await showView('setup');
-  topology.showRoute(draft.id);
+  topology.showRoute(draft.replace ?? draft.id);
   toast('Route saved');
 });
 $('#route-cancel').addEventListener('click', () => {
   $('#route-review').replaceChildren();
   routeDialog.close();
+});
+routeDialog.addEventListener('cancel', event => {
+  if ($('#route-cancel').disabled) event.preventDefault();
 });
 routeDialog.addEventListener('close', () => {
   clearRouteFieldError();
@@ -1235,6 +1257,21 @@ $('#topology').addEventListener('click', event => {
   const node = event.target.closest('[data-node-rename]');
   if (node) {
     void renameNode(node.dataset.nodeRename, node.dataset.nodeName);
+    return;
+  }
+  const reconfigure = event.target.closest('[data-route-reconfigure]');
+  if (reconfigure) {
+    const route = configuredRoutes(setupConfig).find(route => route.id === reconfigure.dataset.routeReconfigure);
+    if (route) openRouteEditor('compose', route, route.hops, route.exitId);
+    return;
+  }
+  const protocols = event.target.closest('[data-route-protocols]');
+  if (protocols) {
+    protocols.disabled = true;
+    api.saveRoute({ action: 'enable-protocols', id: protocols.dataset.routeProtocols })
+      .then(() => refreshNodes())
+      .catch(error => toast(error.message))
+      .finally(() => { protocols.disabled = false; });
     return;
   }
   const remove = event.target.closest('[data-route-remove]');

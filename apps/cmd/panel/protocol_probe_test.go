@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -24,12 +25,27 @@ func TestPublishedProfileTraffic(t *testing.T) {
 	}
 	endpoint, err := netip.ParseAddrPort(link.Host)
 	if err != nil {
-		t.Fatal("invalid fixture endpoint")
+		host, portText, err := net.SplitHostPort(link.Host)
+		if err != nil {
+			t.Fatal("invalid fixture endpoint")
+		}
+		addresses, err := net.DefaultResolver.LookupNetIP(t.Context(), "ip4", host)
+		if err != nil || len(addresses) == 0 {
+			t.Fatal("could not resolve fixture endpoint")
+		}
+		port, err := strconv.ParseUint(portText, 10, 16)
+		if err != nil {
+			t.Fatal("invalid fixture port")
+		}
+		endpoint = netip.AddrPortFrom(addresses[0].Unmap(), uint16(port))
 	}
 	ca := os.Getenv("SSL_CERT_FILE")
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	host := link.Query().Get("sni")
+	if host == "" {
+		host = link.Hostname()
+	}
 	switch stackstate.Protocol(link.Scheme) {
 	case stackstate.Naive:
 		secret, _ := link.User.Password()

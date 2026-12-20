@@ -22,12 +22,20 @@ var loginPattern = regexp.MustCompile(`^u[0-9a-f]{16}$`)
 
 // Route describes the stable route identity, ordered relay listeners and destination.
 type Route struct {
-	ID        string
-	ExitID    string
-	Host      string
-	Hops      []netip.AddrPort
-	Members   string
-	Protocols *ProtocolProfiles
+	ID         string
+	ExitID     string
+	Host       string
+	Hops       []netip.AddrPort
+	Members    string
+	Protocols  *ProtocolProfiles
+	Generation string
+}
+
+func (r Route) ListenerID() string {
+	if r.Generation != "" {
+		return r.Generation
+	}
+	return r.ID
 }
 
 type NamedValue struct{ Key, Value string }
@@ -99,6 +107,7 @@ func named(values []NamedValue, key string) string {
 func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 	c := Catalog{Host: host, Ingress: ingress, raw: config, legacy: legacy}
 	protocols := make(map[string]ProtocolProfiles)
+	generations := make(map[string]string)
 	ids := make(map[string]bool)
 	exits := make(map[string]Route)
 	hosts := make(map[string]bool)
@@ -115,6 +124,12 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 				continue
 			}
 			switch fields[1] {
+			case "generation":
+				if len(fields) != 4 || !validRouteID(fields[2]) || !validRouteID(fields[3]) || fields[2] == fields[3] || generations[fields[2]] != "" {
+					return Catalog{}, errors.New("invalid route generation")
+				}
+				generations[fields[2]] = fields[3]
+				continue
 			case "protocols":
 				if len(fields) != 8 || !validRouteID(fields[2]) {
 					return Catalog{}, errors.New("invalid route protocol metadata")
@@ -249,7 +264,15 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 	}
 	for id, plan := range protocols {
 		index := slices.IndexFunc(c.Relays, func(route Route) bool { return route.ID == id })
-		if index < 0 || c.Relays[index].ExitID == "local" {
+		if index < 0 {
+			exitIndex := slices.IndexFunc(c.Exits, func(route Route) bool { return route.ID == id })
+			if exitIndex < 0 {
+				return Catalog{}, errors.New("protocol metadata requires a managed exit route")
+			}
+			c.Exits[exitIndex].Protocols = &plan
+			continue
+		}
+		if c.Relays[index].ExitID == "local" {
 			return Catalog{}, errors.New("protocol metadata requires a managed exit route")
 		}
 		entry := c.Relays[index].Hops[0]
@@ -261,6 +284,15 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 			entryPorts[address] = true
 		}
 		c.Relays[index].Protocols = &plan
+	}
+	reserved := make(map[string]bool)
+	for id, generation := range generations {
+		index := slices.IndexFunc(c.Relays, func(route Route) bool { return route.ID == id })
+		if index < 0 || c.Relays[index].Protocols == nil || ids[generation] || reserved[generation] {
+			return Catalog{}, errors.New("invalid or duplicate managed route generation")
+		}
+		c.Relays[index].Generation = generation
+		reserved[generation] = true
 	}
 	c.Names = c.codedNames()
 	return c, nil

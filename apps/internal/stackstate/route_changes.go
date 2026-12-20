@@ -28,9 +28,12 @@ func (c Catalog) Topology() string {
 	for _, v := range c.Labels {
 		fmt.Fprintf(&out, "@label\t%s\t%s\n", v.Key, v.Value)
 	}
-	for _, r := range c.Relays {
+	for _, r := range append(slices.Clone(c.Relays), c.Exits...) {
 		if r.Protocols != nil {
 			fmt.Fprintf(&out, "@protocols\t%s\t%s\n", r.ID, r.Protocols.String())
+		}
+		if r.Generation != "" {
+			fmt.Fprintf(&out, "@generation\t%s\t%s\n", r.ID, r.Generation)
 		}
 	}
 	for _, r := range c.Exits {
@@ -95,6 +98,36 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		return "", errors.New("Invalid route ID")
 	}
 	existing, exists := c.Route(id)
+	if action == "replace-protocols" {
+		if !exists || existing.Protocols == nil || len(existing.Hops) == 0 || len(values) < 9 || !nodeID.MatchString(values[0]) || !validRouteID(values[1]) || values[1] == existing.ListenerID() {
+			return "", errors.New("invalid replacement route")
+		}
+		revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))
+		if revision != values[2] {
+			return "", errors.New("Setup changed. Review the replacement path again.")
+		}
+		plan, err := ParseProtocolProfiles(strings.Join(values[3:8], " "))
+		if err != nil {
+			return "", err
+		}
+		members := existing.Members
+		if members == "" {
+			members = "*"
+		}
+		lines = removeRouteLines(lines, id, true)
+		lines = append(lines, "# relay-exit "+id+" "+values[0]+" @"+members+" "+strings.Join(values[8:], " "), "# label "+id+" "+label, "# protocols "+id+" "+plan.String(), "# generation "+id+" "+values[1])
+		return c.candidate(lines)
+	}
+	if action == "enable-protocols" {
+		if !exists || existing.ExitID == "local" || len(existing.Hops) != 0 || existing.Protocols != nil {
+			return "", errors.New("choose an existing managed direct route without protocol profiles")
+		}
+		plan, err := ParseProtocolProfiles(strings.Join(values, " "))
+		if err != nil {
+			return "", err
+		}
+		return c.candidate(append(lines, "# protocols "+id+" "+plan.String()))
+	}
 	node := ""
 	var protocolMetadata string
 	if action == "create-to-protocols" {
@@ -213,7 +246,7 @@ func (c Catalog) changeNode(lines []string, id, label string, values []string) (
 func removeRouteLines(lines []string, id string, label bool) []string {
 	return slices.DeleteFunc(lines, func(line string) bool {
 		f := strings.Fields(line)
-		return len(f) > 0 && f[0] == id || len(f) >= 3 && f[0] == "#" && f[2] == id && (f[1] == "relay-exit" || label && (f[1] == "label" || f[1] == "protocols"))
+		return len(f) > 0 && f[0] == id || len(f) >= 3 && f[0] == "#" && f[2] == id && (f[1] == "relay-exit" || label && (f[1] == "label" || f[1] == "protocols" || f[1] == "generation"))
 	})
 }
 

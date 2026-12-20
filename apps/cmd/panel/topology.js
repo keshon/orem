@@ -520,6 +520,8 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       </button></li>`;
     });
     const destination = describe(route.ordered.at(-1));
+    const canEnableProtocols = !route.hops.length && !route.protocols && graph.nodes.get(route.ordered.at(-1))?.status?.protocols && route.exitId !== 'local';
+    const entryAddress = route.hops[0] ?? route.host + ':443';
     const count = route.hops.length;
     const summary = count ? count + (count === 1 ? ' relay' : ' relays') : 'Direct';
     return `<li>
@@ -529,6 +531,8 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
           <summary class="icon-btn graph-icon-ghost" aria-label="Actions for ${escape(route.label)}" title="Route actions">${icon('more')}</summary>
           <div class="node-actions-list">
             <button type="button" data-route-edit="${escape(route.id)}">${icon('edit')}${action}</button>
+            ${route.protocols && route.hops.length ? `<button type="button" data-route-reconfigure="${escape(route.id)}">Reconfigure path</button>` : ''}
+            ${canEnableProtocols ? `<button type="button" data-route-protocols="${escape(route.id)}">Enable all protocols</button>` : ''}
             ${route.hops.length && route.id !== 'relay' ? `<button type="button" data-route-remove="${escape(route.id)}">${icon('trash')}Remove route</button>` : ''}
           </div>
         </details>
@@ -536,7 +540,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       <details class="route-chain" name="graph-route-chains" data-path-route="${escape(route.id)}"${expandedRoute === route.id ? ' open' : ''}>
         <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span>${route.protocols ? '<span>4 protocols</span>' : ''}</summary>
         <ol aria-label="Full hop order">${hops.join('')}</ol>
-          ${route.protocols ? `<div class="route-protocols"><span>NaiveProxy</span><span>REALITY · ${escape(display.endpoint(route.hops[0].replace(/:\d+$/, ':' + route.protocols.realityPort)))}</span><span>Trojan · ${escape(display.endpoint(route.hops[0].replace(/:\d+$/, ':' + route.protocols.trojanPort)))}</span><span>Hysteria 2 · ${escape(display.endpoint(route.hops[0].replace(/:\d+$/, ':' + route.protocols.hysteriaPort)))}</span></div>` : ''}
+          ${route.protocols ? `<div class="route-protocols"><span>NaiveProxy</span><span>REALITY · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + route.protocols.realityPort)))}</span><span>Trojan · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + route.protocols.trojanPort)))}</span><span>Hysteria 2 · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + route.protocols.hysteriaPort)))}</span></div>` : ''}
       </details>
     </li>`;
   }
@@ -595,7 +599,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     if (node.type === 'Relay') {
       if (node.exitKey && node.unattached) secondary += `<button type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>`;
       primary = `<button class="btn primary" type="button" data-compose-hop="${escape(node.address)}" aria-label="Add route from ${escape(node.name)}">Add route</button>`;
-      if (graph.reconnect) {
+      if (graph.reconnect && paths.every(route => !route.protocols)) {
         secondary = `<button type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` + secondary;
       }
       if (node.status?.relay?.upstream) {
