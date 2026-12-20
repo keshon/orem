@@ -21,6 +21,7 @@ import (
 	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 type registeredNode struct {
@@ -120,10 +121,29 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	previous, err := p.exits.load(id)
+	if err == nil && input.LegacyRoot != "" && (previous.Node == nil || previous.Node.LegacyRoot != "") {
+		accounts, readErr := stackstate.LoadAccounts(p.exits.registry)
+		if readErr != nil {
+			http.Error(w, "Registry unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+		var current []string
+		for _, account := range accounts {
+			if slices.Contains(previous.Logins, account.Login) {
+				current = append(current, account.Login)
+			}
+		}
+		if !slices.Equal(current, record.Logins) {
+			http.Error(w, "Legacy exit migration must retain its registered users.", http.StatusConflict)
+			return
+		}
+		// Keep historical membership IDs even when the account was deleted.
+		record.Logins = previous.Logins
+	}
 	if err == nil && previous.Node == nil && previous.Relay == nil && input.LegacyRoot != "" {
 		routes, readErr := readExitRoutes(p.exits.registry)
-		if readErr != nil || routes[id].Host != input.ExitHost || previous.RelayPort != input.GatewayPort || !slices.Equal(previous.Logins, record.Logins) {
-			http.Error(w, "Legacy exit migration must retain its hostname, gateway port and registered users.", http.StatusConflict)
+		if readErr != nil || routes[id].Host != input.ExitHost || previous.RelayPort != input.GatewayPort {
+			http.Error(w, "Legacy exit migration must retain its hostname and gateway port.", http.StatusConflict)
 			return
 		}
 		address, err := p.exits.allocateLinkAddress(input.Address)

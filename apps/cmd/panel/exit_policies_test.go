@@ -43,10 +43,11 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(state, "routes.conf"), []byte(catalog), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(exits.registry, []byte("allowed:"+login+":secret:enabled:2026-01-01:feed-token:archive,relay\n"), 0600); err != nil {
+	if err = os.WriteFile(exits.registry, []byte("allowed:"+login+":"+strings.Repeat("a", 64)+":enabled:2026-01-01:"+strings.Repeat("b", 64)+":archive,relay\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = exits.newRegistration(id, registeredExit{Logins: []string{login}, RelayPort: 17442}); err != nil {
+	logins := []string{login, "u2222222222222222"}
+	if _, err = exits.newRegistration(id, registeredExit{Logins: logins, RelayPort: 17442}); err != nil {
 		t.Fatal(err)
 	}
 	p := &panel{exits: exits, enrollment: &relayEnrollment{Image: "orem-test:local", Gateway: "master.example.com:17442", GatewayName: "master.internal"}}
@@ -69,7 +70,7 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 		t.Fatalf("legacy migration failed: %d %s", w.Code, w.Body)
 	}
 	record, err := exits.load(id)
-	if err != nil || record.Node == nil || record.Node.GatewayName != "archive.example.com" || !slices.Equal(record.Logins, []string{login}) {
+	if err != nil || record.Node == nil || record.Node.GatewayName != "archive.example.com" || !slices.Equal(record.Logins, logins) {
 		t.Fatal("legacy registration binding changed")
 	}
 	if w := register(17442); w.Code != http.StatusCreated {
