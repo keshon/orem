@@ -343,20 +343,24 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 # the new key without replacing any engine process.
                 echo_port=24443
                 echo_code="""
-import socketserver
+import socketserver, ssl, sys
 class Echo(socketserver.BaseRequestHandler):
     def handle(self):
         while data := self.request.recv(4096):
             self.request.sendall(data)
+context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(sys.argv[1], sys.argv[2])
 with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
+    server.socket=context.wrap_socket(server.socket,server_side=True)
     server.serve_forever()
 """
-                start("controller","tls-echo",sys.executable,"-c",echo_code)
+                start("controller","tls-echo",sys.executable,"-c",echo_code,directory/"tls.pem",directory/"tls.key")
+                wait(lambda: ":24443" in run("ip","netns","exec",ns["controller"],"ss","-lnt"),"TLS echo server did not start")
                 streams=[]
                 done=directory/"rotation-done"
                 for index, link in enumerate(profile.splitlines()):
                     ready=directory/f"rotation-ready-{index}"
-                    continuity_env={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_CONTINUITY_TARGET":f"93.184.216.34:{echo_port}","OREM_TEST_CONTINUITY_READY":str(ready),"OREM_TEST_CONTINUITY_DONE":str(done)}
+                    continuity_env={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_CONTINUITY_TARGET":f"93.184.216.34:{echo_port}","OREM_TEST_CONTINUITY_SERVER_NAME":"example.com","OREM_TEST_CONTINUITY_READY":str(ready),"OREM_TEST_CONTINUITY_DONE":str(done)}
                     log=stack.enter_context((directory/f"rotation-{index}.log").open("w+"))
                     process=subprocess.Popen(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileContinuity$","-test.v"],env=continuity_env,stdout=log,stderr=log)
                     stack.callback(stop,process)
@@ -381,7 +385,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                         raise RuntimeError("a persistent stream ended during TLS renewal")
                     for link in direct_profiles:
                         if not link.startswith(("trojan:","hysteria2:")): continue
-                        pinned={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_CONTINUITY_TARGET":f"93.184.216.34:{echo_port}","OREM_TEST_PUBLIC_KEY_PIN":pin}
+                        pinned={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_CONTINUITY_TARGET":f"93.184.216.34:{echo_port}","OREM_TEST_CONTINUITY_SERVER_NAME":"example.com","OREM_TEST_PUBLIC_KEY_PIN":pin}
                         try:
                             result=subprocess.run(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileContinuity$","-test.v"],env=pinned,capture_output=True,timeout=20)
                         except subprocess.TimeoutExpired:

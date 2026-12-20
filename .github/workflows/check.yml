@@ -87,6 +87,27 @@ jobs:
           "$scratch/python/bin/python" tests/relay_enrollment.py --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
             --authorizer "$scratch/authorizer" --panel "$scratch/panel" \
             --relay "$scratch/route-relay" --openssl "$(command -v openssl)"
+      - name: Export tested release images
+        if: github.event_name != 'pull_request'
+        run: |
+          version=${GITHUB_SHA:0:7}
+          mkdir -p "$RUNNER_TEMP/orem-release"
+          docker tag orem-relay-check "orem-node:$version"
+          docker tag orem-panel-check "orem-panel:$version"
+          docker tag naive-proxy-caddy:local "orem-caddy:$version"
+          for component in node panel caddy; do
+            docker save "orem-$component:$version" | gzip -1 > "$RUNNER_TEMP/orem-release/orem-$component-$version-amd64.tar.gz"
+          done
+          cd "$RUNNER_TEMP/orem-release"
+          sha256sum *.tar.gz > SHA256SUMS
+      - name: Upload release images
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: orem-release-${{ github.sha }}
+          path: ${{ runner.temp }}/orem-release/
+          retention-days: 3
+          compression-level: 0
 
   wireguard-transport:
     runs-on: ubuntu-24.04

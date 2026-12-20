@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"io"
 	"net"
@@ -82,10 +83,17 @@ func TestPublishedProfileContinuity(t *testing.T) {
 		}
 	}
 	defer conn.Close()
+	if name := os.Getenv("OREM_TEST_CONTINUITY_SERVER_NAME"); name != "" {
+		secured := tls.Client(conn, &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12})
+		if err := secured.HandshakeContext(ctx); err != nil {
+			t.Fatal("echo TLS handshake failed", err)
+		}
+		conn = secured
+	}
 	for i := uint64(0); ; i++ {
 		message := binary.BigEndian.AppendUint64(nil, i)
 		if _, err := conn.Write(message); err != nil {
-			t.Fatal("existing stream terminated")
+			t.Fatal("existing stream terminated", err)
 		}
 		var response [8]byte
 		if _, err := io.ReadFull(conn, response[:]); err != nil || binary.BigEndian.Uint64(response[:]) != i {
