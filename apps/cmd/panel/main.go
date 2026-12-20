@@ -13,14 +13,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
@@ -29,13 +28,11 @@ import (
 var assets embed.FS
 
 const commandTimeout = 30 * time.Second
-const commandGrace = 5 * time.Second
 
 var username = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
 type panel struct {
 	root           string
-	shell          string
 	mu             sync.Mutex
 	sessions       sessions
 	changes        changes
@@ -47,8 +44,8 @@ type panel struct {
 }
 
 func main() {
-	root := flag.String("stack", ".", "directory containing ctl")
-	shell := flag.String("shell", "sh", "shell executable")
+	root := flag.String("stack", ".", "controller state directory")
+	flag.String("shell", "sh", "legacy option retained for compatibility")
 	port := flag.Uint("port", 8090, "HTTP port (0 picks a free port)")
 	bind := flag.String("bind", "127.0.0.1", "IPv4 bind address")
 	publicHost := flag.String("public-host", "", "optional public hostname used by the HTTPS reverse proxy")
@@ -66,15 +63,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = os.Stat(filepath.Join(rootPath, "ctl"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	shellPath, err := exec.LookPath(*shell)
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	listener, err := net.Listen("tcp4", net.JoinHostPort(*bind, fmt.Sprint(*port)))
 	if err != nil {
 		log.Fatal(err)
@@ -92,7 +80,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := &panel{root: rootPath, shell: shellPath, enrollment: enrollment, exits: exits}
+	app := &panel{root: rootPath, enrollment: enrollment, exits: exits}
 	server := &http.Server{
 		Handler:           app.handler(net.JoinHostPort("127.0.0.1", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)), *publicHost),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -454,52 +442,23 @@ func (p *panel) userProfiles(name, route string) ([]profiles.Profile, error) {
 }
 
 func (p *panel) command(args ...string) (string, error) {
-	// Allow ctl to finish its transaction even if the browser disconnects.
+	// Complete publication independently of the browser request lifetime.
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-	defer cancel()
-
-	commandArgs := append([]string{"user"}, args...)
-	cmd := p.ctlCommand(ctx, commandArgs...)
-	output, err := cmd.Output()
-	if err == nil {
-		return string(output), nil
+	if len(args) < 2 {
+		return "", errors.New("Missing user operation")
 	}
-
-	if ctx.Err() == context.DeadlineExceeded {
-		log.Printf("ctl user %s: command timed out", args[0])
-		return "", errors.New("The stack command timed out. Refresh the user list before retrying.")
-	}
-
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		message := strings.TrimSpace(string(exit.Stderr))
-		for _, prefix := range []string{"Error: User already exists:", "Error: Unknown user:", "Error: Unknown route:", "Error: Cannot remove the last user", "Error: Keep at least one enabled user", "Error: User is disabled:", "Error: Another setup is running"} {
-			if strings.HasPrefix(message, prefix) {
-				return "", errors.New(strings.TrimPrefix(message, "Error: "))
-			}
-		}
-	}
-	log.Printf("ctl user %s: %v", args[0], err)
-	return "", errors.New("The stack command failed. Check the stack from its terminal.")
+	return controller.User(p.root, args[0], args[1], args[2:])
 }
 
-func (p *panel) ctlCommand(ctx context.Context, args ...string) *exec.Cmd {
-	commandArgs := append([]string{"ctl"}, args...)
-	cmd := exec.CommandContext(ctx, p.shell, commandArgs...)
-	cmd.Cancel = func() error {
-		return cmd.Process.Signal(syscall.SIGTERM)
+func (p *panel) routeCommand(ctx context.Context, args ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-	cmd.WaitDelay = commandGrace
-	cmd.Dir = p.root
-	if len(args) >= 2 && args[0] == "route" && (args[1] == "create-to-protocols" || args[1] == "enable-protocols" || args[1] == "replace-protocols" || args[1] == "adopt-master") {
-		cmd.Env = append(os.Environ(), "CTL_VERIFIED_PROTOCOL_ROUTE=1")
+	if len(args) < 2 || args[0] != "route" {
+		return "", errors.New("Missing route operation")
 	}
-	if len(args) == 3 && args[0] == "route" && args[1] == "remove" {
-		cmd.Env = append(os.Environ(), "CTL_LOCAL_ROUTE_REMOVE=1")
-	}
-	return cmd
+	return controller.Route(p.root, args[1], args[2:])
 }
 
 func writeError(w http.ResponseWriter, err error) {

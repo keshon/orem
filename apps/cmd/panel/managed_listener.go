@@ -370,7 +370,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	if draft.Replace != "" {
 		cutover, stop := context.WithTimeout(context.Background(), commandTimeout)
 		defer stop()
-		_, err = p.ctlCommand(cutover, args...).Output()
+		_, err = p.routeCommand(cutover, args...)
 		if err != nil {
 			writeRouteFailure(w, err)
 			return

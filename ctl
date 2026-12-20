@@ -233,7 +233,7 @@ oremctl() {
         command oremctl "$@"
         return
     fi
-    fingerprint=$({ sha256sum "$ROOT/apps/go.mod"; find "$ROOT/apps/cmd/oremctl" "$ROOT/apps/internal/stackstate" "$ROOT/apps/internal/profiles" -name '*.go' -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum)
+    fingerprint=$({ sha256sum "$ROOT/apps/go.mod"; find "$ROOT/apps/cmd/oremctl" "$ROOT/apps/internal/stackstate" "$ROOT/apps/internal/profiles" "$ROOT/apps/internal/controller" -name '*.go' -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum)
     cache="$ROOT/.state/ctl-bin"
     [ ! -L "$ROOT/.state" ] && [ ! -L "$cache" ] || die 'Private controller cache must not be a symlink'
     mkdir -p "$cache"
@@ -292,28 +292,26 @@ if [ "$action" = route ] && [ "${2:-}" = remove ] &&
 fi
 
 case "$action" in
-    setup|generate|client|validate|up|user|users|route)
+    user|users)
+        users_command "$@"
+        exit $?
+        ;;
+    route)
+        shift
+        oremctl transaction "$ROOT" route "$@"
+        exit $?
+        ;;
+    setup|generate|client|validate|up)
         [ ! -L .state ] || die '.state must not be a symlink'
         mkdir -p .state
-        mkdir .state/lock 2>/dev/null || die 'Another setup is running (or remove a stale .state/lock after checking)'
-        trap users_cleanup EXIT
+        [ ! -e .state/lock ] && [ ! -L .state/lock ] || die 'Another setup is running (or remove a stale .state/lock after checking)'
+        [ ! -L .state/controller.lock ] || die 'Controller lock must not be a symlink'
+        exec 9>.state/controller.lock
+        flock -n 9 || die 'Another setup is running'
         trap 'exit 130' INT
         trap 'exit 143' TERM HUP
         routes_load
         users_prepare
-        if [ "$action" = route ]; then
-            shift
-            case "$1" in
-                commit-reconnect|plan-reconnect) routes_reconnect "$@"; exit 0 ;;
-                remove) route_remove "$2"; exit 0 ;;
-            esac
-            route_command "$@"
-            exit 0
-        fi
-        if [ "$action" = user ] || [ "$action" = users ]; then
-            users_command "$@"
-            exit 0
-        fi
         users_generate .state/users
         printf 'Private client files: %s/clients/ (one directory per user).\n' "$ROOT"
         ;;

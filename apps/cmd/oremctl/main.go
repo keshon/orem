@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
@@ -21,6 +22,28 @@ func main() {
 func run(args []string) error {
 	if len(args) < 2 {
 		return errors.New("expected catalog or registry operation")
+	}
+	if args[0] == "transaction" {
+		if len(args) < 4 {
+			return errors.New("expected controller root and operation")
+		}
+		var output string
+		var err error
+		switch args[2] {
+		case "user":
+			if len(args) < 5 {
+				return errors.New("expected account name")
+			}
+			output, err = controller.User(args[1], args[3], args[4], args[5:])
+		case "route":
+			output, err = controller.Route(args[1], args[3], args[4:])
+		default:
+			return errors.New("unknown controller operation")
+		}
+		if err == nil {
+			fmt.Print(output)
+		}
+		return err
 	}
 	if args[0] == "prepare-accounts" {
 		return stackstate.PrepareAccounts(args[1])

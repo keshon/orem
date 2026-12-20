@@ -62,6 +62,7 @@ COPY apps/go.mod ./
 COPY apps/cmd/oremctl ./cmd/oremctl
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/profiles ./internal/profiles
+COPY apps/internal/controller ./internal/controller
 RUN CGO_ENABLED=0 go build -trimpath -o /oremctl ./cmd/oremctl
 
 FROM alpine:3.24 AS ctl
@@ -74,6 +75,7 @@ COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/profiles ./internal/profiles
+COPY apps/internal/controller ./internal/controller
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/nodes ./internal/nodes

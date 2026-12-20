@@ -62,6 +62,13 @@ type Catalog struct {
 	RouteAccess    bool
 }
 
+// ParseCandidate retains the environment and legacy route of the current catalog.
+func (c Catalog) ParseCandidate(raw string) (Catalog, error) {
+	next, err := ParseCatalog(raw, c.Host, c.legacy, c.Ingress)
+	next.RouteAccess = c.RouteAccess
+	return next, err
+}
+
 func LoadCatalog(path, host, legacy, ingress string) (Catalog, error) {
 	if path == "" {
 		return ParseCatalog("", host, legacy, ingress)

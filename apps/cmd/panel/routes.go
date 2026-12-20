@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -227,10 +226,8 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
-	cmd := p.ctlCommand(ctx, "route", "remove", id)
-	_, err = cmd.Output()
-	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || strings.TrimSpace(string(exit.Stderr)) != "Error: Unknown relay route") {
+	_, err = p.routeCommand(ctx, "route", "remove", id)
+	if err != nil && err.Error() != "Unknown relay route" {
 		writeRouteFailure(w, err)
 		return
 	}
@@ -310,8 +307,7 @@ func (p *panel) renameNode(w http.ResponseWriter, r *http.Request) {
 func (p *panel) writeRoute(w http.ResponseWriter, args []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
-	cmd := p.ctlCommand(ctx, args...)
-	_, err := cmd.Output()
+	_, err := p.routeCommand(ctx, args...)
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -320,15 +316,7 @@ func (p *panel) writeRoute(w http.ResponseWriter, args []string) {
 }
 
 func writeRouteFailure(w http.ResponseWriter, err error) {
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		message := strings.TrimSpace(string(exit.Stderr))
-		if strings.HasPrefix(message, "Error: ") {
-			http.Error(w, strings.TrimPrefix(message, "Error: "), http.StatusConflict)
-			return
-		}
-	}
-	http.Error(w, "Unable to save the route. Refresh Setup before retrying.", http.StatusServiceUnavailable)
+	http.Error(w, err.Error(), http.StatusConflict)
 }
 
 func validExitHostname(host string) bool {

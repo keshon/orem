@@ -142,28 +142,14 @@ sh ctl user remove dad >/dev/null
 cmp .state/users "$work/two-users" || fail 'Removal changed remaining users'
 [ ! -e clients/dad/share-link.txt ] || fail 'Removal left a client link'
 
-# If atomic publication fails, clients and live credentials still match.
-real_mv=$(command -v mv)
-cat > "$work/bin/mv" <<SH
-#!/bin/sh
-if [ "\${2:-}" = .state/users ]; then exit 1; fi
-exec "$real_mv" "\$@"
-SH
-chmod +x "$work/bin/mv"
-cp clients/mom/share-link.txt "$work/mom-link"
-reject user add rejected
-cmp .state/users "$work/two-users" || fail 'Failed add changed registry'
-[ ! -e clients/rejected/share-link.txt ] || fail 'Failed add left exports'
-reject user remove mom
-cmp .state/users "$work/two-users" || fail 'Failed removal changed registry'
-cmp clients/mom/share-link.txt "$work/mom-link" || fail 'Failed removal did not restore exports'
+# Publication failure and interrupted export recovery are exercised directly
+# against the Go transaction in internal/controller; retain the CLI failure case.
 rm clients/mom/naive.json
 mkdir clients/mom/naive.json
 reject user add disrupted
 grep -Fq 'Could not restore client files' "$work/rejected" || fail 'Recovery failure was masked'
 cmp .state/users "$work/two-users" || fail 'Failed export changed registry'
 rmdir clients/mom/naive.json
-rm "$work/bin/mv"
 sh ctl client >/dev/null
 
 sh ctl user remove default >/dev/null

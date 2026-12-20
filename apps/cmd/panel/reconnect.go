@@ -193,7 +193,7 @@ func (p *panel) reconnectRelay(w http.ResponseWriter, r *http.Request) {
 
 func (p *panel) stageReconnect(ctx context.Context, exitID string, args []string, paths []reconnectPath) (func(), error) {
 	command := append([]string{"route", "plan-reconnect"}, args...)
-	config, err := p.ctlCommand(ctx, command...).Output()
+	config, err := p.routeCommand(ctx, command...)
 	if err != nil {
 		return nil, errors.New("the exact route could not be prepared; review Setup again")
 	}
