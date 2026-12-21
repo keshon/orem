@@ -3,7 +3,7 @@
 | Role | Configuration and assets |
 | --- | --- |
 | Master | `ctl`, root `compose.yaml`, the shared `Dockerfile`, and the enrollment and master policy overlays in `deploy/exit/`. Bundled ingress reads `traefik/dynamic/`. |
-| Managed exit | `deploy/exit/managed/compose.yaml` with the managed Caddyfile and policy agent. It mounts the shared placeholder from `deploy/exit/site/`. |
+| Managed exit | `apps/cmd/node`, `apps/internal/exitnode`, `apps/internal/nodeinstall` and `apps/internal/engines`. The legacy Compose deployment remains in `deploy/exit/managed/`. |
 | Relay | `apps/internal/relay` runs managed listeners through `apps/cmd/node`. `deploy/relay/` contains the standalone TCP relay Compose file and HAProxy configuration. See [relay deployment](relays.md). |
 
 `ctl` loads the base Compose file, then the enrollment overlay when enabled,
@@ -25,11 +25,12 @@ signed policy reception and installation in `apps/internal/nodepolicy/`.
 The relay uses `apps/internal/transport/` for opaque TCP forwarding. `apps/internal/gateway/` owns the gateway CA, signer, issuer, renewal and certificate observations. The
 node executable (`apps/cmd/node`) selects relay operations or exit policy
 commands (`exit` subcommand). Both existing Docker targets use this binary.
-The legacy `cmd/route-relay` and `cmd/exit-node` entrypoints delegate to
-`internal/relay` and `internal/exitnode` for compatibility.
+The four source entrypoints are `authorizer`, `ctl`, `node` and `panel`.
+The controller binary is installed as `oremctl` to coexist with the shell launcher.
+The node image retains its executable path for installed agents and older installers.
 
-The [distributed node plan](internal/distributed-node-plan.md) records the accepted
-next architecture and delivery gates. It is a development plan.
+The [distributed node plan](internal/distributed-node-plan.md) records the
+original design and acceptance gates. Consult the operating guides for current procedures.
 
 ## Public examples
 
@@ -75,6 +76,12 @@ go -C apps build -o /tmp/naive-panel ./cmd/panel
 python3 tests/live_accounts.py /path/to/caddy /path/to/sing-box \
   --authorizer /tmp/naive-authorizer --panel /tmp/naive-panel
 ```
+CI caches Docker builds with BuildKit. The WireGuard job consumes the exact
+node image exported by the stack job and exercises native installation, local
+upgrade, deliberately failed activation, rollback and identity preservation.
+Successful main-branch runs publish the tested node, panel, Caddy and authorizer
+images to GHCR under the full commit SHA. The publish summary records image digests.
+
 Public certificate issuance and ISP connectivity
 require the separate deployment/client checks in the operating guides.
 

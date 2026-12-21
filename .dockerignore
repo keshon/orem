@@ -8,12 +8,8 @@
 !apps/cmd/
 !apps/cmd/authorizer/
 !apps/cmd/authorizer/*.go
-!apps/cmd/exit-node/
-!apps/cmd/exit-node/*.go
 !apps/cmd/panel/
 !apps/cmd/panel/*
-!apps/cmd/route-relay/
-!apps/cmd/route-relay/*.go
 !apps/internal/
 !apps/internal/alerts/
 !apps/internal/alerts/*.go
@@ -66,8 +62,8 @@ deploy/exit/managed/*
 
 !apps/cmd/node/
 !apps/cmd/node/*.go
-!apps/cmd/oremctl/
-!apps/cmd/oremctl/*.go
+!apps/cmd/ctl/
+!apps/cmd/ctl/*.go
 !apps/internal/agent/
 !apps/internal/agent/*.go
 !apps/internal/certificates/

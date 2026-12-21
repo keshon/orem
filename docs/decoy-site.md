@@ -17,7 +17,7 @@ For an enrolled exit, keep its existing registration and state. If
 `webUpstream` is missing, back up its private
 `/opt/orem/nodes/<id>/registration.json`, set that field to the existing
 HTTPS origin on the exit, and restart `orem-node-<id>.service` after updating
-the agent release. Use the same registration file for subsequent upgrades.
+the agent [release](exit-nodes.md#update-enrolled-nodes). Use the same registration file for subsequent upgrades.
 If the site becomes unavailable, restore the previous registration and restart
 the service.
 

@@ -54,7 +54,10 @@ openssl x509 -in entry.pem -pubkey -noout |
   openssl dgst -sha256
 ```
 
-Build the image with `docker build --target route-relay -t naive-route-relay .`
+For native managed relays, use the tested GHCR release and follow the
+[managed node update instructions](exit-nodes.md#update-enrolled-nodes).
+For local development or the legacy deployment, build the image with
+`docker build --target route-relay -t naive-route-relay .`
 from the repository root. Start a receiver per route using
 `-mode exit -listen ADDRESS -target PRIVATE_CADDY_ADDRESS -cert CERT -key KEY
 -ca CA -peer-key-sha256 HASH`. At the first hop use

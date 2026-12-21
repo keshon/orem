@@ -5,7 +5,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/project" "$work/bin"
 if [ -z "${OREM_CTL_BIN:-}" ]; then
-    go -C "$ROOT/apps" build -o "$work/oremctl" ./cmd/oremctl
+    go -C "$ROOT/apps" build -o "$work/oremctl" ./cmd/ctl
     OREM_CTL_BIN="$work/oremctl"
     export OREM_CTL_BIN
 fi

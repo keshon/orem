@@ -63,7 +63,7 @@ ENTRYPOINT ["/usr/local/bin/route-relay"]
 FROM golang:1.26-alpine AS ctl-builder
 WORKDIR /src
 COPY apps/go.mod ./
-COPY apps/cmd/oremctl ./cmd/oremctl
+COPY apps/cmd/ctl ./cmd/ctl
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/profiles ./internal/profiles
 COPY apps/internal/controller ./internal/controller
@@ -72,7 +72,7 @@ COPY apps/internal/gateway ./internal/gateway
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/alerts ./internal/alerts
-RUN CGO_ENABLED=0 go build -trimpath -o /oremctl ./cmd/oremctl
+RUN CGO_ENABLED=0 go build -trimpath -o /oremctl ./cmd/ctl
 
 FROM alpine:3.24 AS ctl
 COPY --from=ctl-builder /oremctl /usr/local/bin/oremctl

@@ -9,5 +9,5 @@ def prepare_ctl(root, checkout):
     if os.environ.get("OREM_CTL_BIN") and Path(os.environ["OREM_CTL_BIN"]).is_file():
         return
     binary = checkout / ("oremctl.exe" if os.name == "nt" else "oremctl")
-    subprocess.run(["go", "-C", str(root / "apps"), "build", "-o", str(binary), "./cmd/oremctl"], check=True)
+    subprocess.run(["go", "-C", str(root / "apps"), "build", "-o", str(binary), "./cmd/ctl"], check=True)
     os.environ["OREM_CTL_BIN"] = binary.as_posix()

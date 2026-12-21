@@ -43,6 +43,16 @@ REALITY, Trojan and Hysteria 2 together. Setup checks the public profiles before
 adding the route to subscriptions. Use **Reconfigure path** to verify a
 replacement on spare ports while preserving the route ID and subscription URL.
 
+### Update nodes
+
+Open **Setup → Updates** to select registered native nodes and enter the full
+release commit SHA and node image digest from the successful CI publish job.
+The dialog displays the installed short SHA, queue progress and per-node result.
+Select one node or several. The controller updates one at a time, places its
+own native exit last, and stops on a failed activation. The queue survives a
+controller restart. Older agents need a one-time bootstrap before appearing
+as available. See [the upgrade instructions](exit-nodes.md#update-enrolled-nodes).
+
 ### Global protocols
 
 Use the **Protocols** menu in the Setup toolbar to enable or disable REALITY,
@@ -84,6 +94,8 @@ the canvas and in the details drawer.
 
 Once every node in a route has a short ID, the graph uses those IDs in hop
 order and exported profiles use a hyphenated name such as `B2B-HC-ARC`.
+Subscription entries prepend the protocol, for example `Naive--B2B-HC-ARC`
+or `VLESS--B2B-HC-ARC`. Individual copied links retain their existing naming.
 Where chains differ only in ports, OREM adds the first distinguishing port.
 The full path remains available in the route drawer. Clearing an ID restores
 the saved display names for routes through that node. Route identifiers,

@@ -20,7 +20,7 @@ jobs:
         id: buildx
       - name: Build common controller command
         run: |
-          go -C apps build -o "$RUNNER_TEMP/oremctl" ./cmd/oremctl
+          go -C apps build -o "$RUNNER_TEMP/oremctl" ./cmd/ctl
           echo "OREM_CTL_BIN=$RUNNER_TEMP/oremctl" >> "$GITHUB_ENV"
       - name: Shell checks
         run: |
@@ -200,7 +200,7 @@ jobs:
           docker run --rm --entrypoint cat orem-node-check /usr/local/share/orem/orem-uot > "$scratch/sing-box"
           chmod +x "$scratch/caddy" "$scratch/sing-box"
           OREM_TEST_CADDY="$scratch/caddy" go -C apps test ./internal/exitnode -run TestManagedExitACMEConfig -count=1
-          go -C apps build -o "$scratch/oremctl" ./cmd/oremctl
+          go -C apps build -o "$scratch/oremctl" ./cmd/ctl
           go -C apps test -c -o "$scratch/panel.test" ./internal/panel
           sudo env OREM_CTL_BIN="$scratch/oremctl" python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
             --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \

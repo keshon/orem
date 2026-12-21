@@ -253,6 +253,11 @@ Complete the [authenticated client test](clients.md#verification) separately.
 
 ## Updates, backups and recovery
 
+For enrolled native nodes, use [local or centralized upgrades](exit-nodes.md#update-enrolled-nodes).
+Use the GHCR images and full commit SHA from a successful CI publish job.
+For the controller, retain the existing checkout, Compose project, overlays
+and service selection. Back up the state before updating software.
+
 With the controller panel stopped, use the encrypted backup command from the
 stack checkout. Native traffic agents continue serving their last committed
 policy. Read a passphrase of at least 12 characters from standard input. The
@@ -273,8 +278,8 @@ advance their policy versions above their saved high-water marks. The restored
 accounts, grants and routes are the point-in-time state in that backup. Changes
 made after it, including revocations and new registrations, are not reconstructed.
 Keep external signing keys, sites and native node state separately if they are
-outside this checkout. Rebuild the node image archive before distributing new
-install commands if the backup excluded it.
+outside this checkout. If using a privately hosted image archive, restore or rebuild it before
+distributing install commands. GHCR users can reference the published image tag.
 
 Controller mutations and deployment share a Linux file lock. The user and route
 transactions run in Go from both the panel and `ctl`, and interrupted exports
@@ -313,8 +318,10 @@ use the archive so the Linux shell scripts retain their LF line endings.
 
 Review dependency changes, update the image/plugin pins, then run `validate` and
 `up`. Keep NaiveProxy client cores updated independently. `up` rebuilds from the
-Dockerfile but does not automatically select newer dependency versions. For a
-rollback, restore the previous source/pins and run `up`; preserve certificate data.
+Dockerfile but does not automatically select newer dependency versions. For a Compose rollback, restore the previous source and image versions, then
+recreate only the previously selected services. Preserve certificate data and
+the current account and route state. Native node activation has its own
+automatic rollback mechanism.
 
 To replace a person's credentials, remove and re-add that user, then distribute
 their new link. Keep at least one other account while doing this; removal of the

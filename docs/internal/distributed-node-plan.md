@@ -1,6 +1,6 @@
 # Distributed OREM development plan
 
-Status: accepted design, implementation in progress. The operating guides describe the currently supported release. This plan records the target behavior and acceptance gates.
+Historical design and acceptance gates. The operating guides describe the current implementation, including native nodes, protocol switches and centralized updates.
 
 ## Existing implementation
 
