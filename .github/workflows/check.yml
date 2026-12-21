@@ -181,13 +181,16 @@ jobs:
           sha256sum --check SHA256SUMS
           docker load -i "orem-node-$GITHUB_SHA-amd64.tar.gz"
           docker tag "orem-node:$GITHUB_SHA" orem-node-check
-      - name: Test Hysteria through private UDP relay chain
-        if: matrix.scenario == 'routes'
+      - name: Install WireGuard tools
         run: |
           if ! command -v wg >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends wireguard-tools
           fi
+          wg --version
+      - name: Test Hysteria through private UDP relay chain
+        if: matrix.scenario == 'routes'
+        run: |
           scratch=$(mktemp -d)
           trap 'rm -rf "$scratch"' EXIT
           go -C apps build -o "$scratch/orem-node" ./cmd/node
