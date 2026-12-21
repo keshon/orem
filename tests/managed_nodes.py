@@ -122,6 +122,7 @@ while True:
 
 
 def exercise(args):
+    print(f"Starting isolated managed node test (master adoption: {args.master_adoption})", flush=True)
     with tempfile.TemporaryDirectory(prefix="orem-managed-") as temp, contextlib.ExitStack() as stack:
         directory = Path(temp)
         ns = network(stack, "orem-n-" + secrets.token_hex(4))
@@ -286,6 +287,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             assert HOSTS["entry"]+":29443" in profile
             subscription = run("sh",str(checkout/"ctl"),"user","subscription","default")
             if args.master_adoption:
+                print("Checking native master migration and existing subscriptions", flush=True)
                 # The existing relay listeners and enrollment identities are
                 # already resident on the staged native agent. Recreate the
                 # old logical catalog before transferring master ownership.
@@ -644,6 +646,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 verify(direct_profiles)
                 print("PASS: deleting the reconfigured route released its physical generation")
             if args.installer_image:
+                print("Checking release activation and enrollment preservation", flush=True)
                 previous = (install_dir/"orem-node").resolve(strict=True)
                 release = directory/"upgrade"
                 release.mkdir()
@@ -692,6 +695,7 @@ exec {docker} "$@"
                 # Force a real activation failure, after staging a complete but
                 # unusable exit release. The installer must restart the previous
                 # release and retain the enrolled identity and subscription.
+                print("Checking automatic rollback (readiness timeout may take three minutes)", flush=True)
                 activated = (install_dir/"orem-node").resolve(strict=True)
                 original_registration = (install_dir/"registration.json").read_bytes()
                 shutil.copy("/bin/false", release/"orem-auth")
