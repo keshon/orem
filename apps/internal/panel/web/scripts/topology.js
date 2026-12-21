@@ -578,6 +578,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const facts = [
       ['Managed port', node.managedEndpoint && policyStatus(node.managedEndpoint.status)],
       ['Policy', status],
+      ['Software version', node.status ? (node.status.softwareVersion?.slice(0, 7) || 'Unknown') : ''],
       ['Private address', !display.private() && node.status?.privateAddress],
       ['Active upstream', display.endpoint(node.status?.activeUpstream)],
       ['Desired upstream', node.status?.pending && display.endpoint(node.status.relay?.upstream)],

@@ -171,23 +171,18 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 			return err
 		}
 		defer func() {
-			if err == nil {
-				err = os.Remove(journal)
-				return
-			}
-			if previous == "" {
-				return
-			}
-			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			defer cancel()
-			rollbackErr := switchRelease(dir, previous)
-			if rollbackErr == nil {
-				rollbackErr = run(rollbackCtx, "systemctl", "restart", unit)
-			}
-			if rollbackErr == nil {
-				rollbackErr = os.Remove(journal)
-			}
-			err = errors.Join(err, rollbackErr)
+			err = finishRelease(journal, previous, err, func(target string) error {
+				rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+				defer cancel()
+				rollbackErr := switchRelease(dir, target)
+				if rollbackErr == nil {
+					rollbackErr = run(rollbackCtx, "systemctl", "restart", unit)
+				}
+				if rollbackErr == nil {
+					rollbackErr = waitNode(rollbackCtx, registration, unit)
+				}
+				return rollbackErr
+			})
 		}()
 		err = switchRelease(dir, next)
 		if err != nil {
@@ -316,6 +311,9 @@ func preserveRegistration(path string, data []byte, registration nodes.Registrat
 	err = json.Unmarshal(raw, &old)
 	if err != nil {
 		return false, err
+	}
+	if old == registration {
+		return false, nil
 	}
 	old.Token = registration.Token
 	if old != registration {

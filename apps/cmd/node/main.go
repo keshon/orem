@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -22,10 +24,35 @@ import (
 	"github.com/keshon/orem/apps/internal/relay"
 )
 
+var version = "dev"
+
 func main() {
 	args := os.Args[1:]
 	var err error
-	if len(args) > 0 && args[0] == "install" {
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Println(version)
+	} else if len(args) >= 2 && args[0] == "upgrade" {
+		flags := flag.NewFlagSet("upgrade", flag.ContinueOnError)
+		id := flags.String("node", "", "installed node ID")
+		digest := flags.String("digest", "", "immutable image digest")
+		err = flags.Parse(args[2:])
+		if err == nil && flags.NArg() != 0 {
+			err = errors.New("unexpected upgrade argument")
+		}
+		if err == nil && *id == "" {
+			matches, _ := filepath.Glob(filepath.Join(nodeinstall.Base, "*", "registration.json"))
+			if len(matches) == 1 {
+				*id = filepath.Base(filepath.Dir(matches[0]))
+			} else {
+				err = errors.New("specify -node with the installed node ID")
+			}
+		}
+		if err == nil {
+			err = nodeinstall.Upgrade(context.Background(), *id, args[1], *digest)
+		}
+	} else if len(args) == 5 && args[0] == "upgrade-worker" {
+		err = nodeinstall.UpgradeWorker(args[1], nodepolicy.Upgrade{ID: args[2], Version: args[3], Digest: args[4]})
+	} else if len(args) > 0 && args[0] == "install" {
 		err = nodeinstall.Install(context.Background(), os.Stdin)
 	} else if len(args) == 2 && args[0] == "rollback-master" {
 		err = nodeinstall.RollbackMaster(context.Background(), args[1])
@@ -71,6 +98,11 @@ func runNode(args []string) error {
 	endpoint, _ := url.Parse(registration.PolicyURL)
 	key, _ := hex.DecodeString(registration.PublicKey)
 	source := nodepolicy.Source{URL: endpoint, Token: registration.Token, Node: registration.ID, Dir: registration.StateDir, Key: ed25519.PublicKey(key), RelayPort: registration.GatewayPort}
+	source.SoftwareVersion = version
+	source.UpgradeStatus = func() string { return nodeinstall.UpgradeStatus(registration) }
+	source.ScheduleUpgrade = func(ctx context.Context, upgrade nodepolicy.Upgrade) error {
+		return nodeinstall.ScheduleUpgrade(ctx, registration, version, upgrade)
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	if registration.ExitHost == "" {

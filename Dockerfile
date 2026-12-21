@@ -17,6 +17,7 @@ COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-auth ./cmd/authorizer
 
 FROM alpine:3.24 AS auth
+LABEL org.opencontainers.image.source="https://github.com/keshon/orem"
 COPY --from=auth-builder /naive-auth /usr/local/bin/naive-auth
 ENTRYPOINT ["/usr/local/bin/naive-auth"]
 
@@ -40,13 +41,15 @@ COPY apps/internal/certificates ./internal/certificates
 COPY apps/internal/telemetry ./internal/telemetry
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/transport ./internal/transport
-RUN CGO_ENABLED=0 go build -trimpath -o /orem-node ./cmd/node
+ARG OREM_VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${OREM_VERSION}" -o /orem-node ./cmd/node
 
 FROM ghcr.io/sagernet/sing-box:v1.14.5 AS uot-binary
 FROM ghcr.io/xtls/xray-core:26.11.9 AS xray-binary
 FROM tobyxdd/hysteria:v2.14.0 AS hysteria-binary
 
 FROM alpine:3.24 AS route-relay
+LABEL org.opencontainers.image.source="https://github.com/keshon/orem"
 RUN apk add --no-cache ca-certificates
 COPY --from=node-builder /orem-node /usr/local/bin/route-relay
 COPY --from=builder /usr/bin/caddy /usr/local/share/orem/orem-caddy
@@ -92,6 +95,7 @@ COPY apps/internal/telemetry ./internal/telemetry
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-panel ./cmd/panel
 
 FROM alpine:3.24 AS panel
+LABEL org.opencontainers.image.source="https://github.com/keshon/orem"
 RUN apk add --no-cache ca-certificates
 WORKDIR /stack
 COPY --from=panel-builder /naive-panel /usr/local/bin/naive-panel
@@ -107,4 +111,5 @@ COPY LICENSE NOTICE /usr/local/share/licenses/exit-node/
 ENTRYPOINT ["/usr/local/bin/orem-node", "exit"]
 
 FROM caddy:${CADDY_VERSION}-alpine
+LABEL org.opencontainers.image.source="https://github.com/keshon/orem"
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

@@ -48,6 +48,9 @@
     activeUpstream: 'proxy.example.com:17442', online: true, applied: 7, published: 7,
     listenerPorts: '18443,18444,18445,18446,18447,18448', protocols: true, privateAddress: '10.247.1.2', reservedPorts: [18443,18444,18445],
   }] : [];
+  const previewVersion = "a".repeat(40);
+  const previewVersions = new Map();
+  let upgradeQueue = {nodes: [], completed: 0, failed: false};
   const reconnectPlans = new Map();
   const listenerPlans = new Map();
   function setup() {
@@ -80,7 +83,10 @@
         if (node === east && eastAlternate) eastAlternate.policy = policy;
       }
     }
-    for (const node of nodes.values()) node.name = topology.nodeLabels[node.id] ?? node.name;
+    for (const node of nodes.values()) {
+      node.name = topology.nodeLabels[node.id] ?? node.name;
+      if (node.policy) Object.assign(node.policy, {upgradeCapable: true, softwareVersion: previewVersions.get(node.policy.id) || previewVersion});
+    }
     return { ...topology, nodeRegistration: true, nodes: [...nodes.values()] };
   }
   const reply = (value, status = 200) => Response.json(value, { status });
@@ -107,6 +113,17 @@
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
     if (path === 'setup/health') return reply({});
+    if (path === 'setup/upgrades') {
+      if (post) {
+        upgradeQueue = {target: {version: inputData.version, digest: inputData.digest}, nodes: inputData.nodes, completed: 0, failed: false};
+        return empty();
+      }
+      if (upgradeQueue.completed < upgradeQueue.nodes.length) {
+        const id = upgradeQueue.nodes[upgradeQueue.completed++];
+        previewVersions.set(id, upgradeQueue.target.version);
+      }
+      return reply(upgradeQueue);
+    }
     if (post && path === 'setup/protocols') {
       topology.disabledProtocols = inputData.disabled;
       return empty();

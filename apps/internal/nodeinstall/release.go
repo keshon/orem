@@ -183,3 +183,19 @@ func pendingRelease(dir string) (releaseChange, error) {
 	}
 	return change, nil
 }
+
+// finishRelease preserves the activation journal until either the new release
+// is ready or the previous release has been restarted successfully.
+func finishRelease(journal, previous string, activationErr error, restore func(string) error) error {
+	if activationErr == nil {
+		return os.Remove(journal)
+	}
+	if previous == "" {
+		return activationErr
+	}
+	rollbackErr := restore(previous)
+	if rollbackErr == nil {
+		rollbackErr = os.Remove(journal)
+	}
+	return errors.Join(activationErr, rollbackErr)
+}

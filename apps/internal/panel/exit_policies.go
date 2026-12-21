@@ -77,8 +77,10 @@ type registeredExit struct {
 	ListenerExit         string
 	PublishedListener    string
 	MultiListener        bool
-	Protocols            bool `json:"protocols,omitempty"`
-	ProtocolSwitches     bool `json:"protocolSwitches,omitempty"`
+	Protocols            bool   `json:"protocols,omitempty"`
+	ProtocolSwitches     bool   `json:"protocolSwitches,omitempty"`
+	SoftwareVersion      string `json:"softwareVersion,omitempty"`
+	UpgradeCapable       bool   `json:"upgradeCapable,omitempty"`
 	ListenerExits        map[uint16]string
 	PublishedListeners   map[uint16]string
 }
@@ -226,6 +228,8 @@ type exitStatus struct {
 	Pending         bool                    `json:"pending,omitempty"`
 	ProtocolPending bool                    `json:"protocolPending,omitempty"`
 	ProtocolUpgrade bool                    `json:"protocolUpgrade,omitempty"`
+	SoftwareVersion string                  `json:"softwareVersion,omitempty"`
+	UpgradeCapable  bool                    `json:"upgradeCapable,omitempty"`
 	ActiveUpstream  string                  `json:"activeUpstream,omitempty"`
 	PreparingFor    string                  `json:"preparingFor,omitempty"`
 	PreparedFor     string                  `json:"preparedFor,omitempty"`
@@ -279,6 +283,8 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 			status.ExitHost = record.Node.ExitHost
 			status.GatewayName = record.Node.GatewayName
 			status.Protocols = record.Protocols
+			status.SoftwareVersion = record.SoftwareVersion
+			status.UpgradeCapable = record.UpgradeCapable
 		}
 		status.Pending = record.Applied != record.Published
 		if record.Relay != nil {
@@ -521,6 +527,22 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 
 func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record registeredExit, snapshot nodepolicy.Snapshot, port uint16, stage *stagedReconnect) {
 	id := snapshot.Node
+	upgradeChanged := false
+	if record.Node != nil {
+		capable := r.Header.Get("X-OREM-Upgrade") == "1"
+		software := r.Header.Get("X-OREM-Software")
+		if !nodepolicy.ValidVersion(software) && software != "dev" {
+			software = ""
+		}
+		upgradeChanged = record.UpgradeCapable != capable || record.SoftwareVersion != software
+		record.UpgradeCapable, record.SoftwareVersion = capable, software
+		var upgradeErr error
+		snapshot.Upgrade, upgradeErr = p.upgradePolicy(id, record, r.Header.Get("X-OREM-Upgrade-Status"))
+		if upgradeErr != nil {
+			http.Error(w, "Upgrade queue unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	portChanged := record.RelayPort != port
 	path := filepath.Join(p.dir, id+".policy")
 	var signed []byte
@@ -539,7 +561,7 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 	}
 	ack, err := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
 	previousVersion, previousUpstream := record.Published, record.PublishedUpstream
-	changed := record.Published != version || portChanged
+	changed := record.Published != version || portChanged || upgradeChanged
 	if snapshot.Relay != nil {
 		listener := ""
 		if snapshot.Relay.Listener != nil {

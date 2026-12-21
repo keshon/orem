@@ -16,6 +16,8 @@ jobs:
         with:
           go-version-file: apps/go.mod
           cache: false
+      - uses: docker/setup-buildx-action@v3
+        id: buildx
       - name: Build common controller command
         run: |
           go -C apps build -o "$RUNNER_TEMP/oremctl" ./cmd/oremctl
@@ -42,14 +44,45 @@ jobs:
           docker compose config --quiet
           docker compose -f compose.yaml -f deploy/exit/enrollment.compose.yaml \
             --profile panel --profile enrollment config --quiet
+      - name: Build node image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: route-relay
+          load: true
+          tags: orem-relay-check
+          build-args: OREM_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=node
+          cache-to: type=gha,scope=node,mode=max
+      - name: Build legacy exit image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: exit-node
+          load: true
+          tags: orem-exit-check
+          build-args: OREM_VERSION=${{ github.sha }}
+          cache-from: |
+            type=gha,scope=node
+            type=gha,scope=exit
+          cache-to: type=gha,scope=exit,mode=max
+      - name: Build panel image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: panel
+          load: true
+          tags: orem-panel-check
+          cache-from: type=gha,scope=panel
+          cache-to: type=gha,scope=panel,mode=max
       - name: Build and validate Caddy
+        env:
+          BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}
         run: sh ctl validate
-      - name: Build and verify node entrypoints
+      - name: Verify node entrypoints
         run: |
-          docker build --target route-relay -t orem-relay-check .
-          docker build --target exit-node -t orem-exit-check .
-          docker build --target panel -t orem-panel-check .
           docker run --rm --entrypoint /usr/local/bin/orem-probe orem-panel-check version
+          test "$(docker run --rm orem-relay-check version)" = "$GITHUB_SHA"
           docker run --rm orem-relay-check -h
           docker run --rm orem-relay-check exit -h
           docker run --rm orem-exit-check -h
@@ -63,6 +96,8 @@ jobs:
             rm /data/.permissions-check /config/.permissions-check
           '
       - name: Validate multiple users
+        env:
+          BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}
         run: |
           sh ctl user add mom
           sh ctl user add dad
@@ -87,21 +122,35 @@ jobs:
           "$scratch/python/bin/python" tests/relay_enrollment.py --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
             --authorizer "$scratch/authorizer" --panel "$scratch/panel" \
             --relay "$scratch/route-relay" --openssl "$(command -v openssl)"
-      - name: Export tested release images
-        if: github.event_name != 'pull_request'
+      - name: Export node image for integration tests
         run: |
-          version=${GITHUB_SHA:0:7}
+          mkdir -p "$RUNNER_TEMP/orem-node"
+          docker tag orem-relay-check "orem-node:$GITHUB_SHA"
+          docker save "orem-node:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/orem-node/orem-node-$GITHUB_SHA-amd64.tar.gz"
+          cd "$RUNNER_TEMP/orem-node"
+          sha256sum *.tar.gz > SHA256SUMS
+      - name: Upload node image
+        uses: actions/upload-artifact@v4
+        with:
+          name: orem-node-${{ github.sha }}
+          path: ${{ runner.temp }}/orem-node/
+          retention-days: 3
+          compression-level: 0
+      - name: Export tested controller images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          version=$GITHUB_SHA
           mkdir -p "$RUNNER_TEMP/orem-release"
-          docker tag orem-relay-check "orem-node:$version"
           docker tag orem-panel-check "orem-panel:$version"
           docker tag naive-proxy-caddy:local "orem-caddy:$version"
-          for component in node panel caddy; do
+          docker tag naive-proxy-auth:local "orem-auth:$version"
+          for component in panel caddy auth; do
             docker save "orem-$component:$version" | gzip -1 > "$RUNNER_TEMP/orem-release/orem-$component-$version-amd64.tar.gz"
           done
           cd "$RUNNER_TEMP/orem-release"
           sha256sum *.tar.gz > SHA256SUMS
-      - name: Upload release images
-        if: github.event_name != 'pull_request'
+      - name: Upload controller images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: orem-release-${{ github.sha }}
@@ -110,6 +159,7 @@ jobs:
           compression-level: 0
 
   wireguard-transport:
+    needs: check
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -117,6 +167,16 @@ jobs:
         with:
           go-version-file: apps/go.mod
           cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: orem-node-${{ github.sha }}
+          path: ${{ runner.temp }}/orem-node
+      - name: Load the tested node image
+        run: |
+          cd "$RUNNER_TEMP/orem-node"
+          sha256sum --check SHA256SUMS
+          docker load -i "orem-node-$GITHUB_SHA-amd64.tar.gz"
+          docker tag "orem-node:$GITHUB_SHA" orem-node-check
       - name: Test Hysteria through private UDP relay chain
         run: |
           if ! command -v wg >/dev/null; then
@@ -136,7 +196,6 @@ jobs:
           go -C apps build -o "$scratch/orem-node" ./cmd/node
           go -C apps build -o "$scratch/panel" ./cmd/panel
           go -C apps build -o "$scratch/authorizer" ./cmd/authorizer
-          docker build --target route-relay -t orem-node-check .
           docker run --rm --entrypoint cat orem-node-check /usr/local/share/orem/orem-caddy > "$scratch/caddy"
           docker run --rm --entrypoint cat orem-node-check /usr/local/share/orem/orem-uot > "$scratch/sing-box"
           chmod +x "$scratch/caddy" "$scratch/sing-box"
@@ -149,3 +208,41 @@ jobs:
           sudo env OREM_CTL_BIN="$scratch/oremctl" python3 tests/managed_nodes.py --node "$scratch/orem-node" --panel "$scratch/panel" \
             --authorizer "$scratch/authorizer" --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
             --installer-image orem-node-check --all-protocols --master-adoption --probe-test "$scratch/panel.test"
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [check, wireguard-transport]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: orem-release-${{ github.sha }}
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: orem-node-${{ github.sha }}
+          path: release-node
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested images
+        run: |
+          (cd release-node && sha256sum --check SHA256SUMS)
+          (cd release && sha256sum --check SHA256SUMS)
+          docker load -i "release-node/orem-node-$GITHUB_SHA-amd64.tar.gz"
+          for component in panel caddy auth; do
+            docker load -i "release/orem-$component-$GITHUB_SHA-amd64.tar.gz"
+          done
+          for component in node panel caddy auth; do
+            ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/orem-$component:$GITHUB_SHA"
+            docker tag "orem-$component:$GITHUB_SHA" "$ref"
+            docker push "$ref"
+            repository=${ref%:*}
+            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | grep -F "$repository@sha256:")
+            printf '%s: %s\n' "$ref" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done

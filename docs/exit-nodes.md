@@ -14,6 +14,75 @@ The native service is `orem-node-<id>.service`. Use `systemctl status orem-node-
 
 The agent restores the last committed policy before contacting the controller and retries local recovery on every reconciliation interval. Unapplied signed candidates remain separate from the policy consumed by the authorizer. A failed component is restarted locally. An unavailable controller delays new policy changes and telemetry delivery, while existing routes retain their committed configuration.
 
+### Update enrolled nodes
+
+GitHub Actions publishes the tested Linux AMD64 images to GHCR after both the
+stack and WireGuard integration jobs succeed. The image tag is the full Git
+commit SHA. The publish job summary lists the corresponding image digests.
+The node package must be public for anonymous pulls on enrolled hosts.
+
+Once an upgrade-capable release is installed, an enrolled node can update
+locally with its existing executable:
+
+```sh
+sudo /opt/orem/nodes/<id>/orem-node upgrade <commit-sha> -digest sha256:<image-digest>
+```
+
+The `-digest` argument pins the published image. Omitting it resolves the
+full commit tag from GHCR. On a host with one enrolled node, the executable
+can be linked into `/usr/local/bin/orem-node` for use as `orem-node upgrade`.
+On hosts with multiple nodes, pass `-node <id>` explicitly.
+
+For example, after the first upgrade on a single-node host:
+
+```sh
+sudo ln -s /opt/orem/nodes/<id>/orem-node /usr/local/bin/orem-node
+sudo orem-node upgrade <commit-sha> -digest sha256:<image-digest>
+```
+
+Keep `ENROLLMENT_IMAGE=ghcr.io/keshon/orem-node:<commit-sha>` in the controller
+configuration for new nodes. Existing nodes always reuse their own registration.
+The controller's panel, Caddy and authorizer images are published under the
+same commit tag as `orem-panel`, `orem-caddy` and `orem-auth`. To update its
+existing Compose services from those prebuilt images, pull the versioned images,
+tag them with the image names in the existing Compose configuration and use
+`docker compose up -d --no-build` with the same project, overlays and profiles.
+For an adopted master, keep only the existing frontend/controller services in
+that invocation; its native agent is upgraded separately.
+
+For an older release that does not recognize `upgrade`, bootstrap once as
+root with the tested image, using its published digest:
+
+```sh
+version=<full-commit-sha>
+digest=sha256:<published-node-image-digest>
+id=<existing-node-id>
+image="ghcr.io/keshon/orem-node@$digest"
+scratch=$(mktemp -d)
+trap 'rm -f -- "$scratch/node"; rmdir -- "$scratch"' EXIT
+docker pull "$image"
+docker run --rm --network none --entrypoint cat "$image" /usr/local/bin/route-relay > "$scratch/node"
+chmod 700 "$scratch/node"
+"$scratch/node" upgrade "$version" -node "$id" -digest "$digest"
+```
+
+The command retains the original registration, node token, route and
+subscription identities, WireGuard keys, policy state and TLS data. It stages
+the entire release before switching the service. On activation failure it
+switches back, restarts the previous service and checks signed policy readiness.
+Keep previous release directories and the activation journal until recovery is
+complete. Existing tunnels may reconnect during restart.
+
+For centralized updates, open **Setup > Updates**, enter the release commit
+SHA and node image digest, and select enrolled nodes. The controller places
+its own native exit last and issues exactly one signed upgrade at a time.
+Each node launches a separate systemd upgrade worker and reports the result
+through its authenticated policy poll. The controller persists the queue and
+advances only after the previous worker reports success and the running node
+reports the requested version. A failed activation halts the queue. An offline
+node pauses progress until it reconnects. Node details show the running short
+commit SHA, and older agents show an unknown version until bootstrapped.
+
 ### Existing Traefik
 
 Choose **Existing Traefik** for a node that already has a Docker-based Traefik ingress. The installer discovers the running container, its published HTTP and HTTPS entrypoints, its Docker bridge gateway and its watched, bind-mounted file-provider directory. It supports entrypoints and file-provider settings configured by Docker environment variables or command flags.

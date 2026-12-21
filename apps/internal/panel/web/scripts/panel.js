@@ -47,6 +47,8 @@ const api = {
   list: () => request('details'),
   setup: () => request('setup'),
   saveProtocols: disabled => request('setup/protocols', { disabled }),
+  upgrades: () => request('setup/upgrades'),
+  startUpgrades: data => request('setup/upgrades', data),
   availableUserRoutes: name => request('setup/user-routes/' + encodeURIComponent(name), {}),
   routeLatency: id => request('setup/routes/' + encodeURIComponent(id) + '/latency', {}),
   health: () => request('setup/health'),
@@ -242,6 +244,7 @@ const nodeLabel = (config, key, fallback) => config.nodes.find(node => node.id =
 
 function applySetup(config) {
   setupConfig = config;
+  $('#manage-upgrades').disabled = !config.nodeRegistration || Boolean(config.nodeStatusUnavailable);
   const form = $('#protocol-switches');
   for (const input of form.querySelectorAll('input[type="checkbox"]')) {
     input.checked = !(config.disabledProtocols ?? []).includes(input.value);
@@ -1821,4 +1824,95 @@ async function loadPanel(view = 'users') {
 }
 
 $('#retry-panel').addEventListener('click', () => loadPanel(retryView));
+
+const upgradeDialog = $('#upgrade-dialog');
+let upgradeBusy = false;
+
+async function refreshUpgradeQueue() {
+  const queue = await api.upgrades();
+  const active = !queue.failed && queue.completed < (queue.nodes?.length ?? 0);
+  const progress = $('#upgrade-progress');
+  const total = queue.nodes?.length ?? 0;
+  progress.textContent = total ? (queue.failed ? `Stopped at ${queue.nodes[queue.completed]} after an unsuccessful update.` :
+    active ? `${queue.waiting ? "Waiting for" : "Updating"} ${queue.nodes[queue.completed]} (${queue.completed}/${total} complete)` : `Completed ${total}/${total} updates`) : '';
+  $('#upgrade-submit').disabled = active || upgradeBusy;
+  for (const field of upgradeDialog.querySelectorAll('input')) field.disabled = active || upgradeBusy || field.dataset.unavailable === 'true';
+  for (const input of $('#upgrade-nodes').querySelectorAll('input')) {
+    const index = queue.nodes?.indexOf(input.value) ?? -1;
+    if (index < 0) continue;
+    const version = index < queue.completed ? queue.target.version : input.dataset.version;
+    const state = index < queue.completed ? 'Updated' : index === queue.completed ? (queue.failed ? 'Failed' : 'Updating') : (queue.failed ? 'Skipped' : 'Queued');
+    const text = input.nextElementSibling;
+    const versionLabel = text.querySelector('.mono');
+    versionLabel.textContent = version?.slice(0, 7) || 'Unknown';
+    versionLabel.title = version || '';
+    const status = text.querySelector('small');
+    status.textContent = state;
+    status.hidden = false;
+  }
+  return active;
+}
+
+$('#manage-upgrades').addEventListener('click', async () => {
+  if (!setupConfig) return;
+  const options = $('#upgrade-nodes');
+  options.replaceChildren();
+  const seen = new Set();
+  for (const node of setupConfig.nodes) {
+    const policy = node.policy;
+    if (!policy || seen.has(policy.id)) continue;
+    seen.add(policy.id);
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.name = 'upgrade-node';
+    input.value = policy.id;
+    input.dataset.unavailable = String(!policy.upgradeCapable || !policy.online || policy.pending);
+    input.disabled = input.dataset.unavailable === 'true';
+    input.checked = !input.disabled;
+    input.dataset.name = node.name;
+    input.dataset.version = policy.softwareVersion || '';
+    label.className = 'route-next-option';
+    const text = document.createElement('span');
+    const name = document.createElement('strong');
+    name.textContent = node.name;
+    const version = document.createElement('span');
+    version.className = 'mono';
+    version.textContent = policy.softwareVersion?.slice(0, 7) || 'Unknown';
+    version.title = policy.softwareVersion || '';
+    const status = document.createElement('small');
+    status.textContent = 'Unavailable';
+    status.hidden = !input.disabled;
+    text.append(name, version, status);
+    label.append(input, text);
+    options.append(label);
+  }
+  $('#upgrade-error').textContent = '';
+  $('#upgrade-submit').disabled = true;
+  upgradeDialog.showModal();
+  try { await refreshUpgradeQueue(); } catch (error) { $('#upgrade-error').textContent = error.message; }
+});
+$('#upgrade-close').addEventListener('click', () => upgradeDialog.close());
+$('#upgrade-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (upgradeBusy) return;
+  const nodes = [...$('#upgrade-nodes').querySelectorAll('input:checked:not(:disabled)')].map(input => input.value);
+  if (!nodes.length) { $('#upgrade-error').textContent = 'Select at least one node.'; return; }
+  upgradeBusy = true;
+  $('#upgrade-submit').disabled = true;
+  $('#upgrade-error').textContent = '';
+  try {
+    await api.startUpgrades({ version: $('#upgrade-version').value.trim(), digest: $('#upgrade-digest').value.trim(), nodes });
+  } catch (error) { $('#upgrade-error').textContent = error.message; }
+  finally {
+    upgradeBusy = false;
+    try { await refreshUpgradeQueue(); } catch (error) { $('#upgrade-error').textContent = error.message; }
+  }
+});
+setInterval(async () => {
+  if (!signedIn || !upgradeDialog.open || upgradeBusy) return;
+  try { await refreshUpgradeQueue(); } catch (error) { $('#upgrade-error').textContent = error.message; }
+}, 5000);
+upgradeDialog.addEventListener('close', () => { if (signedIn && setupConfig) void refreshNodes(); });
+
 loadPanel();

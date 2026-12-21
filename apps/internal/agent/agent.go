@@ -55,6 +55,12 @@ func run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interva
 			timer.Reset(interval)
 			continue
 		}
+		if candidate.Snapshot.Upgrade != nil && source.ScheduleUpgrade != nil {
+			err = source.ScheduleUpgrade(ctx, *candidate.Snapshot.Upgrade)
+			if err != nil {
+				log.Printf("schedule node upgrade: %v", err)
+			}
+		}
 		if candidate.Snapshot.Version > applied {
 			reportReadiness(source, candidate.Snapshot.Version)
 			timer.Reset(0)

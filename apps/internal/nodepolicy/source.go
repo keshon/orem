@@ -15,17 +15,20 @@ import (
 
 // Source exchanges the applied version for the next signed state.
 type Source struct {
-	URL           *url.URL
-	Token         string
-	Dir           string
-	Node          string
-	Key           ed25519.PublicKey
-	RelayPort     uint16
-	RelayRoute    string
-	ListenerPorts string
-	MultiListener bool
-	Unified       bool
-	LinkKey       string
+	URL             *url.URL
+	Token           string
+	Dir             string
+	Node            string
+	Key             ed25519.PublicKey
+	RelayPort       uint16
+	RelayRoute      string
+	ListenerPorts   string
+	MultiListener   bool
+	Unified         bool
+	LinkKey         string
+	SoftwareVersion string
+	UpgradeStatus   func() string
+	ScheduleUpgrade func(context.Context, Upgrade) error
 }
 
 // Candidate is a verified policy received from the controller.
@@ -90,6 +93,13 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 		request.Header.Set("X-OREM-Protocols", "1")
 		request.Header.Set("X-OREM-Protocol-Switches", "1")
 		request.Header.Set("X-OREM-Link-Key", s.LinkKey)
+		if s.ScheduleUpgrade != nil {
+			request.Header.Set("X-OREM-Software", s.SoftwareVersion)
+			request.Header.Set("X-OREM-Upgrade", "1")
+			if s.UpgradeStatus != nil {
+				request.Header.Set("X-OREM-Upgrade-Status", s.UpgradeStatus())
+			}
+		}
 	}
 	if s.RelayPort != 0 {
 		request.Header.Set("X-Relay-Gateway-Port", fmt.Sprint(s.RelayPort))

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,5 +159,41 @@ func TestAgentRetriesLocalRecoveryWhenControllerUnavailable(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("local recovery stopped during controller outage")
 		}
+	}
+}
+
+func TestUpgradeScheduledOnlyAfterPolicyApplication(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	target := nodepolicy.Upgrade{ID: strings.Repeat("a", 32), Version: strings.Repeat("b", 40), Digest: "sha256:" + strings.Repeat("c", 64)}
+	signed, _, err := nodepolicy.UpdateSnapshot(filepath.Join(dir, "controller-policy"), nodepolicy.Snapshot{Node: "relay", Upgrade: &target}, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(signed) }))
+	defer server.Close()
+	endpoint, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := nodepolicy.Source{URL: endpoint, Node: "relay", Key: public, Dir: dir}
+	runtime := &retryRuntime{source: source}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	scheduled := false
+	source.ScheduleUpgrade = func(_ context.Context, upgrade nodepolicy.Upgrade) error {
+		if runtime.attempts != 2 || upgrade != target {
+			t.Fatalf("scheduled before successful application: %d", runtime.attempts)
+		}
+		scheduled = true
+		cancel()
+		return nil
+	}
+	run(ctx, source, runtime, time.Millisecond, server.Client())
+	if !scheduled {
+		t.Fatal("applied signed upgrade did not schedule")
 	}
 }

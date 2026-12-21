@@ -10,12 +10,12 @@
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=setup-toolbar-2">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=node-upgrades-2">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js" defer></script>
-<script src="../../apps/internal/panel/web/scripts/topology.js?v=setup-toolbar" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=setup-toolbar-2" defer></script>
+<script src="../../apps/internal/panel/web/scripts/topology.js?v=node-upgrades" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=node-upgrades-2" defer></script>
 </head>
 <body>
 
@@ -121,6 +121,7 @@
             </div>
           </form>
         </details>
+        <button class="btn" type="button" id="manage-upgrades" aria-haspopup="dialog" disabled>Updates</button>
         <div class="graph-draft" id="graph-draft" hidden>
           <div class="graph-draft-path">
             <ol class="route-path" id="graph-draft-hops" aria-label="Draft path"></ol>
@@ -202,6 +203,23 @@
     <a href="https://github.com/keshon/orem/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
   </nav>
 </div></footer>
+
+<dialog id="upgrade-dialog" aria-labelledby="upgrade-title">
+  <form id="upgrade-form">
+    <h2 id="upgrade-title">Update nodes</h2>
+    <p id="upgrade-progress" role="status"></p>
+    <div class="route-form-fields">
+      <label>Release commit SHA<input id="upgrade-version" required pattern="[0-9a-f]{40}" autocomplete="off" spellcheck="false"></label>
+      <label>Image digest<input id="upgrade-digest" required pattern="sha256:[0-9a-f]{64}" autocomplete="off" spellcheck="false"></label>
+      <fieldset class="route-next"><legend>Nodes (updated sequentially)</legend><div class="route-next-options" id="upgrade-nodes"></div></fieldset>
+    </div>
+    <p class="err" id="upgrade-error" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="upgrade-close">Close</button>
+      <button class="btn primary" type="submit" id="upgrade-submit">Start update</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="node-edit-dialog" aria-labelledby="node-edit-title">
   <form id="node-edit-form" novalidate>

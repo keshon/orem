@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import shlex
 import signal
 import subprocess
 import sys
@@ -662,6 +663,50 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                     verify(neighbor)
                     verify(direct_profiles)
                 print("PASS: exact Setup install command, repeat invocation and changed release activation preserved enrollment and working routes")
+                # Exercise the actual upgrade command with the already built
+                # tested image. Only registry pull/inspect is redirected; Docker
+                # still extracts the real image assets and runs the installer.
+                version = run("docker", "run", "--rm", args.installer_image, "version")
+                if len(version) == 40 and all(c in "0123456789abcdef" for c in version):
+                    shim_dir = directory/"upgrade-docker"
+                    shim_dir.mkdir()
+                    docker = shlex.quote(shutil.which("docker"))
+                    image = shlex.quote(args.installer_image)
+                    ref = shlex.quote("ghcr.io/keshon/orem-node:" + version)
+                    shim = shim_dir/"docker"
+                    shim.write_text(f"""#!/bin/sh
+if [ "$1" = pull ] && [ "$2" = {ref} ]; then exit 0; fi
+if [ "$1" = image ] && [ "$2" = inspect ] && [ "$5" = {ref} ]; then
+    exec {docker} image inspect --format "$4" {image}
+fi
+exec {docker} "$@"
+""")
+                    shim.chmod(0o700)
+                    upgrade_env = {**env, "PATH": str(shim_dir) + os.pathsep + env["PATH"]}
+                    result = subprocess.run(["ip", "netns", "exec", ns["exit"], str(install_dir/"orem-node"), "upgrade", version, "-node", exit_id], env=upgrade_env, capture_output=True, timeout=300)
+                    assert result.returncode == 0, (result.stdout, result.stderr)
+                    assert (install_dir/"orem-node").resolve(strict=True) == previous
+                    assert (state/"node-token").read_bytes() == signin
+                    assert (state/"exit/pki/signer.pem").read_bytes() == signer
+                    print("PASS: local upgrade command reused enrolled state and activated the tested image")
+                # Force a real activation failure, after staging a complete but
+                # unusable exit release. The installer must restart the previous
+                # release and retain the enrolled identity and subscription.
+                activated = (install_dir/"orem-node").resolve(strict=True)
+                original_registration = (install_dir/"registration.json").read_bytes()
+                shutil.copy("/bin/false", release/"orem-auth")
+                result = subprocess.run(["ip", "netns", "exec", ns["exit"], str(installer), "install"], input=original_registration, env=env, capture_output=True, timeout=300)
+                assert result.returncode != 0, "unusable release unexpectedly activated"
+                assert (install_dir/"orem-node").resolve(strict=True) == activated, (result.stdout, result.stderr)
+                assert not (install_dir/"release-pending.json").exists(), (result.stdout, result.stderr)
+                assert (install_dir/"registration.json").read_bytes() == original_registration
+                assert (state/"node-token").read_bytes() == signin
+                assert (state/"exit/pki/signer.pem").read_bytes() == signer
+                assert run("sh",str(checkout/"ctl"),"user","subscription","default") == subscription
+                if args.all_protocols and args.probe_test:
+                    verify(neighbor)
+                    verify(direct_profiles)
+                print("PASS: failed activation automatically restored the previous release, identity and routes")
             if args.all_protocols and args.probe_test:
                 # Restore an older controller without resetting any traffic node.
                 # Its explicitly authorized recovery must advance signed versions
