@@ -45,12 +45,12 @@ replacement on spare ports while preserving the route ID and subscription URL.
 
 ### Update nodes
 
-Open **Setup → Updates** to select registered native nodes and enter the full
-release commit SHA and node image digest from the successful CI publish job.
+Open **Setup → Updates** to select registered native nodes and choose a published
+release from GHCR. Setup resolves the node image digest automatically.
 The dialog displays the installed short SHA, queue progress and per-node result.
 Select one node or several. The controller updates one at a time, places its
 own native exit last, and stops on a failed activation. The queue survives a
-controller restart. Older agents need a one-time bootstrap before appearing
+controller restart and continues when the dialog is closed. Older agents need a one-time bootstrap before appearing
 as available. See [the upgrade instructions](exit-nodes.md#update-enrolled-nodes).
 
 ### Global protocols

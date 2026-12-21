@@ -10,12 +10,12 @@
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=exit-user-picker">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=published-releases">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=node-upgrades" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=exit-user-picker" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=published-releases" defer></script>
 </head>
 <body>
 
@@ -209,8 +209,9 @@
     <h2 id="upgrade-title">Update nodes</h2>
     <p id="upgrade-progress" role="status"></p>
     <div class="route-form-fields">
-      <label>Release commit SHA<input id="upgrade-version" required pattern="[0-9a-f]{40}" autocomplete="off" spellcheck="false"></label>
-      <label>Image digest<input id="upgrade-digest" required pattern="sha256:[0-9a-f]{64}" autocomplete="off" spellcheck="false"></label>
+      <label>Release<select id="upgrade-version" required><option value="">Loading releases…</option></select></label>
+      <label>Image digest<input id="upgrade-digest" readonly spellcheck="false" placeholder="Resolved from GHCR"></label>
+      <p class="heading-note upgrade-note">Updates run in the background. You can close this dialog at any time.</p>
       <fieldset class="route-next"><legend>Nodes (updated sequentially)</legend><div class="route-next-options" id="upgrade-nodes"></div></fieldset>
     </div>
     <p class="err" id="upgrade-error" role="alert"></p>

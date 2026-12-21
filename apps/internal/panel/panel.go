@@ -147,6 +147,8 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	if p.exits != nil {
 		mux.HandleFunc("GET /setup/exits", p.exits.list)
 		mux.HandleFunc("GET /setup/upgrades", p.exits.getUpgrades)
+		mux.HandleFunc("GET /setup/releases", listPublishedVersions)
+		mux.HandleFunc("GET /setup/releases/{version}", getPublishedDigest)
 		mux.HandleFunc("POST /setup/upgrades", p.exits.startUpgrades)
 		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
 		mux.HandleFunc("POST /setup/nodes/{id}", p.registerNode)

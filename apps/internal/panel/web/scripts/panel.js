@@ -48,6 +48,8 @@ const api = {
   setup: () => request('setup'),
   saveProtocols: disabled => request('setup/protocols', { disabled }),
   upgrades: () => request('setup/upgrades'),
+  releases: () => request('setup/releases'),
+  releaseDigest: version => request('setup/releases/' + encodeURIComponent(version)),
   startUpgrades: data => request('setup/upgrades', data),
   availableUserRoutes: name => request('setup/user-routes/' + encodeURIComponent(name), {}),
   routeLatency: id => request('setup/routes/' + encodeURIComponent(id) + '/latency', {}),
@@ -1833,6 +1835,54 @@ $('#retry-panel').addEventListener('click', () => loadPanel(retryView));
 
 const upgradeDialog = $('#upgrade-dialog');
 let upgradeBusy = false;
+let upgradeActive = false;
+let releaseLoading = false;
+let releaseRequest = 0;
+
+function updateUpgradeControls() {
+  const active = upgradeActive || upgradeBusy;
+  $('#upgrade-submit').disabled = active || releaseLoading || !$('#upgrade-version').value || !$('#upgrade-digest').value;
+  $('#upgrade-version').disabled = active || releaseLoading;
+  for (const field of $('#upgrade-nodes').querySelectorAll('input')) field.disabled = active || field.dataset.unavailable === 'true';
+}
+
+async function selectRelease() {
+  const version = $('#upgrade-version').value;
+  const request = ++releaseRequest;
+  $('#upgrade-digest').value = '';
+  releaseLoading = Boolean(version);
+  updateUpgradeControls();
+  if (!version) return;
+  try {
+    const result = await api.releaseDigest(version);
+    if (request === releaseRequest && !upgradeActive) $('#upgrade-digest').value = result.digest;
+  } catch (error) {
+    if (request === releaseRequest) $('#upgrade-error').textContent = error.message;
+  } finally {
+    if (request === releaseRequest) { releaseLoading = false; updateUpgradeControls(); }
+  }
+}
+
+async function loadPublishedReleases() {
+  const select = $('#upgrade-version');
+  const previous = select.value;
+  releaseLoading = true;
+  updateUpgradeControls();
+  try {
+    const versions = await api.releases();
+    const selected = select.value || previous;
+    select.replaceChildren(new Option(versions.length ? 'Select release' : 'No published releases', ''),
+      ...versions.map(version => { const option = new Option(version.slice(0, 12), version); option.title = version; return option; }));
+    if (selected && !versions.includes(selected)) select.add(new Option(selected.slice(0, 12), selected));
+    select.value = selected;
+  } catch (error) {
+    $('#upgrade-error').textContent = error.message;
+  } finally {
+    releaseLoading = false;
+    updateUpgradeControls();
+  }
+}
+$('#upgrade-version').addEventListener('change', () => { $('#upgrade-error').textContent = ''; void selectRelease(); });
 
 async function refreshUpgradeQueue() {
   const queue = await api.upgrades();
@@ -1841,8 +1891,18 @@ async function refreshUpgradeQueue() {
   const total = queue.nodes?.length ?? 0;
   progress.textContent = total ? (queue.failed ? `Stopped at ${queue.nodes[queue.completed]} after an unsuccessful update.` :
     active ? `${queue.waiting ? "Waiting for" : "Updating"} ${queue.nodes[queue.completed]} (${queue.completed}/${total} complete)` : `Completed ${total}/${total} updates`) : '';
-  $('#upgrade-submit').disabled = active || upgradeBusy;
-  for (const field of upgradeDialog.querySelectorAll('input')) field.disabled = active || upgradeBusy || field.dataset.unavailable === 'true';
+  const wasActive = upgradeActive;
+  upgradeActive = active;
+  $('#manage-upgrades').textContent = active ? `Updates (${queue.completed}/${total})` : 'Updates';
+  if (active) {
+    const select = $('#upgrade-version');
+    if (![...select.options].some(option => option.value === queue.target.version)) select.add(new Option(queue.target.version.slice(0, 12), queue.target.version));
+    select.value = queue.target.version;
+    $('#upgrade-digest').value = queue.target.digest;
+    for (const field of $('#upgrade-nodes').querySelectorAll('input')) field.checked = queue.nodes.includes(field.value);
+  }
+  updateUpgradeControls();
+  if (wasActive && !active && !upgradeDialog.open && setupConfig) void refreshNodes();
   for (const input of $('#upgrade-nodes').querySelectorAll('input')) {
     const index = queue.nodes?.indexOf(input.value) ?? -1;
     if (index < 0) continue;
@@ -1896,12 +1956,12 @@ $('#manage-upgrades').addEventListener('click', async () => {
   $('#upgrade-error').textContent = '';
   $('#upgrade-submit').disabled = true;
   upgradeDialog.showModal();
-  try { await refreshUpgradeQueue(); } catch (error) { $('#upgrade-error').textContent = error.message; }
+  try { await refreshUpgradeQueue(); await loadPublishedReleases(); if (!upgradeActive && $('#upgrade-version').value) await selectRelease(); } catch (error) { $('#upgrade-error').textContent = error.message; }
 });
 $('#upgrade-close').addEventListener('click', () => upgradeDialog.close());
 $('#upgrade-form').addEventListener('submit', async event => {
   event.preventDefault();
-  if (upgradeBusy) return;
+  if (upgradeBusy || upgradeActive || releaseLoading || !$('#upgrade-version').value || !$('#upgrade-digest').value) return;
   const nodes = [...$('#upgrade-nodes').querySelectorAll('input:checked:not(:disabled)')].map(input => input.value);
   if (!nodes.length) { $('#upgrade-error').textContent = 'Select at least one node.'; return; }
   upgradeBusy = true;
@@ -1916,8 +1976,8 @@ $('#upgrade-form').addEventListener('submit', async event => {
   }
 });
 setInterval(async () => {
-  if (!signedIn || !upgradeDialog.open || upgradeBusy) return;
-  try { await refreshUpgradeQueue(); } catch (error) { $('#upgrade-error').textContent = error.message; }
+  if (!signedIn || (!upgradeDialog.open && !upgradeActive && !setupConfig) || upgradeBusy) return;
+  try { await refreshUpgradeQueue(); } catch (error) { if (upgradeDialog.open) $('#upgrade-error').textContent = error.message; }
 }, 5000);
 upgradeDialog.addEventListener('close', () => { if (signedIn && setupConfig) void refreshNodes(); });
 

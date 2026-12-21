@@ -73,8 +73,9 @@ switches back, restarts the previous service and checks signed policy readiness.
 Keep previous release directories and the activation journal until recovery is
 complete. Existing tunnels may reconnect during restart.
 
-For centralized updates, open **Setup > Updates**, enter the release commit
-SHA and node image digest, and select enrolled nodes. The controller places
+For centralized updates, open **Setup > Updates**, choose a published release
+from GHCR and select enrolled nodes. Setup resolves the node image digest
+automatically. The queue runs independently of the browser. The controller places
 its own native exit last and issues exactly one signed upgrade at a time.
 Each node launches a separate systemd upgrade worker and reports the result
 through its authenticated policy poll. The controller persists the queue and

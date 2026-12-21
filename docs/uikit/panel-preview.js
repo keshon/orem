@@ -113,6 +113,8 @@
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
     if (path === 'setup/health') return reply({});
+    if (path === 'setup/releases') return reply(['b'.repeat(40), 'a'.repeat(40)]);
+    if (path.startsWith('setup/releases/')) return reply({digest: 'sha256:' + 'c'.repeat(64)});
     if (path === 'setup/upgrades') {
       if (post) {
         upgradeQueue = {target: {version: inputData.version, digest: inputData.digest}, nodes: inputData.nodes, completed: 0, failed: false};
