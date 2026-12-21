@@ -251,6 +251,29 @@ Complete the [authenticated client test](clients.md#verification) separately.
   if available. The helper refuses malformed credentials rather than replacing
   them silently.
 
+## Recommended directory layout
+
+On a new master, keep the controller checkout under `/opt/orem/controller/`.
+The native installer creates `/opt/orem/nodes/<id>/` on each managed host.
+For a master that also acts as an exit, both directories exist on the same host.
+
+```text
+/opt/orem/
+├── controller/       # Compose, panel, .env, .state, data and clients
+└── nodes/
+    └── master/        # Registration, native release, policy and exit state
+```
+
+Keep other websites in their own application directories. On dedicated relay
+and exit hosts, only the native node directory is required. The controller
+checkout path is operator-selected; existing deployments can keep their path.
+If relocating an adopted master, update its `legacyRoot` in both registration
+records and the native `state/exit/legacy-source` marker together. Recreate
+only the existing Compose services with their original project name so bind
+mounts follow the new checkout. Run the existing node installer against the
+retained registration to refresh the saved Traefik ingress location. Back up
+state first and verify the site, panel, routes and subscriptions afterwards.
+
 ## Updates, backups and recovery
 
 For enrolled native nodes, use [local or centralized upgrades](exit-nodes.md#update-enrolled-nodes).

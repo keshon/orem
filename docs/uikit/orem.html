@@ -10,12 +10,12 @@
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=node-upgrades-2">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=exit-user-picker">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=node-upgrades" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=node-upgrades-2" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=exit-user-picker" defer></script>
 </head>
 <body>
 
@@ -285,7 +285,7 @@
           <label>Legacy stack directory<input id="unified-legacy-root" placeholder="/opt/orem-old" autocomplete="off"></label>
         </div>
         <label>Exit relay gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
-        <fieldset id="unified-exit-users"><legend>Allowed users</legend></fieldset>
+        <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options" id="unified-exit-users"></div></fieldset>
         <p class="heading-note">Point the hostname to this VPS. The installer provisions the exit engine, TLS certificates and gateway. Dedicated mode requires free ports 80 and 443. Traefik mode reuses its watched file provider.</p>
       </div>
     </div>
@@ -330,7 +330,7 @@
       <label for="exit-id">Exit ID
         <input id="exit-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*">
       </label>
-      <fieldset id="exit-users"><legend>Allowed users</legend></fieldset>
+      <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options" id="exit-users"></div></fieldset>
     </div>
     <div id="exit-credentials" class="route-review" hidden>
       <section>

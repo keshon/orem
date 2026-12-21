@@ -415,7 +415,10 @@ function openUnifiedNode() {
     const label = document.createElement('label');
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox'; checkbox.value = user.name;
-    label.append(checkbox, document.createTextNode(user.name));
+    label.className = 'route-next-option';
+    const name = document.createElement('span');
+    name.textContent = user.name;
+    label.append(checkbox, name);
     list.append(label);
   }
   $('#unified-node-title').textContent = 'Add node';
@@ -483,7 +486,10 @@ $('#add-exit').addEventListener('click', () => {
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.value = user.name;
-    label.append(checkbox, document.createTextNode(user.name));
+    label.className = 'route-next-option';
+    const name = document.createElement('span');
+    name.textContent = user.name;
+    label.append(checkbox, name);
     list.append(label);
   }
   $('#exit-id').value = '';

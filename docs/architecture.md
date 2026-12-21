@@ -102,6 +102,10 @@ its website handler.
 
 ## State ownership
 
+The recommended controller checkout is `/opt/orem/controller/`. Native node
+state and release files reside under `/opt/orem/nodes/<id>/`, independently
+of the controller checkout. See the [directory layout](running.md#recommended-directory-layout).
+
 | Path | Owner and lifetime |
 | --- | --- |
 | `.env` | Operator settings; created once, then edited by the operator |
