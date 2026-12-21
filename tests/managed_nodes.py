@@ -695,11 +695,11 @@ exec {docker} "$@"
                 # Force a real activation failure, after staging a complete but
                 # unusable exit release. The installer must restart the previous
                 # release and retain the enrolled identity and subscription.
-                print("Checking automatic rollback (readiness timeout may take three minutes)", flush=True)
+                print("Checking automatic rollback with a 30-second installation deadline", flush=True)
                 activated = (install_dir/"orem-node").resolve(strict=True)
                 original_registration = (install_dir/"registration.json").read_bytes()
                 shutil.copy("/bin/false", release/"orem-auth")
-                result = subprocess.run(["ip", "netns", "exec", ns["exit"], str(installer), "install"], input=original_registration, env=env, capture_output=True, timeout=300)
+                result = subprocess.run(["ip", "netns", "exec", ns["exit"], str(installer), "install", "-timeout", "30s"], input=original_registration, env=env, capture_output=True, timeout=300)
                 assert result.returncode != 0, "unusable release unexpectedly activated"
                 assert (install_dir/"orem-node").resolve(strict=True) == activated, (result.stdout, result.stderr)
                 assert not (install_dir/"release-pending.json").exists(), (result.stdout, result.stderr)

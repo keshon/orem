@@ -53,7 +53,21 @@ func main() {
 	} else if len(args) == 5 && args[0] == "upgrade-worker" {
 		err = nodeinstall.UpgradeWorker(args[1], nodepolicy.Upgrade{ID: args[2], Version: args[3], Digest: args[4]})
 	} else if len(args) > 0 && args[0] == "install" {
-		err = nodeinstall.Install(context.Background(), os.Stdin)
+		flags := flag.NewFlagSet("install", flag.ContinueOnError)
+		timeout := flags.Duration("timeout", 0, "optional installation deadline")
+		err = flags.Parse(args[1:])
+		if err == nil && (*timeout < 0 || flags.NArg() != 0) {
+			err = errors.New("invalid installation arguments")
+		}
+		if err == nil {
+			ctx := context.Background()
+			if *timeout > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, *timeout)
+				defer cancel()
+			}
+			err = nodeinstall.Install(ctx, os.Stdin)
+		}
 	} else if len(args) == 2 && args[0] == "rollback-master" {
 		err = nodeinstall.RollbackMaster(context.Background(), args[1])
 	} else if len(args) > 0 && args[0] == "run" {
