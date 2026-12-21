@@ -50,8 +50,12 @@ func main() {
 		if err == nil {
 			err = nodeinstall.Upgrade(context.Background(), *id, args[1], *digest)
 		}
-	} else if len(args) == 5 && args[0] == "upgrade-worker" {
-		err = nodeinstall.UpgradeWorker(args[1], nodepolicy.Upgrade{ID: args[2], Version: args[3], Digest: args[4]})
+	} else if (len(args) == 5 || len(args) == 6) && args[0] == "upgrade-worker" {
+		upgrade := nodepolicy.Upgrade{ID: args[2], Version: args[3], Digest: args[4]}
+		if len(args) == 6 {
+			upgrade.Repository = args[5]
+		}
+		err = nodeinstall.UpgradeWorker(args[1], upgrade)
 	} else if len(args) > 0 && args[0] == "install" {
 		flags := flag.NewFlagSet("install", flag.ContinueOnError)
 		timeout := flags.Duration("timeout", 0, "optional installation deadline")
@@ -113,6 +117,7 @@ func runNode(args []string) error {
 	key, _ := hex.DecodeString(registration.PublicKey)
 	source := nodepolicy.Source{URL: endpoint, Token: registration.Token, Node: registration.ID, Dir: registration.StateDir, Key: ed25519.PublicKey(key), RelayPort: registration.GatewayPort}
 	source.SoftwareVersion = version
+	source.UpgradeRepository = registration.UpgradeRepository
 	source.UpgradeStatus = func() string { return nodeinstall.UpgradeStatus(registration) }
 	source.ScheduleUpgrade = func(ctx context.Context, upgrade nodepolicy.Upgrade) error {
 		return nodeinstall.ScheduleUpgrade(ctx, registration, version, upgrade)

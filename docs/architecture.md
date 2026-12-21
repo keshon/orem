@@ -35,7 +35,7 @@ reports return to the controller independently of the data path.
 ## Native node updates
 
 CI builds a node image once, transfers the same image to the WireGuard
-integration job and publishes it to GHCR after both test jobs pass. The full
+integration job and publishes it to the configured registry (GHCR by default) after both test jobs pass. The full
 commit SHA identifies the release and the image digest pins the upgrade target.
 The controller keeps a sequential queue in `.state/exit-policy/upgrades.json`.
 A signed policy carries an upgrade instruction only to the current node.

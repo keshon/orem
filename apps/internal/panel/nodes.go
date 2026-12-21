@@ -178,6 +178,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	registration.Token, registration.PublicKey = identity.Token, identity.PublicKey
+	registration.UpgradeRepository = p.exits.releaseRepository
 	command, err := nodeInstallCommand(registration, p.enrollment)
 	if err != nil {
 		http.Error(w, "Could not prepare installer.", http.StatusInternalServerError)

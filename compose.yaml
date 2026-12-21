@@ -129,9 +129,14 @@ services:
       - -relay-enrollment-url=${ENROLLMENT_URL:-}
       - -relay-gateway=${ENROLLMENT_GATEWAY:-}
       - -relay-gateway-name=${ENROLLMENT_GATEWAY_NAME:-}
+      - -node-image=${OREM_NODE_IMAGE:-}
       - -relay-image=${ENROLLMENT_IMAGE:-}
       - -relay-image-archive=${ENROLLMENT_IMAGE_ARCHIVE:-}
       - -relay-image-sha256=${ENROLLMENT_IMAGE_SHA256:-}
+    environment:
+      OREM_REGISTRY_USERNAME: ${OREM_REGISTRY_USERNAME:-}
+      OREM_REGISTRY_PASSWORD: ${OREM_REGISTRY_PASSWORD:-}
+      OREM_REGISTRY_TOKEN_HOST: ${OREM_REGISTRY_TOKEN_HOST:-}
     ports: ["127.0.0.1:8090:8090"]
     volumes:
       - ./.env:/stack/.env:ro

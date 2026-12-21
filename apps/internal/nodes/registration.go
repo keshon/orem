@@ -4,6 +4,7 @@ package nodes
 import (
 	"encoding/hex"
 	"errors"
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"net"
 	"net/netip"
 	"net/url"
@@ -16,21 +17,22 @@ import (
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 type Registration struct {
-	ID            string     `json:"id"`
-	PolicyURL     string     `json:"policyURL"`
-	Token         string     `json:"token"`
-	PublicKey     string     `json:"publicKey"`
-	FirstPort     uint16     `json:"firstPort,omitempty"`
-	LastPort      uint16     `json:"lastPort,omitempty"`
-	GatewayPort   uint16     `json:"gatewayPort,omitempty"`
-	StateDir      string     `json:"stateDir,omitempty"`
-	ExitHost      string     `json:"exitHost,omitempty"`
-	TLSDir        string     `json:"tlsDir,omitempty"`
-	Ingress       string     `json:"ingress,omitempty"`
-	WebUpstream   string     `json:"webUpstream,omitempty"`
-	LegacyRoot    string     `json:"legacyRoot,omitempty"`
-	GatewayName   string     `json:"gatewayName,omitempty"`
-	PublicGateway netip.Addr `json:"publicGateway,omitempty"`
+	ID                string     `json:"id"`
+	PolicyURL         string     `json:"policyURL"`
+	Token             string     `json:"token"`
+	PublicKey         string     `json:"publicKey"`
+	FirstPort         uint16     `json:"firstPort,omitempty"`
+	LastPort          uint16     `json:"lastPort,omitempty"`
+	GatewayPort       uint16     `json:"gatewayPort,omitempty"`
+	StateDir          string     `json:"stateDir,omitempty"`
+	ExitHost          string     `json:"exitHost,omitempty"`
+	TLSDir            string     `json:"tlsDir,omitempty"`
+	Ingress           string     `json:"ingress,omitempty"`
+	WebUpstream       string     `json:"webUpstream,omitempty"`
+	LegacyRoot        string     `json:"legacyRoot,omitempty"`
+	GatewayName       string     `json:"gatewayName,omitempty"`
+	PublicGateway     netip.Addr `json:"publicGateway,omitempty"`
+	UpgradeRepository string     `json:"upgradeRepository,omitempty"`
 }
 
 func ValidID(id string) bool { return identifier.MatchString(id) && id != "local" && id != "direct" }
@@ -47,6 +49,9 @@ func (r Registration) Ports() string {
 }
 
 func (r Registration) Validate() error {
+	if r.UpgradeRepository != "" && !nodepolicy.ValidRepository(r.UpgradeRepository) {
+		return errors.New("invalid node upgrade repository")
+	}
 	endpoint, err := url.Parse(r.PolicyURL)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "/exit-policy/"+r.ID || !ValidID(r.ID) {
 		return errors.New("invalid node registration URL or ID")

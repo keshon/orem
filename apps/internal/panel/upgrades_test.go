@@ -85,3 +85,39 @@ func TestStartUpgradeQueueRequiresReadyNodesAndOrdersMasterLast(t *testing.T) {
 		t.Fatalf("wrong version advanced queue: %v", err)
 	}
 }
+
+func TestCustomRepositoryRequiresCompatibleAgent(t *testing.T) {
+	repository := "registry.example.com/orem/node"
+	p := &exitPolicies{dir: t.TempDir(), releaseRepository: repository, seen: map[string]time.Time{"relay": time.Now()}}
+	record := registeredExit{Node: &registeredNode{}, UpgradeCapable: true, Applied: 1, Published: 1}
+	save := func() {
+		t.Helper()
+		raw, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = nodepolicy.WritePrivate(p.registration("relay"), raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() *httptest.ResponseRecorder {
+		t.Helper()
+		body := `{"version":"` + strings.Repeat("a", 40) + `","digest":"sha256:` + strings.Repeat("b", 64) + `","nodes":["relay"]}`
+		w := httptest.NewRecorder()
+		p.startUpgrades(w, httptest.NewRequest(http.MethodPost, "/setup/upgrades", strings.NewReader(body)))
+		return w
+	}
+	save()
+	if w := start(); w.Code != http.StatusConflict {
+		t.Fatalf("legacy GHCR agent accepted: %d", w.Code)
+	}
+	record.UpgradeRepository = repository
+	save()
+	if w := start(); w.Code != http.StatusAccepted {
+		t.Fatalf("custom repository rejected: %d %s", w.Code, w.Body)
+	}
+	plan, err := p.upgradePolicy("relay", record, "")
+	if err != nil || plan == nil || plan.Repository != repository {
+		t.Fatalf("signed plan does not pin repository: %+v %v", plan, err)
+	}
+}

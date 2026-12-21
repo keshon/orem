@@ -74,7 +74,7 @@ Keep previous release directories and the activation journal until recovery is
 complete. Existing tunnels may reconnect during restart.
 
 For centralized updates, open **Setup > Updates**, choose a published release
-from GHCR and select enrolled nodes. Setup resolves the node image digest
+from the configured registry and select enrolled nodes. Setup resolves the node image digest
 automatically. The queue runs independently of the browser. The controller places
 its own native exit last and issues exactly one signed upgrade at a time.
 Each node launches a separate systemd upgrade worker and reports the result
@@ -83,6 +83,41 @@ advances only after the previous worker reports success and the running node
 reports the requested version. A failed activation halts the queue. An offline
 node pauses progress until it reconnects. Node details show the running short
 commit SHA, and older agents show an unknown version until bootstrapped.
+
+### Use a different container registry
+
+The default upgrade repository is `ghcr.io/keshon/orem-node`. To use another
+OCI Distribution registry, set `OREM_NODE_IMAGE` in the controller `.env`
+to the full repository name without a tag or digest. For example:
+
+```env
+OREM_NODE_IMAGE=docker.io/example/orem-node
+ENROLLMENT_IMAGE=docker.io/example/orem-node:<commit-sha>
+```
+
+Public registries require no login. For private registries, configure
+`OREM_REGISTRY_USERNAME` and `OREM_REGISTRY_PASSWORD` on the controller, and
+log in to the same registry as root using `docker login` on each agent host.
+If the registry's Bearer token endpoint has a different host, set
+`OREM_REGISTRY_TOKEN_HOST` to that exact host. Docker Hub's token endpoint is
+recognized automatically. Use a valid HTTPS registry certificate.
+
+New native registrations pin the configured repository. Existing registrations
+without `upgradeRepository` continue using the default GHCR repository. First
+upgrade older agents through GHCR using the bootstrap command above. Once all
+selected nodes support configurable registries, back up each private
+`registration.json`, set `upgradeRepository` to the new repository and restart
+its `orem-node-<id>` service. Preserve the other registration fields and state.
+Update the controller setting and restart its panel. Setup accepts updates only
+for nodes that advertise the configured trusted repository. The signed upgrade
+target contains the repository and digest, and the node checks that the
+repository agrees with its local registration before downloading anything.
+
+CI defaults to GHCR. To publish the same four image targets to another registry,
+set the repository Actions variables `OREM_PUBLISH_REGISTRY`,
+`OREM_PUBLISH_IMAGE_PREFIX` (for example `docker.io/example/orem`), and
+`OREM_PUBLISH_USERNAME`, plus the `OREM_PUBLISH_TOKEN` secret. The workflow adds
+`-node`, `-panel`, `-caddy`, and `-auth` to the configured prefix.
 
 ### Existing Traefik
 

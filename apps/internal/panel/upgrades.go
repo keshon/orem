@@ -90,7 +90,7 @@ func (p *exitPolicies) startUpgrades(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[id] = true
 		record, err := p.load(id)
-		if err != nil || record.Node == nil || !record.UpgradeCapable || !p.online(id) || record.Applied != record.Published {
+		if err != nil || record.Node == nil || !record.UpgradeCapable || nodepolicy.NodeRepository(record.UpgradeRepository) != nodepolicy.NodeRepository(p.releaseRepository) || !p.online(id) || record.Applied != record.Published {
 			http.Error(w, "All selected nodes must support upgrades and have an applied policy.", http.StatusConflict)
 			return
 		}
@@ -113,7 +113,7 @@ func (p *exitPolicies) startUpgrades(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not create upgrade.", http.StatusInternalServerError)
 		return
 	}
-	queue := upgradeQueue{Target: nodepolicy.Upgrade{ID: hex.EncodeToString(random[:]), Version: request.Version, Digest: request.Digest}, Nodes: request.Nodes}
+	queue := upgradeQueue{Target: nodepolicy.Upgrade{ID: hex.EncodeToString(random[:]), Version: request.Version, Digest: request.Digest, Repository: p.releaseRepository}, Nodes: request.Nodes}
 	err = p.saveUpgrades(queue)
 	if err != nil {
 		http.Error(w, "Could not save upgrade queue.", http.StatusServiceUnavailable)
@@ -137,8 +137,9 @@ func (p *exitPolicies) upgradePolicy(id string, record registeredExit, receipt s
 		queue.Completed++
 		return nil, p.saveUpgrades(queue)
 	}
-	if !record.UpgradeCapable {
-		return nil, nil
+	if !record.UpgradeCapable || nodepolicy.NodeRepository(record.UpgradeRepository) != nodepolicy.NodeRepository(queue.Target.Repository) {
+		queue.Failed = true
+		return nil, p.saveUpgrades(queue)
 	}
 	return &queue.Target, nil
 }

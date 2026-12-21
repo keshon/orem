@@ -58,6 +58,9 @@ or use `down` to stop this project's containers.
 | `TRAEFIK_IMAGE` | Bundled Traefik image; version default lives in Compose and the helper |
 | `ROUTE_ACCESS` | Enables editing per-user route restrictions after [authenticated ingress](relays.md#authenticated-transport) is ready; defaults to `off` |
 | `TZ` | Container timezone, default `Europe/Moscow` in the helper |
+| `OREM_NODE_IMAGE` | Trusted upgrade image repository, without a tag or digest. Defaults to `ghcr.io/keshon/orem-node`. |
+| `OREM_REGISTRY_USERNAME`, `OREM_REGISTRY_PASSWORD` | Optional controller credentials for reading a private registry. |
+| `OREM_REGISTRY_TOKEN_HOST` | Explicit trusted Bearer token endpoint host when different from the registry. |
 
 Bundled mode requires the default entrypoint names. Image and plugin build pins
 live in `Dockerfile`. This stack supports one hostname and multiple named users.

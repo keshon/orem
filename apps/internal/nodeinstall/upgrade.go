@@ -55,9 +55,9 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 		return err
 	}
 	defer lock.Close()
-	image := nodepolicy.NodeImage + ":" + version
+	image := nodepolicy.NodeRepository(registration.UpgradeRepository) + ":" + version
 	if digest != "" {
-		image = nodepolicy.NodeImage + "@" + digest
+		image = nodepolicy.NodeRepository(registration.UpgradeRepository) + "@" + digest
 	}
 	err = run(ctx, "docker", "pull", image)
 	if err != nil {
@@ -121,6 +121,9 @@ func ScheduleUpgrade(ctx context.Context, registration nodes.Registration, softw
 	if !upgrade.Valid() {
 		return errors.New("invalid signed upgrade")
 	}
+	if nodepolicy.NodeRepository(upgrade.Repository) != nodepolicy.NodeRepository(registration.UpgradeRepository) {
+		return publishUpgradeResult(registration, upgrade, "failed")
+	}
 	receipt := savedUpgradeResult(registration, upgrade)
 	if receipt != "" {
 		if receipt == "ok" && softwareVersion != upgrade.Version {
@@ -138,7 +141,11 @@ func ScheduleUpgrade(ctx context.Context, registration nodes.Registration, softw
 		return nil
 	}
 	// A fixed unit serializes duplicate polls until the worker exits.
-	return run(ctx, "systemd-run", "--collect", "--unit", unit, executable, "upgrade-worker", registration.ID, upgrade.ID, upgrade.Version, upgrade.Digest)
+	args := []string{"--collect", "--unit", unit, executable, "upgrade-worker", registration.ID, upgrade.ID, upgrade.Version, upgrade.Digest}
+	if upgrade.Repository != "" {
+		args = append(args, upgrade.Repository)
+	}
+	return run(ctx, "systemd-run", args...)
 }
 
 func UpgradeStatus(registration nodes.Registration) string {
@@ -156,6 +163,9 @@ func UpgradeWorker(id string, upgrade nodepolicy.Upgrade) error {
 	registration, _, err := installedRegistration(id)
 	if err != nil {
 		return err
+	}
+	if nodepolicy.NodeRepository(upgrade.Repository) != nodepolicy.NodeRepository(registration.UpgradeRepository) {
+		return errors.New("upgrade repository is not trusted")
 	}
 	if savedUpgradeResult(registration, upgrade) != "" {
 		return nil

@@ -15,7 +15,7 @@
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=node-upgrades" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=published-releases" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=registry-releases" defer></script>
 </head>
 <body>
 
@@ -210,7 +210,7 @@
     <p id="upgrade-progress" role="status"></p>
     <div class="route-form-fields">
       <label>Release<select id="upgrade-version" required><option value="">Loading releases…</option></select></label>
-      <label>Image digest<input id="upgrade-digest" readonly spellcheck="false" placeholder="Resolved from GHCR"></label>
+      <label>Image digest<input id="upgrade-digest" readonly spellcheck="false" placeholder="Resolved from registry"></label>
       <p class="heading-note upgrade-note">Updates run in the background. You can close this dialog at any time.</p>
       <fieldset class="route-next"><legend>Nodes (updated sequentially)</legend><div class="route-next-options" id="upgrade-nodes"></div></fieldset>
     </div>

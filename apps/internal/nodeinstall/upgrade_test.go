@@ -114,3 +114,12 @@ func TestCompletedUpgradeIsNotReplayedAfterControllerRestore(t *testing.T) {
 		t.Fatalf("obsolete target was not rejected: %v", err)
 	}
 }
+
+func TestUpgradeRejectsForeignRepository(t *testing.T) {
+	registration := nodes.Registration{ID: "exit", StateDir: t.TempDir(), UpgradeRepository: "registry.example.com/orem/node"}
+	target := nodepolicy.Upgrade{ID: strings.Repeat("a", 32), Version: strings.Repeat("b", 40), Digest: "sha256:" + strings.Repeat("c", 64), Repository: "docker.io/example/orem-node"}
+	err := ScheduleUpgrade(context.Background(), registration, "dev", target)
+	if err != nil || UpgradeStatus(registration) != target.ID+":failed" {
+		t.Fatalf("foreign repository was not rejected: %v", err)
+	}
+}

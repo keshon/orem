@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
@@ -54,6 +55,7 @@ func Run(args []string) error {
 	enrollmentURL := flags.String("relay-enrollment-url", "", "public HTTPS relay enrollment endpoint")
 	gateway := flags.String("relay-gateway", "", "shared relay gateway host and port")
 	gatewayName := flags.String("relay-gateway-name", "", "gateway certificate DNS name")
+	nodeImage := flags.String("node-image", os.Getenv("OREM_NODE_IMAGE"), "trusted node image repository")
 	relayImage := flags.String("relay-image", "", "registry image for enrolled relays")
 	relayArchive := flags.String("relay-image-archive", "", "optional HTTPS Docker image archive")
 	relayArchiveHash := flags.String("relay-image-sha256", "", "optional SHA-256 of the Docker image archive")
@@ -63,6 +65,12 @@ func Run(args []string) error {
 		return err
 	}
 
+	if *nodeImage != "" && !nodepolicy.ValidRepository(*nodeImage) {
+		return errors.New("invalid node image repository")
+	}
+	if *nodeImage == nodepolicy.DefaultNodeImage {
+		*nodeImage = ""
+	}
 	rootPath, err := filepath.Abs(*root)
 	if err != nil {
 		return err
@@ -89,6 +97,9 @@ func Run(args []string) error {
 	exits, err := configureExitPolicies(rootPath, *exitSigner, *publicHost)
 	if err != nil {
 		return err
+	}
+	if exits != nil {
+		exits.releaseRepository = *nodeImage
 	}
 	app := &panel{root: rootPath, enrollment: enrollment, exits: exits}
 	server := &http.Server{
@@ -147,8 +158,8 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	if p.exits != nil {
 		mux.HandleFunc("GET /setup/exits", p.exits.list)
 		mux.HandleFunc("GET /setup/upgrades", p.exits.getUpgrades)
-		mux.HandleFunc("GET /setup/releases", listPublishedVersions)
-		mux.HandleFunc("GET /setup/releases/{version}", getPublishedDigest)
+		mux.HandleFunc("GET /setup/releases", p.exits.listPublishedVersions)
+		mux.HandleFunc("GET /setup/releases/{version}", p.exits.getPublishedDigest)
 		mux.HandleFunc("POST /setup/upgrades", p.exits.startUpgrades)
 		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
 		mux.HandleFunc("POST /setup/nodes/{id}", p.registerNode)

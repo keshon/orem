@@ -32,18 +32,19 @@ import (
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type exitPolicies struct {
-	mu             sync.Mutex
-	dir            string
-	registry       string
-	publicHost     string
-	key            ed25519.PrivateKey
-	probeKey       []byte
-	traffic        *telemetry.Ledger
-	staged         *stagedReconnect
-	recovering     map[string]bool
-	policyRecovery map[string]bool
-	seen           map[string]time.Time
-	retiring       map[string]bool
+	releaseRepository string
+	mu                sync.Mutex
+	dir               string
+	registry          string
+	publicHost        string
+	key               ed25519.PrivateKey
+	probeKey          []byte
+	traffic           *telemetry.Ledger
+	staged            *stagedReconnect
+	recovering        map[string]bool
+	policyRecovery    map[string]bool
+	seen              map[string]time.Time
+	retiring          map[string]bool
 }
 
 const nodeFreshness = 45 * time.Second
@@ -81,6 +82,7 @@ type registeredExit struct {
 	ProtocolSwitches     bool   `json:"protocolSwitches,omitempty"`
 	SoftwareVersion      string `json:"softwareVersion,omitempty"`
 	UpgradeCapable       bool   `json:"upgradeCapable,omitempty"`
+	UpgradeRepository    string `json:"upgradeRepository,omitempty"`
 	ListenerExits        map[uint16]string
 	PublishedListeners   map[uint16]string
 }
@@ -284,7 +286,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 			status.GatewayName = record.Node.GatewayName
 			status.Protocols = record.Protocols
 			status.SoftwareVersion = record.SoftwareVersion
-			status.UpgradeCapable = record.UpgradeCapable
+			status.UpgradeCapable = record.UpgradeCapable && nodepolicy.NodeRepository(record.UpgradeRepository) == nodepolicy.NodeRepository(p.releaseRepository)
 		}
 		status.Pending = record.Applied != record.Published
 		if record.Relay != nil {
@@ -534,7 +536,13 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 		if !nodepolicy.ValidVersion(software) && software != "dev" {
 			software = ""
 		}
-		upgradeChanged = record.UpgradeCapable != capable || record.SoftwareVersion != software
+		repository := r.Header.Get("X-OREM-Upgrade-Repository")
+		if repository != "" && !nodepolicy.ValidRepository(repository) {
+			capable = false
+			repository = ""
+		}
+		upgradeChanged = record.UpgradeCapable != capable || record.SoftwareVersion != software || record.UpgradeRepository != repository
+		record.UpgradeRepository = repository
 		record.UpgradeCapable, record.SoftwareVersion = capable, software
 		var upgradeErr error
 		snapshot.Upgrade, upgradeErr = p.upgradePolicy(id, record, r.Header.Get("X-OREM-Upgrade-Status"))

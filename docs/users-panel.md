@@ -46,7 +46,7 @@ replacement on spare ports while preserving the route ID and subscription URL.
 ### Update nodes
 
 Open **Setup → Updates** to select registered native nodes and choose a published
-release from GHCR. Setup resolves the node image digest automatically.
+release from the configured container registry (GHCR by default). Setup resolves the node image digest automatically.
 The dialog displays the installed short SHA, queue progress and per-node result.
 Select one node or several. The controller updates one at a time, places its
 own native exit last, and stops on a failed activation. The queue survives a
