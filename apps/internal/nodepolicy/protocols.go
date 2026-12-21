@@ -21,3 +21,6 @@ type Engine struct {
 	RealityPrivate  string     `json:"realityPrivate"`
 	ShortID         string     `json:"shortId"`
 }
+
+// Enabled reports whether this plan owns any protocol listeners.
+func (e Engine) Enabled() bool { return e.RealityPort != 0 || e.TrojanPort != 0 || e.HysteriaPort != 0 }

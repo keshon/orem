@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func ServeIssuer(listen string, signer Signer, store enrollment.Store, lifetime time.Duration, rotation, exitPolicy string) error {
+func ServeIssuer(listen string, signer Signer, store enrollment.Store, lifetime time.Duration, rotation string, exitPolicy nodepolicy.InstalledPolicy) error {
 	if listen == "" || store == "" || lifetime < time.Minute || lifetime > 90*24*time.Hour {
 		return errors.New("issuer requires a private listener, enrollment state and certificate lifetime from one minute to 90 days")
 	}
@@ -24,8 +24,8 @@ func ServeIssuer(listen string, signer Signer, store enrollment.Store, lifetime 
 	mux := http.NewServeMux()
 	var peerWrites sync.Mutex
 	mux.HandleFunc("POST /enroll", issuerHandler(signer, store, lifetime, false, rotation, exitPolicy, &peerWrites))
-	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true, rotation, "", nil))
-	if exitPolicy != "" {
+	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true, rotation, nodepolicy.InstalledPolicy{}, nil))
+	if exitPolicy.Dir != "" {
 		mux.HandleFunc("POST /invite/{route}", relayControl(exitPolicy, store, "invite", &peerWrites))
 		mux.HandleFunc("POST /replace/{route}", relayControl(exitPolicy, store, "replace", &peerWrites))
 		mux.HandleFunc("POST /retire/{route}", relayControl(exitPolicy, store, "retire", &peerWrites))
@@ -38,9 +38,9 @@ func ServeIssuer(listen string, signer Signer, store enrollment.Store, lifetime 
 	return server.ListenAndServe()
 }
 
-func relayControl(dir string, store enrollment.Store, action string, peerWrites *sync.Mutex) http.HandlerFunc {
+func relayControl(policy nodepolicy.InstalledPolicy, store enrollment.Store, action string, peerWrites *sync.Mutex) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		snapshot, err := nodepolicy.Installed(dir)
+		snapshot, err := policy.Read()
 		values := r.Header.Values("Authorization")
 		if err != nil || len(snapshot.RelayControl) != 64 || len(values) != 1 ||
 			subtle.ConstantTimeCompare([]byte(values[0]), []byte("Bearer "+snapshot.RelayControl)) != 1 {
@@ -105,7 +105,7 @@ func relayControl(dir string, store enrollment.Store, action string, peerWrites 
 	}
 }
 
-func issuerHandler(signer Signer, store enrollment.Store, lifetime time.Duration, renew bool, rotation, exitPolicy string, peerWrites *sync.Mutex) http.HandlerFunc {
+func issuerHandler(signer Signer, store enrollment.Store, lifetime time.Duration, renew bool, rotation string, exitPolicy nodepolicy.InstalledPolicy, peerWrites *sync.Mutex) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		pair, err := signer.Load(time.Now())
 		if err != nil {
@@ -120,9 +120,9 @@ func issuerHandler(signer Signer, store enrollment.Store, lifetime time.Duration
 			issuer.Renew(w, r)
 			return
 		}
-		if exitPolicy != "" {
+		if exitPolicy.Dir != "" {
 			issuer.AllowReplacement = func(route string) bool {
-				snapshot, err := nodepolicy.Installed(exitPolicy)
+				snapshot, err := exitPolicy.Read()
 				return err == nil && len(snapshot.RelayControl) == 64 && !slices.Contains(snapshot.RelayRoutes, route)
 			}
 		}

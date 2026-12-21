@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"github.com/keshon/orem/apps/internal/stackstate"
 	"net/netip"
+	"slices"
 	"testing"
 )
 
@@ -29,6 +31,36 @@ func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {
 	}
 	if path.Forwards["first"][0].Target != path.Forwards["second"][0].Bind {
 		t.Fatal("relay chain is disconnected")
+	}
+	for _, test := range []struct {
+		name  string
+		count int
+	}{
+		{"none", 3}, {"vless", 2}, {"trojan", 2}, {"hysteria2", 2}, {"vless,trojan,hysteria2", 0},
+	} {
+		disabled, err := stackstate.ParseDisabledProtocols(test.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		engine := path.ActiveEngine(disabled)
+		if engine.Enabled() != (test.count != 0) || (engine.RealityPort != 0) != disabled.Enabled(stackstate.VLESS) ||
+			(engine.TrojanPort != 0) != disabled.Enabled(stackstate.Trojan) || (engine.HysteriaPort != 0) != disabled.Enabled(stackstate.Hysteria2) {
+			t.Fatal("exit listeners do not match global switches")
+		}
+		for _, id := range []string{"first", "second"} {
+			active := path.ActiveForwards(id, disabled)
+			if len(active) != test.count {
+				t.Fatal("incorrect relay listener count")
+			}
+			for index, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
+				if slices.Contains(active, path.Forwards[id][index]) != disabled.Enabled(protocol) {
+					t.Fatalf("incorrect %s forwarding on %s", protocol, id)
+				}
+			}
+		}
+	}
+	if path.ActiveEngine(0) != path.Engine || !slices.Equal(path.ActiveForwards("first", 0), path.Forwards["first"]) {
+		t.Fatal("toggling changed port reservations")
 	}
 	_, err = PlanProtocols(reservation, caps, map[string]ProtocolPath{"existing": path})
 	if err == nil {

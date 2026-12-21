@@ -88,6 +88,7 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 	if s.Unified {
 		request.Header.Set("X-OREM-Node", "1")
 		request.Header.Set("X-OREM-Protocols", "1")
+		request.Header.Set("X-OREM-Protocol-Switches", "1")
 		request.Header.Set("X-OREM-Link-Key", s.LinkKey)
 	}
 	if s.RelayPort != 0 {

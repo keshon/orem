@@ -31,10 +31,18 @@ func main() {
 	registry := flag.String("registry", ".state/users", "path to the ctl user registry")
 	peers := flag.String("enrollment-state", "", "optional enrolled relay state directory")
 	exitPolicy := flag.String("exit-policy-state", "", "managed exit agent state directory")
+	policyNode := flag.String("exit-policy-node", "", "expected policy node ID")
+	policyKey := flag.String("exit-policy-key", "", "pinned hex Ed25519 public key")
+	policyKeyFile := flag.String("exit-policy-key-file", "", "file containing the pinned hex Ed25519 public key")
+	policyUnified := flag.Bool("exit-policy-unified", false, "read the committed unified node policy")
 	flag.Parse()
 
+	policy, err := nodepolicy.LoadInstalledPolicy(*exitPolicy, *policyNode, *policyKey, *policyKeyFile, *policyUnified)
+	if err != nil {
+		log.Fatal(err)
+	}
 	mux := http.NewServeMux()
-	a := authorizer{registry: *registry, peers: enrollment.Store(*peers), exitPolicy: *exitPolicy}
+	a := authorizer{registry: *registry, peers: enrollment.Store(*peers), exitPolicy: policy}
 	mux.Handle("GET /authorize", a)
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /relay-ready", a.relayReady)
@@ -47,7 +55,7 @@ func main() {
 		MaxHeaderBytes:    8192,
 	}
 
-	err := server.ListenAndServe()
+	err = server.ListenAndServe()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -56,7 +64,7 @@ func main() {
 type authorizer struct {
 	registry   string
 	peers      enrollment.Store
-	exitPolicy string
+	exitPolicy nodepolicy.InstalledPolicy
 }
 
 func (a authorizer) enrolledPeer(ingress string) (enrollment.Peer, bool) {
@@ -80,8 +88,8 @@ func (a authorizer) relayReady(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Naive-Route", peer.Route)
-	if a.exitPolicy != "" {
-		snapshot, err := nodepolicy.Installed(a.exitPolicy)
+	if a.exitPolicy.Dir != "" {
+		snapshot, err := a.exitPolicy.Read()
 		if err == nil && slices.Contains(snapshot.RelayRoutes, peer.Route) {
 			w.Header().Set("X-Naive-Policy-Ready", "true")
 		}
@@ -132,7 +140,7 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		route = peer.Route
-		if a.exitPolicy == "" && !a.publishedRoute(route) {
+		if a.exitPolicy.Dir == "" && !a.publishedRoute(route) {
 			if a.authorizeRouteProbe(route, credentials) {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -146,7 +154,7 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if !allowed && a.exitPolicy == "" {
+	if !allowed && a.exitPolicy.Dir == "" {
 		allowed = a.authorizeRouteProbe(route, credentials)
 	}
 	if !allowed {
@@ -190,8 +198,8 @@ func (a authorizer) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (a authorizer) authorize(credentials []byte, route string, enrolled bool) (bool, error) {
-	if a.exitPolicy != "" {
-		snapshot, err := nodepolicy.Installed(a.exitPolicy)
+	if a.exitPolicy.Dir != "" {
+		snapshot, err := a.exitPolicy.Read()
 		if err != nil {
 			return false, err
 		}

@@ -7,12 +7,12 @@
 <link rel="icon" href="./orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="./panel.css">
+<link rel="stylesheet" href="./panel.css?v=setup-toolbar-2">
 <link rel="stylesheet" href="./topology.css">
 <script src="./relay-command.js" defer></script>
 <script src="./topology-camera.js" defer></script>
-<script src="./topology.js" defer></script>
-<script src="./panel.js" defer></script>
+<script src="./topology.js?v=setup-toolbar" defer></script>
+<script src="./panel.js?v=setup-toolbar-2" defer></script>
 </head>
 <body>
 
@@ -88,11 +88,36 @@
     <h1 id="setup-title">Setup</h1>
     <section class="panel topology-panel" aria-label="Topology">
       <div class="topology-toolbar">
-        <button class="btn primary" type="button" id="add-node" aria-haspopup="dialog" disabled>Add node</button>
-        <button class="btn" type="button" id="compose-route" disabled>Add route</button>
-        <button class="btn" type="button" id="add-exit-route" aria-haspopup="dialog" hidden>Add direct route</button>
-        <button class="btn" type="button" id="refresh-exits" hidden>Refresh node status</button>
-        <button class="btn" type="button" id="test-routes" aria-live="polite">Test routes</button>
+        <details class="node-actions-menu toolbar-dropdown" id="add-menu" name="setup-toolbar">
+          <summary class="btn primary"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Add <svg class="i dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="node-actions-list toolbar-menu">
+            <button type="button" id="add-node" aria-haspopup="dialog" disabled>Add node</button>
+            <button type="button" id="compose-route" disabled>Add route</button>
+            <button type="button" id="add-exit-route" aria-haspopup="dialog" hidden>Add direct route</button>
+          </div>
+        </details>
+        <details class="node-actions-menu toolbar-dropdown" id="check-menu" name="setup-toolbar">
+          <summary class="btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8a8 8 0 0 0-13-3L4 8m0-4v4h4m-4 8a8 8 0 0 0 13 3l3-3m0 4v-4h-4"/></svg><span id="check-menu-label" aria-live="polite">Check</span><svg class="i dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="node-actions-list toolbar-menu">
+            <button type="button" id="refresh-exits" hidden>Refresh node status</button>
+            <button type="button" id="test-routes">Test routes</button>
+          </div>
+        </details>
+        <details class="node-actions-menu toolbar-dropdown" id="protocols-menu" name="setup-toolbar">
+          <summary class="btn">Protocols<span class="protocol-pending-dot" hidden aria-label="Policy changes pending"></span><svg class="i dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <form id="protocol-switches" class="node-actions-list toolbar-menu protocol-menu" aria-label="Global protocols">
+            <p class="protocol-menu-hint">NaiveProxy always enabled</p>
+            <div class="protocol-switch-options">
+              <label><input type="checkbox" value="vless" checked disabled> VLESS REALITY</label>
+              <label><input type="checkbox" value="trojan" checked disabled> Trojan</label>
+              <label><input type="checkbox" value="hysteria2" checked disabled> Hysteria 2</label>
+            </div>
+            <div class="protocol-menu-footer">
+              <p id="protocol-switch-status" class="protocol-switch-status" role="status"></p>
+              <button class="btn primary sm" type="submit" disabled>Apply</button>
+            </div>
+          </form>
+        </details>
         <div class="graph-draft" id="graph-draft" hidden>
           <div class="graph-draft-path">
             <ol class="route-path" id="graph-draft-hops" aria-label="Draft path"></ol>
@@ -234,8 +259,8 @@
       <div id="unified-exit-fields" class="route-form-fields" hidden>
         <label>Exit hostname<input id="unified-exit-host" placeholder="exit.example.com" autocomplete="off"></label>
         <label>Ingress<select id="unified-exit-ingress"><option value="">Dedicated Caddy</option><option value="traefik">Existing Traefik</option></select></label>
+        <label>Existing HTTPS frontend<input id="unified-web-upstream" type="url" placeholder="https://192.168.1.10" autocomplete="off"></label>
         <div id="unified-master-fields" class="route-form-fields" hidden>
-          <label>Existing HTTPS frontend<input id="unified-web-upstream" type="url" placeholder="https://192.168.1.10" autocomplete="off"></label>
           <label>Legacy stack directory<input id="unified-legacy-root" placeholder="/opt/orem-old" autocomplete="off"></label>
         </div>
         <label>Exit relay gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>

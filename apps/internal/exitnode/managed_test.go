@@ -40,6 +40,13 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	if !strings.Contains(string(caddy), "https://exit.example.com:9445") || !strings.Contains(string(caddy), "respond @connect 405") {
 		t.Fatal("REALITY fallback must reject proxy CONNECT")
 	}
+	if !strings.Contains(string(caddy), "http://:9446 {\n bind 127.0.0.1\n import cover_web") ||
+		!strings.Contains(string(caddy), "servers 127.0.0.1:9446 {\n  protocols h1 h2c") {
+		t.Fatal("Trojan and Hysteria must use a private HTTP fallback")
+	}
+	if !strings.Contains(string(caddy), "respond @control 404") || strings.Count(string(caddy), "import cover_web") != 2 {
+		t.Fatal("both fallback listeners must reject private control routes")
+	}
 	egress, err := os.ReadFile(filepath.Join(dir, "egress.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -49,28 +56,38 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	}
 
 	binary := os.Getenv("OREM_TEST_CADDY")
-	if binary == "" {
-		return
+	validate := func(t *testing.T) {
+		t.Helper()
+		if binary == "" {
+			return
+		}
+		cmd := exec.Command(binary, "validate", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("Caddy validation: %v\n%s", err, output)
+		}
 	}
-	cmd := exec.Command(binary, "validate", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("Caddy validation: %v\n%s", err, output)
-	}
-	runtime.entry = ingress.Config{Bridge: "172.18.0.1"}
+	validate(t)
 	runtime.registration.WebUpstream = "https://172.18.0.2:443"
-	err = runtime.writeConfigs(dir)
-	if err != nil {
-		t.Fatal(err)
+	for _, entry := range []ingress.Config{{}, {Bridge: "172.18.0.1"}} {
+		runtime.entry = entry
+		err = runtime.writeConfigs(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		caddy, err = os.ReadFile(filepath.Join(dir, "Caddyfile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(caddy), `reverse_proxy "https://172.18.0.2:443"`) != 1 ||
+			strings.Count(string(caddy), "import exit_web") != 2 || strings.Contains(string(caddy), `respond "Welcome"`) {
+			t.Fatal("public site and fallback handlers must share the configured website")
+		}
+		if !strings.Contains(string(caddy), "header_up X-Forwarded-Proto https") || !strings.Contains(string(caddy), `header_up X-Forwarded-Host "exit.example.com"`) {
+			t.Fatal("the site must see the external HTTPS origin through cleartext fallback")
+		}
+		validate(t)
 	}
-	cmd = exec.Command(binary, "validate", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir)
-	output, err = cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("Caddy Traefik validation: %v\n%s", err, output)
-	}
-
 }

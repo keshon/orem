@@ -22,6 +22,7 @@ import (
 
 	"github.com/keshon/orem/apps/internal/alerts"
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/transport"
 )
 
@@ -54,6 +55,10 @@ func Run(args []string) error {
 	signerKey := flags.String("signer-key", "", "local issuer private key (renew-gateway mode)")
 	activeSigner := flags.String("active-signer", "", "optional atomic PEM containing the active CA certificate and key")
 	exitPolicy := flags.String("exit-policy-state", "", "managed exit state authorizing relay control")
+	policyNode := flags.String("exit-policy-node", "", "expected policy node ID")
+	policyKey := flags.String("exit-policy-key", "", "pinned hex Ed25519 public key")
+	policyKeyFile := flags.String("exit-policy-key-file", "", "file containing the pinned hex Ed25519 public key")
+	policyUnified := flags.Bool("exit-policy-unified", false, "read the committed unified node policy")
 	force := flags.Bool("force-renew", false, "renew a gateway certificate immediately (rotation)")
 	err := flags.Parse(args)
 	if err != nil {
@@ -81,7 +86,11 @@ func Run(args []string) error {
 	case "renew-gateway":
 		return gateway.Renew(*cert, *key, signer, *serverName, *lifetime, *force)
 	case "issuer":
-		return gateway.ServeIssuer(*listen, gateway.Signer{Cert: *cert, Key: *key, Active: *activeSigner}, store, *lifetime, *rotation, *exitPolicy)
+		policy, err := nodepolicy.LoadInstalledPolicy(*exitPolicy, *policyNode, *policyKey, *policyKeyFile, *policyUnified)
+		if err != nil {
+			return err
+		}
+		return gateway.ServeIssuer(*listen, gateway.Signer{Cert: *cert, Key: *key, Active: *activeSigner}, store, *lifetime, *rotation, policy)
 	case "managed":
 		if *limit < 1 || os.Getenv("NODE_POLICY_URL") == "" || os.Getenv("NODE_POLICY_LISTEN_PORTS") == "" {
 			return errors.New("managed mode requires a policy source, explicit listener ports and a positive connection limit")

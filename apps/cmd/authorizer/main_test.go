@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -83,7 +85,11 @@ func TestRelayReadinessRequiresInstalledPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := t.TempDir()
-	a := authorizer{exitPolicy: state, peers: peers}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := authorizer{exitPolicy: nodepolicy.InstalledPolicy{Dir: state, Node: "exit-b", Key: public}, peers: peers}
 	request := httptest.NewRequest(http.MethodGet, "/relay-ready", nil)
 	request.Header.Set("X-Naive-Ingress", "enrolled:"+address.String())
 	request.Header.Set("X-Naive-Probe-Key", peer.Key)
@@ -96,10 +102,6 @@ func TestRelayReadinessRequiresInstalledPolicy(t *testing.T) {
 		}
 	}
 	check("")
-	public, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
 	snapshot := nodepolicy.Snapshot{Node: "exit-b", RelayRoutes: []string{route}}
 	signed, _, err := nodepolicy.UpdateSnapshot(filepath.Join(state, "candidate"), snapshot, private)
 	if err != nil {
@@ -110,6 +112,137 @@ func TestRelayReadinessRequiresInstalledPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("true")
+	err = os.WriteFile(filepath.Join(state, "node-policy.json"), []byte(`{"payload":"e30=","signature":""}`), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("")
+}
+
+func TestAuthorizationVerifiesInstalledPolicy(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, otherKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const node = "exit-b"
+	login := "u" + strings.Repeat("a", 16)
+	password := strings.Repeat("b", 64)
+	registry := "user:" + login + ":" + password + ":enabled:::direct\n"
+	signed, err := nodepolicy.Sign(node, 1, []byte(registry), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongNode, err := nodepolicy.Sign("exit-other", 1, []byte(registry), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKey, err := nodepolicy.Sign(node, 1, []byte(registry), otherKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Payload   json.RawMessage `json:"payload"`
+		Signature []byte          `json:"signature"`
+	}
+	err = json.Unmarshal(signed, &envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload nodepolicy.Snapshot
+	err = json.Unmarshal(envelope.Payload, &payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload.Version++
+	envelope.Payload, err = json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modifiedPayload, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = json.Unmarshal(signed, &envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope.Signature[0] ^= 1
+	tampered, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	keyPath := filepath.Join(t.TempDir(), "public.key")
+	err = os.WriteFile(keyPath, []byte(hex.EncodeToString(public)+"\n"), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := nodepolicy.LoadInstalledPolicy(state, node, "", keyPath, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := authorizer{exitPolicy: policy}
+	check := func(t *testing.T, wantAuth, wantHealth int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/authorize", nil)
+		req.SetBasicAuth(login, password)
+		req.Header.Set("X-Naive-Ingress", "direct")
+		response := httptest.NewRecorder()
+		a.ServeHTTP(response, req)
+		if response.Code != wantAuth {
+			t.Fatalf("authorization status %d, want %d", response.Code, wantAuth)
+		}
+		response = httptest.NewRecorder()
+		a.health(response, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		if response.Code != wantHealth {
+			t.Fatalf("health status %d, want %d", response.Code, wantHealth)
+		}
+	}
+	// An uncommitted policy cannot authorize traffic, even before the enrollment marker exists.
+	err = nodepolicy.WritePrivate(filepath.Join(state, "node-policy.json"), signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, http.StatusServiceUnavailable, http.StatusServiceUnavailable)
+	for _, test := range []struct {
+		name string
+		data []byte
+		want int
+	}{
+		{"valid", signed, http.StatusNoContent},
+		{"tampered", tampered, http.StatusServiceUnavailable},
+		{"modified-payload", modifiedPayload, http.StatusServiceUnavailable},
+		{"wrong-node", wrongNode, http.StatusServiceUnavailable},
+		{"wrong-key", wrongKey, http.StatusServiceUnavailable},
+		{"malformed", []byte("{}"), http.StatusServiceUnavailable},
+		{"restored", signed, http.StatusNoContent},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := nodepolicy.WritePrivate(filepath.Join(state, "node-active.json"), test.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, test.want, test.want)
+		})
+	}
+	// Legacy exits have a single installed snapshot rather than a staged and committed pair.
+	a.exitPolicy.Unified = false
+	check(t, http.StatusNoContent, http.StatusNoContent)
+	revokedRegistry := strings.Replace(registry, ":enabled:", ":disabled:", 1) +
+		"other:u" + strings.Repeat("c", 16) + ":" + strings.Repeat("d", 64) + ":enabled:::direct\n"
+	revoked, err := nodepolicy.Sign(node, 2, []byte(revokedRegistry), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = nodepolicy.WritePrivate(filepath.Join(state, "node-policy.json"), revoked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, http.StatusForbidden, http.StatusNoContent)
 }
 
 func TestAuthorizationReadsPublishedRegistry(t *testing.T) {

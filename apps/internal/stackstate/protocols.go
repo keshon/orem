@@ -5,9 +5,99 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
+
+// DisabledProtocols is zero for the historical all-enabled configuration.
+type DisabledProtocols uint8
+
+const (
+	disableReality DisabledProtocols = 1 << iota
+	disableTrojan
+	disableHysteria
+)
+
+func (d DisabledProtocols) Enabled(protocol Protocol) bool {
+	switch protocol {
+	case VLESS:
+		return d&disableReality == 0
+	case Trojan:
+		return d&disableTrojan == 0
+	case Hysteria2:
+		return d&disableHysteria == 0
+	default:
+		return true
+	}
+}
+
+func (d DisabledProtocols) List() []Protocol {
+	disabled := []Protocol{}
+	for _, protocol := range []Protocol{VLESS, Trojan, Hysteria2} {
+		if !d.Enabled(protocol) {
+			disabled = append(disabled, protocol)
+		}
+	}
+	return disabled
+}
+
+func ParseDisabledProtocols(value string) (DisabledProtocols, error) {
+	var disabled DisabledProtocols
+	if value == "none" {
+		return disabled, nil
+	}
+	for _, name := range strings.Split(value, ",") {
+		var flag DisabledProtocols
+		switch Protocol(name) {
+		case VLESS:
+			flag = disableReality
+		case Trojan:
+			flag = disableTrojan
+		case Hysteria2:
+			flag = disableHysteria
+		default:
+			return 0, errors.New("invalid disabled protocol")
+		}
+		if disabled&flag != 0 {
+			return 0, errors.New("duplicate disabled protocol")
+		}
+		disabled |= flag
+	}
+	return disabled, nil
+}
+
+func parseProtocolSwitches(raw string) (DisabledProtocols, error) {
+	var disabled DisabledProtocols
+	found := false
+	for line := range strings.SplitSeq(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "#" || fields[1] != "disabled-protocols" {
+			continue
+		}
+		if found || len(fields) != 3 {
+			return 0, errors.New("invalid global protocol configuration")
+		}
+		var err error
+		disabled, err = ParseDisabledProtocols(fields[2])
+		if err != nil {
+			return 0, err
+		}
+		found = true
+	}
+	return disabled, nil
+}
+
+func ReadProtocolSwitches(path string) (DisabledProtocols, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return parseProtocolSwitches(string(raw))
+}
 
 // ProtocolProfiles holds the verified public ingress parameters of a route.
 type ProtocolProfiles struct {

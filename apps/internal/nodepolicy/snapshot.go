@@ -214,36 +214,42 @@ func equalOption[T comparable](a, b *T) bool {
 	return *a == *b
 }
 
-// Installed reads the snapshot already verified by the managed exit agent.
-// Consumers mount the agent's state directory read-only.
-func Installed(dir string) (Snapshot, error) {
-	var snapshot Snapshot
-	// Unified nodes publish a single active snapshot for all local readers.
-	// Legacy registry-only exits retain their original file format.
+// InstalledPolicy pins the identity and publication mode of a local policy reader.
+type InstalledPolicy struct {
+	Dir     string
+	Node    string
+	Key     ed25519.PublicKey
+	Unified bool
+}
+
+func LoadInstalledPolicy(dir, node, key, keyFile string, unified bool) (InstalledPolicy, error) {
+	if dir == "" && node == "" && key == "" && keyFile == "" && !unified {
+		return InstalledPolicy{}, nil
+	}
+	if dir == "" || !nodeName.MatchString(node) || (key == "") == (keyFile == "") {
+		return InstalledPolicy{}, errors.New("installed policy requires a state directory, node ID and public key")
+	}
+	if keyFile != "" {
+		raw, err := os.ReadFile(keyFile)
+		if err != nil {
+			return InstalledPolicy{}, err
+		}
+		key = strings.TrimSpace(string(raw))
+	}
+	public, err := hex.DecodeString(key)
+	if err != nil || len(public) != ed25519.PublicKeySize {
+		return InstalledPolicy{}, errors.New("invalid installed policy public key")
+	}
+	return InstalledPolicy{Dir: dir, Node: node, Key: ed25519.PublicKey(public), Unified: unified}, nil
+}
+
+// Read verifies the committed policy on every access. The mode is pinned at startup.
+func (p InstalledPolicy) Read() (Snapshot, error) {
 	name := "node-policy.json"
-	_, err := os.Stat(filepath.Join(dir, "node-enrolled"))
-	if err == nil {
+	if p.Unified {
 		name = "node-active.json"
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return snapshot, err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		return snapshot, err
-	}
-	if len(data) > MaxSnapshot {
-		return snapshot, errors.New("installed policy exceeds the size limit")
-	}
-	var signed signedSnapshot
-	err = json.Unmarshal(data, &signed)
-	if err != nil {
-		return snapshot, err
-	}
-	err = json.Unmarshal(signed.Payload, &snapshot)
-	if err != nil || snapshot.Version == 0 || !nodeName.MatchString(snapshot.Node) {
-		return Snapshot{}, errors.New("invalid installed policy")
-	}
-	return snapshot, nil
+	return ReadVerified(filepath.Join(p.Dir, name), p.Node, p.Key)
 }
 
 func verify(data []byte, node string, key ed25519.PublicKey) (Snapshot, error) {

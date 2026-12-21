@@ -128,6 +128,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("GET /setup/health", p.healthStatus)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
+	mux.HandleFunc("POST /setup/protocols", p.saveProtocolSwitches)
 	mux.HandleFunc("POST /setup/user-routes/{name}", p.availableUserRoutes)
 	probeSlot := make(chan struct{}, 1)
 	mux.HandleFunc("POST /setup/routes/{id}/latency", func(w http.ResponseWriter, r *http.Request) {
@@ -304,6 +305,14 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 		statuses, err = p.exits.statuses()
 		topology.NodeRegistration = true
 		topology.NodeStatusUnavailable = err != nil
+		for _, status := range statuses {
+			if status.ProtocolPending {
+				topology.ProtocolPending = append(topology.ProtocolPending, status.ID)
+			}
+			if status.ProtocolUpgrade {
+				topology.ProtocolUpgrade = append(topology.ProtocolUpgrade, status.ID)
+			}
+		}
 	}
 	topology.Nodes = topology.nodes(statuses)
 	p.healthMu.Lock()

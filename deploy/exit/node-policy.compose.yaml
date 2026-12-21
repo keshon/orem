@@ -1,5 +1,8 @@
 services:
   auth:
+    command: [-listen, ":8081", -enrollment-state, /state/relay-enrollment, -exit-policy-state, /state, -exit-policy-node, "${EXIT_NODE_ID:?}", -exit-policy-key-file, /policy/public.key]
+    volumes:
+      - ./data/node-policy/public.key:/policy/public.key:ro
     depends_on:
       exit-node:
         condition: service_healthy

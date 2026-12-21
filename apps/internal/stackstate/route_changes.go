@@ -25,6 +25,9 @@ func (c Catalog) Topology() string {
 		}
 		fmt.Fprintln(&out)
 	}
+	if c.Disabled != 0 {
+		fmt.Fprintf(&out, "@disabled-protocols\t%d\n", c.Disabled)
+	}
 	for _, v := range c.Labels {
 		fmt.Fprintf(&out, "@label\t%s\t%s\n", v.Key, v.Value)
 	}
@@ -69,6 +72,19 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	var lines []string
 	if c.raw != "" {
 		lines = strings.Split(strings.TrimSuffix(c.raw, "\n"), "\n")
+	}
+	if action == "protocol-switches" {
+		if len(args) != 1 {
+			return "", errors.New("expected disabled protocols")
+		}
+		if _, err := ParseDisabledProtocols(args[0]); err != nil {
+			return "", err
+		}
+		lines = slices.DeleteFunc(lines, func(line string) bool {
+			fields := strings.Fields(line)
+			return len(fields) >= 2 && fields[0] == "#" && fields[1] == "disabled-protocols"
+		})
+		return c.candidate(append(lines, "# disabled-protocols "+args[0]))
 	}
 	if action == "plan-reconnect" || action == "commit-reconnect" {
 		return c.reconnect(lines, args)

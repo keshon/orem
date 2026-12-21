@@ -220,7 +220,7 @@ relay_subscription=$(sh ctl user subscription mom)
 printf '%s\n' '# relay-transports remote-relay 29443 29444 29445' >> .state/routes.conf
 [ "$(sh ctl user subscription mom)" = "$relay_subscription" ] || fail 'Upgrade changed the subscription URL'
 printf '%s\n' "${relay_subscription##*/}" | sh ctl subscription-feed > "$work/relay-feed"
-grep -Fxq "$(cat "$work/remote-link")" "$work/relay-feed" || fail 'Upgrade lost the NaiveProxy relay profile'
+sed 's/#.*//' "$work/relay-feed" | grep -Fxq "$(sed 's/#.*//' "$work/remote-link")" || fail 'Upgrade lost the NaiveProxy relay profile'
 if grep -Evq '^naive\+https://' "$work/relay-feed"; then fail 'Subscription exported a retired profile'; fi
 reject route create-to missing 'Missing exit' other 192.0.2.41
 reject route create local-chain 'Conflicting upstreams' 192.0.2.41 192.0.2.40

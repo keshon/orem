@@ -32,6 +32,10 @@ from ctl_fixture import prepare_ctl
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def destinations(links):
+    return [(link.decode() if isinstance(link, bytes) else link).split("#", 1)[0] for link in links]
+
+
 def tls_context(alpn):
     ctx = ssl._create_unverified_context()  # The fixtures use Caddy's local CA.
     ctx.set_alpn_protocols([alpn])
@@ -220,7 +224,7 @@ def exercise_route_policy(directory, shell, panel, entries, origin, udp, process
     feed = urlsplit(stack("user", "subscription", "temporary")).path
     before = stack("user", "link", "temporary").splitlines()
     assert len(before) == len(entries)
-    assert base64.b64decode(call("GET", feed)[1]).decode().splitlines() == before
+    assert destinations(base64.b64decode(call("GET", feed)[1]).decode().splitlines()) == destinations(before)
     with contextlib.ExitStack() as resources:
         connections = {}
         for route, port in entries.items():
@@ -247,7 +251,7 @@ def exercise_route_policy(directory, shell, panel, entries, origin, udp, process
         links = stack("user", "link", "temporary").splitlines()
         assert len(links) == len(before) - 1
         assert not (directory / "clients/temporary/share-link-route-chain.txt").exists()
-        assert base64.b64decode(call("GET", feed)[1]).decode().splitlines() == links
+        assert destinations(base64.b64decode(call("GET", feed)[1]).decode().splitlines()) == destinations(links)
         reject_pair(connections["chain"])
         stale = Proxy(entries["chain"])
         resources.callback(stale.socket.close)
@@ -424,7 +428,7 @@ def exercise(directory, sh, direct, relay, parallel, chain, tail, origin, udp, a
             assert response.status == 200
             assert response.getheader("Cache-Control") == "no-store"
             message = response.read()
-        assert base64.b64decode(message, validate=True).splitlines() == stack("user", "link", username).splitlines()
+        assert destinations(base64.b64decode(message, validate=True).decode().splitlines()) == destinations(stack("user", "link", username).splitlines())
 
     check_feed(feed)
     all_links = stack("user", "link", "temporary").splitlines()

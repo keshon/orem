@@ -409,7 +409,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     draftRoleNode = null;
     draft = null;
     renderDraft();
-    document.querySelector('#compose-route').focus({ preventScroll: true });
+    document.querySelector('#add-menu summary').focus({ preventScroll: true });
   }
 
   draftBar.querySelector('#graph-draft-cancel').onclick = stopDraft;
@@ -528,6 +528,11 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const destination = describe(route.ordered.at(-1));
     const canEnableProtocols = !route.hops.length && !route.protocols && graph.nodes.get(route.ordered.at(-1))?.status?.protocols && route.exitId !== 'local';
     const entryAddress = route.hops[0] ?? route.host + ':443';
+    const activeProtocols = route.protocols ? [
+      ['vless', 'REALITY', route.protocols.realityPort],
+      ['trojan', 'Trojan', route.protocols.trojanPort],
+      ['hysteria2', 'Hysteria 2', route.protocols.hysteriaPort],
+    ].filter(([protocol]) => !route.disabledProtocols?.includes(protocol)) : [];
     const count = route.hops.length;
     const summary = count ? count + (count === 1 ? ' relay' : ' relays') : 'Direct';
     return `<li>
@@ -544,9 +549,9 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
         </details>
       </div>
       <details class="route-chain" name="graph-route-chains" data-path-route="${escape(route.id)}"${expandedRoute === route.id ? ' open' : ''}>
-        <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span>${route.protocols ? '<span>4 protocols</span>' : ''}</summary>
+        <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span>${route.protocols ? `<span>${activeProtocols.length + 1} protocols</span>` : ''}</summary>
         <ol aria-label="Full hop order">${hops.join('')}</ol>
-          ${route.protocols ? `<div class="route-protocols"><span>NaiveProxy</span><span>REALITY · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + route.protocols.realityPort)))}</span><span>Trojan · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + route.protocols.trojanPort)))}</span><span>Hysteria 2 · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + route.protocols.hysteriaPort)))}</span></div>` : ''}
+          ${route.protocols ? `<div class="route-protocols"><span>NaiveProxy</span>${activeProtocols.map(([, label, port]) => `<span>${label} · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + port)))}</span>`).join('')}</div>` : ''}
       </details>
     </li>`;
   }

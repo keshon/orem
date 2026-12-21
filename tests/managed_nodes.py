@@ -31,6 +31,10 @@ HOSTS = {"controller": "198.18.55.1", "entry": "198.18.55.2", "middle": "198.18.
 NAMES = "198.18.55.1 controller.test\n93.184.216.34 example.com\n198.18.55.4 exit.test\n127.0.0.1 localhost\n"
 
 
+def destinations(links):
+    return {link.split("#", 1)[0] for link in links}
+
+
 def namespace(stack, name):
     run("ip", "netns", "add", name)
     stack.callback(run, "ip", "netns", "delete", name)
@@ -90,10 +94,16 @@ def configs(directory):
 }}
 https://controller.test {{
  {tls}
+ handle /cover-test {{
+  respond "existing site"
+ }}
  reverse_proxy 127.0.0.1:8090
 }}
 https://example.com {{
  {tls}
+ handle /cover-test {{
+  respond "existing site"
+ }}
  respond "origin"
 }}
 """.replace("servers { protocols h1 h2 }", "servers {\n protocols h1 h2\n }"))
@@ -186,6 +196,25 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
         def start_controller(name, root, key):
             return start("controller", name, args.panel, "-stack", root, "-port", "8090", "-public-host", "controller.test", "-exit-policy-key", key, "-relay-enrollment-url", "https://controller.test/relay-enroll", "-relay-gateway", "controller.test:17442", "-relay-gateway-name", "controller.test", "-relay-image", args.installer_image or "orem-test:local", "-relay-probe-ca", directory/"tls.pem")
 
+        def verify_cover(profiles):
+            features = run("curl", "--version")
+            for link in profiles:
+                profile = urllib.parse.urlsplit(link)
+                if profile.scheme not in ("vless", "trojan", "hysteria2"):
+                    continue
+                if profile.scheme == "hysteria2" and "HTTP3" not in features:
+                    continue
+                host = urllib.parse.parse_qs(profile.query)["sni"][0]
+                resolve = [] if profile.hostname == host else ["--resolve", f"{host}:{profile.port}:{profile.hostname}"]
+                versions = ["--http3-only"] if profile.scheme == "hysteria2" else ["--http1.1"]
+                if profile.scheme != "hysteria2" and "HTTP2" in features:
+                    versions.append("--http2")
+                for version in versions:
+                    base = ["ip", "netns", "exec", ns["controller"], "curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", "10", "--cacert", str(directory/"tls.pem"), *resolve, version]
+                    url = f"https://{host}:{profile.port}"
+                    assert run(*base, "--fail", url+"/cover-test") == "existing site", (profile.scheme, version)
+                    assert run(*base, "-o", "/dev/null", "-w", "%{http_code}", url+"/panel/") == "404", (profile.scheme, version)
+
         try:
             controller_process = start_controller("panel", checkout, directory/"policy.key")
             start("controller", "controller-caddy", args.caddy, "run", "--config", directory/"controller.Caddyfile", "--adapter", "caddyfile")
@@ -197,8 +226,8 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             for role in ("entry", "middle", "exit"):
                 is_exit = role=="exit"
                 payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29455,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
-                if is_exit and args.master_adoption:
-                    payload["webUpstream"]="https://controller.test"
+                if is_exit:
+                    payload["webUpstream"]="https://controller.test" if args.master_adoption else "https://example.com"
                 status,body=api("/setup/nodes/"+(exit_id if is_exit else role),payload)
                 assert status==201, (role,status,body)
                 command=json.loads(body)["command"]
@@ -284,9 +313,10 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 assert run("sh",str(checkout/"ctl"),"user","link","default","pilot").splitlines()==pilot_before
                 assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
                 feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
-                assert set(direct+pilot_before)<=set(base64.b64decode(feed).decode().splitlines())
+                assert destinations(direct+pilot_before)<=destinations(base64.b64decode(feed).decode().splitlines())
                 time.sleep(3)
                 for link in direct+pilot_before: verify_master_link(link)
+                verify_cover(direct)
                 run("sh",str(checkout/"ctl"),"user","routes","default","pilot")
                 time.sleep(3)
                 for link in direct: verify_master_link(link,True)
@@ -329,7 +359,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                         list(pool.map(lambda link:probe(link,denied),profiles))
                 assert {link.split(":",1)[0] for link in profile.splitlines()} == {"naive+https","vless","trojan","hysteria2"}
                 feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
-                assert set(profile.splitlines()) <= set(base64.b64decode(feed).decode().splitlines())
+                assert destinations(profile.splitlines()) <= destinations(base64.b64decode(feed).decode().splitlines())
                 run("sh",str(checkout/"ctl"),"user","add","control")
                 run("sh",str(checkout/"ctl"),"user","routes","control","pilot","pilot-fail")
                 wait(lambda: records()[exit_id].get("Applied",0)==records()[exit_id].get("Published",-1),"control account policy not ready")
@@ -340,6 +370,54 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 direct_profiles=links("default","archive")
                 assert len(direct_profiles)==4
                 verify(direct_profiles)
+                verify_cover(profile.splitlines())
+                verify_cover(direct_profiles)
+                # Global switches keep the reservations but change actual sockets,
+                # the subscription and the health-check selection on every node.
+                paths_file = checkout/".state/exit-policy/protocol-paths.json"
+                reserved = json.loads(paths_file.read_text())
+
+                def switch_protocols(disabled):
+                    status, body = api("/setup/protocols", {"disabled": disabled})
+                    assert status == 204, (status, body)
+
+                    def applied():
+                        code, data = api("/setup")
+                        setup = json.loads(data)
+                        return code == 200 and set(setup["disabledProtocols"]) == set(disabled) and not setup.get("protocolPending")
+
+                    wait(applied, "global protocol policy not acknowledged")
+                    assert json.loads(paths_file.read_text()) == reserved, "switch changed reserved ports"
+                    listening = {}
+                    for role in ("entry", "middle", "exit"):
+                        for transport, flags in (("tcp", "-ltn"), ("udp", "-lun")):
+                            sockets = run("ip", "netns", "exec", ns[role], "ss", "-H", flags)
+                            listening[role, transport] = {line.split()[3].rsplit(":", 1)[-1] for line in sockets.splitlines()}
+                    for path in reserved.values():
+                        for role, forwards in path["forwards"].items():
+                            for protocol, forward in zip(("vless", "trojan", "hysteria2"), forwards, strict=True):
+                                port = forward["bind"].rsplit(":", 1)[-1]
+                                transport = "udp" if forward.get("udp") else "tcp"
+                                assert (port in listening[role, transport]) == (protocol not in disabled), (role, protocol, port)
+                        engine = path["engine"]
+                        for protocol, field, transport in (("vless", "realityPort", "tcp"), ("trojan", "trojanPort", "tcp"), ("hysteria2", "hysteriaPort", "udp")):
+                            assert (str(engine[field]) in listening["exit", transport]) == (protocol not in disabled), ("exit", protocol)
+                    current_links = links("default", "pilot")
+                    assert {link.split(":", 1)[0] for link in current_links} == {"naive+https", "vless", "trojan", "hysteria2"} - set(disabled)
+                    feed = run("ip", "netns", "exec", ns["controller"], "curl", "--fail", "--silent", "--cacert", str(directory/"tls.pem"), subscription)
+                    assert all(line.split(":", 1)[0] not in disabled for line in base64.b64decode(feed).decode().splitlines())
+
+                switch_protocols(["trojan"])
+                verify(links("default", "pilot"))
+                switch_protocols(["vless", "trojan", "hysteria2"])
+                verify(links("default", "pilot"))
+                status, result = api("/setup/routes/pilot/latency", {})
+                assert status == 200 and set(json.loads(result)["protocols"]) == {"naive"}, result
+                switch_protocols([])
+                assert links("default", "pilot") == profile.splitlines()
+                assert links("default", "archive") == direct_profiles
+                verify(direct_profiles)
+                print("PASS: global protocol switches closed relay and exit sockets and preserved subscriptions and reservations")
                 # Keep the same authenticated streams open while the external
                 # issuer replaces its leaf and key. Fresh handshakes must see
                 # the new key without replacing any engine process.
@@ -418,7 +496,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 verify(direct_profiles)
                 assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
                 feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
-                assert not set(profile.splitlines()) & set(base64.b64decode(feed).decode().splitlines())
+                assert not destinations(profile.splitlines()) & destinations(base64.b64decode(feed).decode().splitlines())
                 run("sh",str(checkout/"ctl"),"user","routes","default","--all")
                 time.sleep(3)
                 print("PASS: four public profiles HTTPS/UDP, one-route revocation of all old profiles, control user and neighbor remain healthy, stable subscription URL")

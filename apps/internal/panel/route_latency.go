@@ -45,12 +45,12 @@ func (p *panel) routeLatency(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown route.", http.StatusNotFound)
 		return
 	}
-	result := p.checkRoute(ctx, route)
+	result := p.checkRoute(ctx, route, catalog.Disabled)
 	p.rememberHealth(catalog, route.ID, result)
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (p *panel) checkRoute(ctx context.Context, route stackstate.Route) routeHealth {
+func (p *panel) checkRoute(ctx context.Context, route stackstate.Route, disabled stackstate.DisabledProtocols) routeHealth {
 	result := routeHealth{CheckedAt: time.Now().UTC(), Vantage: "controller", Protocols: make(map[string]string)}
 	probe, err := newRouteProbe(route.ID)
 	if err != nil {
@@ -113,6 +113,9 @@ func (p *panel) checkRoute(ctx context.Context, route stackstate.Route) routeHea
 	}
 	account := stackstate.Account{Login: probe.login, Password: probe.password, Routes: route.ID, Status: "enabled"}
 	for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
+		if !disabled.Enabled(protocol) {
+			continue
+		}
 		credential, err := account.CredentialFor(route, protocol)
 		if err == nil {
 			err = health.VerifyProtocol(ctx, probeCA, route.Host, endpoint.Addr(), *route.Protocols, protocol, credential.Secret)
@@ -237,7 +240,7 @@ func (p *panel) runHealth(ctx context.Context) {
 					return
 				}
 				probeCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				result := p.checkRoute(probeCtx, route)
+				result := p.checkRoute(probeCtx, route, catalog.Disabled)
 				cancel()
 				p.rememberHealth(catalog, route.ID, result)
 			}

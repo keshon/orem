@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 var topologyNodeID = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]{0,62}|relay:[0-9.]+:[0-9]{1,5})$`)
@@ -310,6 +311,34 @@ func (p *panel) writeRoute(w http.ResponseWriter, args []string) {
 		return
 	}
 	writeRouteFailure(w, err)
+}
+
+func (p *panel) saveProtocolSwitches(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Disabled []string `json:"disabled"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&input)
+	if err != nil || input.Disabled == nil || len(input.Disabled) > 3 || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, "Invalid protocol settings.", http.StatusBadRequest)
+		return
+	}
+	value := strings.Join(input.Disabled, ",")
+	for _, protocol := range input.Disabled {
+		if protocol != string(stackstate.VLESS) && protocol != string(stackstate.Trojan) && protocol != string(stackstate.Hysteria2) {
+			http.Error(w, "Invalid protocol settings.", http.StatusBadRequest)
+			return
+		}
+	}
+	if len(input.Disabled) == 0 {
+		value = "none"
+	}
+	if _, err = stackstate.ParseDisabledProtocols(value); err != nil {
+		http.Error(w, "Invalid protocol settings.", http.StatusBadRequest)
+		return
+	}
+	p.writeRoute(w, []string{"route", "protocol-switches", value})
 }
 
 func writeRouteFailure(w http.ResponseWriter, err error) {

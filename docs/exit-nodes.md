@@ -27,8 +27,9 @@ The following sections describe the existing Compose deployment and legacy polic
 ## Exit policy replication (legacy)
 
 An exit can consume a signed registry from a master and keep authorizing
-traffic if the master is unavailable. The authorizer still reads
-`.state/users` on new CONNECT requests. Run the existing stack with
+traffic if the master is unavailable. On new CONNECT requests, the authorizer
+verifies the installed policy with the pinned controller public key and node ID.
+Run the existing stack with
 `deploy/exit/node-policy.compose.yaml` as an explicit Compose overlay on
 a **dedicated exit** with its own empty state directory and no panel. The node
 agent owns that exit's registry. Do not edit users locally after the agent

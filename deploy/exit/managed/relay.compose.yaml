@@ -17,7 +17,7 @@ services:
       - ./relay.Caddyfile:/etc/caddy/Caddyfile:ro
 
   auth:
-    command: [-listen, ":8081", -enrollment-state, /peers, -exit-policy-state, /state]
+    command: [-listen, ":8081", -enrollment-state, /peers, -exit-policy-state, /state, -exit-policy-node, "${EXIT_NODE_ID:?}", -exit-policy-key-file, /policy/public.key]
     volumes:
       - ../../../.state/relay-enrollment:/peers:ro
 
@@ -26,10 +26,11 @@ services:
     build:
       context: ../../..
       target: route-relay
-    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key, -active-signer, /signer/rotation/active.pem, -rotation-state, /rotation, -exit-policy-state, /state]
+    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key, -active-signer, /signer/rotation/active.pem, -rotation-state, /rotation, -exit-policy-state, /state, -exit-policy-node, "${EXIT_NODE_ID:?}", -exit-policy-key-file, /policy/public.key]
     networks: [access]
     volumes:
       - state:/state:ro
+      - "${EXIT_PUBLIC_KEY:?}:/policy/public.key:ro"
       - ../../../.state/relay-enrollment:/peers
       - ../../../data/relay-signer:/signer:ro
       - ../../../data/relay-rotation:/rotation

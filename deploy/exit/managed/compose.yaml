@@ -49,8 +49,10 @@ services:
     build:
       context: ../../..
       target: auth
-    command: [-listen, ":8081", -registry, /state/users]
-    volumes: [state:/state:ro]
+    command: [-listen, ":8081", -exit-policy-state, /state, -exit-policy-node, "${EXIT_NODE_ID:?}", -exit-policy-key-file, /policy/public.key]
+    volumes:
+      - state:/state:ro
+      - "${EXIT_PUBLIC_KEY:?}:/policy/public.key:ro"
     networks: [access]
 
   uot:

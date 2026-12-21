@@ -32,6 +32,7 @@ func TestReplaceInactiveRelayKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	policy := nodepolicy.InstalledPolicy{Dir: state, Node: node, Key: public}
 	publish := func(routes ...string) {
 		t.Helper()
 		snapshot := nodepolicy.Snapshot{Node: node, RelayControl: control, RelayRoutes: routes}
@@ -49,7 +50,7 @@ func TestReplaceInactiveRelayKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	var peerWrites sync.Mutex
-	replacement := relayControl(state, store, "replace", &peerWrites)
+	replacement := relayControl(policy, store, "replace", &peerWrites)
 	invite := func(token string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, "/replace/"+route, nil)
@@ -69,14 +70,14 @@ func TestReplaceInactiveRelayKey(t *testing.T) {
 		}
 		return reply.Token
 	}
-	issuer := issuerHandler(files, store, time.Hour, false, "", state, &peerWrites)
+	issuer := issuerHandler(files, store, time.Hour, false, "", policy, &peerWrites)
 	checkPeer := func(want int) {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, "/peer/"+route, nil)
 		r.SetPathValue("route", route)
 		r.Header.Set("Authorization", "Bearer "+control)
 		w := httptest.NewRecorder()
-		relayControl(state, store, "peer", &peerWrites)(w, r)
+		relayControl(policy, store, "peer", &peerWrites)(w, r)
 		if w.Code != want {
 			t.Fatalf("readiness during replacement: status %d, want %d", w.Code, want)
 		}

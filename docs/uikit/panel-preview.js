@@ -18,6 +18,7 @@
   );
   const topology = {
     exit: 'proxy.example.com', routes, revision: 'preview-v1',
+    disabledProtocols: [],
     labels: { 'east-to-remote': 'East to remote', 'east-through-west': 'East through West', west: 'Via West', 'long-chain': 'Via North', remote: 'Remote direct' },
     nodeLabels: { ['relay:' + relay]: 'East', 'exit:remote': 'Remote exit' },
     enrollment: { url: 'https://proxy.example.com/relay-enroll', gateway: 'proxy.example.com:17442',
@@ -106,6 +107,10 @@
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
     if (path === 'setup/health') return reply({});
+    if (post && path === 'setup/protocols') {
+      topology.disabledProtocols = inputData.disabled;
+      return empty();
+    }
     if (post && path === 'setup/routes' && inputData.action === 'create') {
       const { id, label, hops, exitId } = inputData;
       if (routes.some(route => route.id === id)) return new Response('Route already exists.', { status: 409 });

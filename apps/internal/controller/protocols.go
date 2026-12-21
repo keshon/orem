@@ -38,6 +38,38 @@ type ProtocolNode struct {
 	Listeners                                  []nodepolicy.RelayListenerPlan
 }
 
+// ActiveEngine derives the current listeners without changing the saved reservation.
+func (p ProtocolPath) ActiveEngine(disabled stackstate.DisabledProtocols) nodepolicy.Engine {
+	engine := p.Engine
+	if !disabled.Enabled(stackstate.VLESS) {
+		engine.RealityPort = 0
+	}
+	if !disabled.Enabled(stackstate.Trojan) {
+		engine.TrojanPort = 0
+	}
+	if !disabled.Enabled(stackstate.Hysteria2) {
+		engine.HysteriaPort = 0
+	}
+	return engine
+}
+
+func (p ProtocolPath) ActiveForwards(id string, disabled stackstate.DisabledProtocols) []nodepolicy.Forward {
+	plans := p.Forwards[id]
+	var active []nodepolicy.Forward
+	for _, plan := range plans {
+		protocol := stackstate.Trojan
+		if plan.UDP {
+			protocol = stackstate.Hysteria2
+		} else if slices.ContainsFunc(plans, func(other nodepolicy.Forward) bool { return other.UDP && other.Bind == plan.Bind }) {
+			protocol = stackstate.VLESS
+		}
+		if disabled.Enabled(protocol) {
+			active = append(active, plan)
+		}
+	}
+	return active
+}
+
 // PlanProtocols derives a route's engine and TCP/UDP listeners from the reserved ports and node capabilities.
 func PlanProtocols(reservation ProtocolReservation, capabilities map[string]ProtocolNode, paths map[string]ProtocolPath) (ProtocolPath, error) {
 	route, nodes, hops := reservation.ID, reservation.Nodes, reservation.Hops

@@ -200,33 +200,33 @@ func (c Config) routeConfig(registration nodes.Registration) (string, string, er
 }
 
 // Publish owns exactly one dynamic file per registration. A different existing file is a conflict.
-func (c Config) Publish(registration nodes.Registration) error {
+func (c Config) Publish(registration nodes.Registration) (bool, error) {
 	path, config, err := c.routeConfig(registration)
 	if err != nil {
-		return err
+		return false, err
 	}
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !info.Mode().IsRegular() {
-			return errors.New("Traefik configuration path is not a regular file")
+			return false, errors.New("Traefik configuration path is not a regular file")
 		}
 		existing, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if string(existing) != config {
-			return errors.New("existing Traefik configuration differs")
+			return false, errors.New("existing Traefik configuration differs")
 		}
-		return os.Chmod(path, 0644)
+		return false, os.Chmod(path, 0644)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return false, err
 	}
 	err = nodepolicy.WritePrivate(path, []byte(config))
 	if err != nil {
-		return err
+		return false, err
 	}
-	return os.Chmod(path, 0644)
+	return true, os.Chmod(path, 0644)
 }
 
 // Unpublish removes only the exact configuration generated for this registration.

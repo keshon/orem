@@ -27,13 +27,13 @@ func TestTraefikFileProvider(t *testing.T) {
 		t.Fatal(config)
 	}
 	r := nodes.Registration{ID: "archive", ExitHost: "archive.example.com"}
-	err = config.Publish(r)
-	if err != nil {
-		t.Fatal(err)
+	created, err := config.Publish(r)
+	if err != nil || !created {
+		t.Fatalf("initial publish: created=%t, err=%v", created, err)
 	}
-	err = config.Publish(r)
-	if err != nil {
-		t.Fatal(err)
+	created, err = config.Publish(r)
+	if err != nil || created {
+		t.Fatalf("repeat publish: created=%t, err=%v", created, err)
 	}
 	content, err := os.ReadFile(filepath.Join(dir, "orem-archive.toml"))
 	if err != nil {
@@ -43,7 +43,7 @@ func TestTraefikFileProvider(t *testing.T) {
 		t.Fatal("missing private TLS passthrough")
 	}
 	r.ExitHost = "other.example.com"
-	if config.Publish(r) == nil {
+	if _, err = config.Publish(r); err == nil {
 		t.Fatal("existing ingress was overwritten")
 	}
 }

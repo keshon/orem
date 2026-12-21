@@ -87,7 +87,7 @@ func (r Registration) Validate() error {
 		if r.GatewayPort == 0 || !ValidHost(r.ExitHost) {
 			return errors.New("invalid managed exit hostname")
 		}
-		ports := []uint16{1080, 8081, 8082, 9444, 9445}
+		ports := []uint16{1080, 8081, 8082, 9444, 9445, 9446}
 		if r.Ingress == "traefik" {
 			ports = append(ports, 28480, 28443)
 		}

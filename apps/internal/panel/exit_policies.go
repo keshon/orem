@@ -78,6 +78,7 @@ type registeredExit struct {
 	PublishedListener    string
 	MultiListener        bool
 	Protocols            bool `json:"protocols,omitempty"`
+	ProtocolSwitches     bool `json:"protocolSwitches,omitempty"`
 	ListenerExits        map[uint16]string
 	PublishedListeners   map[uint16]string
 }
@@ -212,23 +213,25 @@ func (p *exitPolicies) newRegistration(id string, record registeredExit) (nodes.
 func (r registeredExit) isExit() bool { return r.Relay == nil || r.Node != nil && len(r.Logins) > 0 }
 
 type exitStatus struct {
-	Exit           bool                    `json:"exit,omitempty"`
-	ExitHost       string                  `json:"exitHost,omitempty"`
-	GatewayName    string                  `json:"gatewayName,omitempty"`
-	PrivateAddress string                  `json:"privateAddress,omitempty"`
-	ID             string                  `json:"id"`
-	Applied        uint64                  `json:"applied"`
-	Published      uint64                  `json:"published"`
-	RelayPort      uint16                  `json:"relayPort,omitempty"`
-	Online         bool                    `json:"online"`
-	Relay          *nodepolicy.RelayConfig `json:"relay,omitempty"`
-	Pending        bool                    `json:"pending,omitempty"`
-	ActiveUpstream string                  `json:"activeUpstream,omitempty"`
-	PreparingFor   string                  `json:"preparingFor,omitempty"`
-	PreparedFor    string                  `json:"preparedFor,omitempty"`
-	ListenerPorts  string                  `json:"listenerPorts,omitempty"`
-	Protocols      bool                    `json:"protocols,omitempty"`
-	ReservedPorts  []uint16                `json:"reservedPorts,omitempty"`
+	Exit            bool                    `json:"exit,omitempty"`
+	ExitHost        string                  `json:"exitHost,omitempty"`
+	GatewayName     string                  `json:"gatewayName,omitempty"`
+	PrivateAddress  string                  `json:"privateAddress,omitempty"`
+	ID              string                  `json:"id"`
+	Applied         uint64                  `json:"applied"`
+	Published       uint64                  `json:"published"`
+	RelayPort       uint16                  `json:"relayPort,omitempty"`
+	Online          bool                    `json:"online"`
+	Relay           *nodepolicy.RelayConfig `json:"relay,omitempty"`
+	Pending         bool                    `json:"pending,omitempty"`
+	ProtocolPending bool                    `json:"protocolPending,omitempty"`
+	ProtocolUpgrade bool                    `json:"protocolUpgrade,omitempty"`
+	ActiveUpstream  string                  `json:"activeUpstream,omitempty"`
+	PreparingFor    string                  `json:"preparingFor,omitempty"`
+	PreparedFor     string                  `json:"preparedFor,omitempty"`
+	ListenerPorts   string                  `json:"listenerPorts,omitempty"`
+	Protocols       bool                    `json:"protocols,omitempty"`
+	ReservedPorts   []uint16                `json:"reservedPorts,omitempty"`
 }
 
 func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
@@ -254,6 +257,10 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 	}
 	exits := []exitStatus{}
 	paths, err := p.protocolPaths()
+	if err != nil {
+		return nil, err
+	}
+	disabled, err := stackstate.ReadProtocolSwitches(filepath.Join(filepath.Dir(p.registry), "routes.conf"))
 	if err != nil {
 		return nil, err
 	}
@@ -294,6 +301,16 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 				status.PreparingFor = record.Relay.Prepare.ServerName
 			}
 			status.Pending = record.Relay.Upstream != record.PublishedUpstream || record.Applied != record.Published
+		}
+		for _, path := range paths {
+			if !slices.Contains(path.Nodes, id) {
+				continue
+			}
+			forwards, engines := effectiveProtocolPolicy(paths, id, disabled)
+			saved, err := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
+			status.ProtocolPending = !status.Online || err != nil || saved.Version != record.Applied || !slices.Equal(saved.Forwards, forwards) || !slices.Equal(saved.Engines, engines)
+			status.ProtocolUpgrade = disabled != 0 && len(engines) > 0 && !record.ProtocolSwitches
+			break
 		}
 		if status.Online && record.RelayVersion > 0 && record.Applied >= record.RelayVersion {
 			status.RelayPort = record.RelayPort
@@ -358,8 +375,10 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		protocols := r.Header.Get("X-OREM-Protocols") == "1"
-		protocolChanged = record.Protocols != protocols
+		switches := r.Header.Get("X-OREM-Protocol-Switches") == "1"
+		protocolChanged = record.Protocols != protocols || record.ProtocolSwitches != switches
 		record.Protocols = protocols
+		record.ProtocolSwitches = switches
 		linkConfig, err = p.linksFor(id, record)
 		if err != nil {
 			http.Error(w, "Private link configuration unavailable.", http.StatusServiceUnavailable)

@@ -86,6 +86,15 @@ func (p *exitPolicies) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepo
 	if err != nil {
 		return nil, nil, err
 	}
+	disabled, err := stackstate.ReadProtocolSwitches(filepath.Join(filepath.Dir(p.registry), "routes.conf"))
+	if err != nil {
+		return nil, nil, err
+	}
+	forwards, engines := effectiveProtocolPolicy(paths, id, disabled)
+	return forwards, engines, nil
+}
+
+func effectiveProtocolPolicy(paths map[string]controller.ProtocolPath, id string, disabled stackstate.DisabledProtocols) ([]nodepolicy.Forward, []nodepolicy.Engine) {
 	var ids []string
 	for route := range paths {
 		ids = append(ids, route)
@@ -95,12 +104,15 @@ func (p *exitPolicies) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepo
 	var engines []nodepolicy.Engine
 	for _, route := range ids {
 		path := paths[route]
-		forwards = append(forwards, path.Forwards[id]...)
+		forwards = append(forwards, path.ActiveForwards(id, disabled)...)
 		if path.Exit == id {
-			engines = append(engines, path.Engine)
+			engine := path.ActiveEngine(disabled)
+			if engine.Enabled() {
+				engines = append(engines, engine)
+			}
 		}
 	}
-	return forwards, engines, nil
+	return forwards, engines
 }
 
 func (p *exitPolicies) waitProtocols(ctx context.Context, path controller.ProtocolPath) error {
@@ -109,10 +121,20 @@ func (p *exitPolicies) waitProtocols(ctx context.Context, path controller.Protoc
 	for {
 		pending := ""
 		p.mu.Lock()
+		disabled, err := stackstate.ReadProtocolSwitches(filepath.Join(filepath.Dir(p.registry), "routes.conf"))
+		if err != nil {
+			p.mu.Unlock()
+			return err
+		}
 		for index, id := range path.Nodes {
 			record, err := p.load(id)
 			saved, readErr := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
-			if err != nil || readErr != nil || record.Applied != saved.Version || !p.online(id) || id == path.Exit && !slices.Contains(saved.Engines, path.Engine) || id != path.Exit && !containsForwards(saved.Forwards, path.Forwards[id]) {
+			engine := path.ActiveEngine(disabled)
+			wantEngine := id == path.Exit && engine.Enabled()
+			installedEngine := slices.IndexFunc(saved.Engines, func(plan nodepolicy.Engine) bool { return plan.Route == path.Route })
+			if err != nil || readErr != nil || record.Applied != saved.Version || !p.online(id) ||
+				id == path.Exit && (wantEngine && !slices.Contains(saved.Engines, engine) || !wantEngine && installedEngine >= 0) ||
+				id != path.Exit && !matchesRouteForwards(saved.Forwards, path.ActiveForwards(id, disabled), path.Route) {
 				pending = id
 				break
 			}
@@ -140,13 +162,14 @@ func (p *exitPolicies) waitProtocols(ctx context.Context, path controller.Protoc
 	}
 }
 
-func containsForwards(have, want []nodepolicy.Forward) bool {
-	for _, f := range want {
-		if !slices.Contains(have, f) {
-			return false
+func matchesRouteForwards(have, want []nodepolicy.Forward, route string) bool {
+	actual := make([]nodepolicy.Forward, 0, len(want))
+	for _, forward := range have {
+		if forward.Route == route {
+			actual = append(actual, forward)
 		}
 	}
-	return true
+	return slices.Equal(actual, want)
 }
 
 func (p *exitPolicies) removeProtocols(route string) error {

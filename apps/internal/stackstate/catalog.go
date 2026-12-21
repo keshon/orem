@@ -60,6 +60,7 @@ type Catalog struct {
 	raw            string
 	legacy         string
 	RouteAccess    bool
+	Disabled       DisabledProtocols
 }
 
 // ParseCandidate retains the environment and legacy route of the current catalog.
@@ -119,6 +120,11 @@ func named(values []NamedValue, key string) string {
 
 func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 	c := Catalog{Host: host, Ingress: ingress, raw: config, legacy: legacy}
+	var err error
+	c.Disabled, err = parseProtocolSwitches(config)
+	if err != nil {
+		return Catalog{}, err
+	}
 	protocols := make(map[string]ProtocolProfiles)
 	generations := make(map[string]string)
 	ids := make(map[string]bool)

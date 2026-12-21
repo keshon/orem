@@ -28,6 +28,10 @@ lists those profiles. Each relay profile uses its first relay endpoint and the
 exit's TLS hostname as SNI. In the panel, **Copy profile** selects one allowed
 route and **Subscription** imports the allowed set.
 
+Subscription profile names use `Protocol--RELAY-EXIT`, including every relay
+in order. For example, `Naive--HCH-ABS-GER`. Direct profiles use the exit
+code only. Individual share links and route names keep their existing format.
+
 ## Desktop
 
 Use [v2rayN releases](https://github.com/2dust/v2rayN/releases), which supports the

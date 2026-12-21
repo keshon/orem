@@ -18,6 +18,7 @@ func TestUnifiedPolicyPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := Source{Dir: dir, Node: "exit-a", Key: public, Unified: true}
+	reader := InstalledPolicy{Dir: dir, Node: source.Node, Key: public, Unified: true}
 	candidate := func(version uint64, registry string) Candidate {
 		t.Helper()
 		signed, err := Sign(source.Node, version, []byte(registry), private)
@@ -35,7 +36,7 @@ func TestUnifiedPolicyPublication(t *testing.T) {
 	if _, err := source.Install(old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Installed(dir); err == nil {
+	if _, err := reader.Read(); err == nil {
 		t.Fatal("an unconfirmed first policy is visible to the authorizer")
 	}
 	if err := source.Commit(old); err != nil {
@@ -49,7 +50,7 @@ func TestUnifiedPolicyPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Simulate a process crash after persisting the desired revision.
-	saved, err := Installed(dir)
+	saved, err := reader.Read()
 	if err != nil || saved.Version != 1 || saved.Registry != old.Snapshot.Registry {
 		t.Fatalf("unapplied policy leaked into local access rules: %v", err)
 	}
@@ -63,7 +64,7 @@ func TestUnifiedPolicyPublication(t *testing.T) {
 	if err := source.Commit(newer); err != nil {
 		t.Fatal(err)
 	}
-	saved, err = Installed(dir)
+	saved, err = reader.Read()
 	if err != nil || saved.Version != 2 || saved.Registry != newer.Snapshot.Registry {
 		t.Fatal("committed snapshot was not published")
 	}

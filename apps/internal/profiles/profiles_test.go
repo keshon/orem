@@ -1,6 +1,9 @@
 package profiles
 
 import (
+	"encoding/base64"
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -30,8 +33,15 @@ func TestLegacyLinksAndSubscriptionMatch(t *testing.T) {
 		}
 	}
 	feed, err := Feed(c, []stackstate.Account{a}, token)
-	if err != nil || Links(feed) != Links(links) {
+	if err != nil || len(feed) != len(links) {
 		t.Fatal("feed differs from profile selection")
+	}
+	for i, profile := range feed {
+		base, _, _ := strings.Cut(profile.Link, "#")
+		wantBase, _, _ := strings.Cut(links[i].Link, "#")
+		if base != wantBase || !strings.Contains(profile.Link, "#Naive--") {
+			t.Fatal("feed changed more than the profile name")
+		}
 	}
 	a.Routes = "via"
 	restricted, err := ForAccount(c, a, "")
@@ -41,5 +51,55 @@ func TestLegacyLinksAndSubscriptionMatch(t *testing.T) {
 	a.Status = "disabled"
 	if _, err = Feed(c, []stackstate.Account{a}, token); err == nil {
 		t.Fatal("disabled account still receives feed")
+	}
+}
+
+func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
+	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	raw := "# exit-route archive remote archive.example.com u1111111111111111\n" +
+		"# relay-exit via remote @* 192.0.2.10:443 192.0.2.20:443\n" +
+		"# node-id exit:remote GER\n# node-id relay:192.0.2.10 HCH\n# node-id relay:192.0.2.20 ABS\n" +
+		fmt.Sprintf("# protocols via 29443 29444 29443 %s 0011223344556677\n", key)
+	catalog, err := stackstate.ParseCatalog(raw, "master.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := stackstate.Account{Name: "alice", Login: "u1111111111111111", Password: strings.Repeat("a", 64), Token: strings.Repeat("b", 64), Status: "enabled", Routes: "via"}
+	for _, test := range []struct {
+		name     string
+		disabled string
+		want     []string
+	}{
+		{"all", "none", []string{"Naive--HCH-ABS-GER", "VLESS--HCH-ABS-GER", "Trojan--HCH-ABS-GER", "Hysteria2--HCH-ABS-GER"}},
+		{"partial", "trojan,hysteria2", []string{"Naive--HCH-ABS-GER", "VLESS--HCH-ABS-GER"}},
+		{"naive-only", "vless,trojan,hysteria2", []string{"Naive--HCH-ABS-GER"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			next, err := catalog.Change([]stackstate.Account{a}, "protocol-switches", []string{test.disabled})
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidate, err := catalog.ParseCandidate(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			feed, err := Feed(candidate, []stackstate.Account{a}, a.Token)
+			if err != nil || len(feed) != len(test.want) {
+				t.Fatalf("feed has %d profiles, want %d: %v", len(feed), len(test.want), err)
+			}
+			manual, err := ForAccount(candidate, a, "via")
+			if err != nil || len(manual) != len(feed) {
+				t.Fatal("manual profiles do not reflect global switches")
+			}
+			for i, profile := range feed {
+				u, err := url.Parse(profile.Link)
+				if err != nil || u.Fragment != test.want[i] {
+					t.Fatalf("unexpected subscription name: %v", u)
+				}
+				if strings.Contains(manual[i].Link, "--HCH-ABS-GER") {
+					t.Fatal("subscription name leaked into manual export")
+				}
+			}
+		})
 	}
 }

@@ -36,12 +36,27 @@ Drag the canvas to pan. Use the wheel or zoom controls to change the scale,
 and **Fit** to show the whole graph. Select a node to open its details and
 routes. Select **Device** to see all configured paths. The node drawer also
 shows registered exits with no route and their policy status.
-On native managed nodes, use **Add node** to register a host and copy its
-installation command. Use **Add route** to choose an ordered set of relays and
+On native managed nodes, use **Add → Add node** to register a host and copy its
+installation command. Use **Add → Add route** to choose an ordered set of relays and
 the destination exit. Select all protocols to publish Naive Proxy, VLESS with
 REALITY, Trojan and Hysteria 2 together. Setup checks the public profiles before
 adding the route to subscriptions. Use **Reconfigure path** to verify a
 replacement on spare ports while preserving the route ID and subscription URL.
+
+### Global protocols
+
+Use the **Protocols** menu in the Setup toolbar to enable or disable REALITY,
+Trojan and Hysteria 2 across all managed protocol routes. NaiveProxy stays
+enabled. Disabling a protocol removes its public and transit listeners from
+signed node policies, hides its profiles from subscriptions and skips its
+health checks. Existing route reservations and credentials are reused when
+the protocol is enabled again.
+
+Update the native agents before changing individual protocols. Setup lists
+nodes that have yet to acknowledge the requested policy. An offline node can
+continue using its previously applied configuration until it reconnects.
+Changing a REALITY or Trojan listener restarts the Xray process for that route;
+existing Xray connections may disconnect. Hysteria has its own process.
 
 The following legacy controls apply to older Compose deployments. **Copy profile**
 selects an individual route. Use **Add entry** for a relay that forwards to the

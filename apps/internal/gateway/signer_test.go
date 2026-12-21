@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
 func TestIssuerUsesAtomicSignerWithoutRestart(t *testing.T) {
@@ -49,7 +50,7 @@ func TestIssuerUsesAtomicSignerWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler := issuerHandler(files, store, 90*24*time.Hour, true, "", "", nil)
+	handler := issuerHandler(files, store, 90*24*time.Hour, true, "", nodepolicy.InstalledPolicy{}, nil)
 	check := func(want int, root *x509.Certificate) {
 		t.Helper()
 		response := httptest.NewRecorder()

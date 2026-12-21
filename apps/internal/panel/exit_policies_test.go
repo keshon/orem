@@ -191,7 +191,8 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 		t.Fatal("relay capability must wait for the signed policy acknowledgement")
 	}
 	apply("3", 3)
-	snapshot, err := nodepolicy.Installed(exit)
+	reader := nodepolicy.InstalledPolicy{Dir: exit, Node: id, Key: public}
+	snapshot, err := reader.Read()
 	if err != nil || len(snapshot.RelayControl) != 64 || snapshot.RelayControl != record.RelayControl {
 		t.Fatal("exit did not install its private relay control token")
 	}
@@ -229,7 +230,7 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	}
 	handler = (&panel{exits: exits}).handler("example.test", "")
 	apply("4", 5)
-	snapshot, err = nodepolicy.Installed(exit)
+	snapshot, err = reader.Read()
 	if err != nil || len(snapshot.RelayRoutes) != 0 {
 		t.Fatal("aborting the move kept the staged route active")
 	}

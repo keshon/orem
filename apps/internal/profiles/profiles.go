@@ -49,6 +49,9 @@ func ForAccount(c stackstate.Catalog, a stackstate.Account, id string) ([]Profil
 			out = append(out, Profile{Route: route.ID, Protocol: stackstate.Naive, Endpoint: endpoint, Link: naiveLink(c, a.Name, credential, route)})
 			if route.Protocols != nil {
 				for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
+					if !c.Disabled.Enabled(protocol) {
+						continue
+					}
 					credential, err := a.CredentialFor(route, protocol)
 					if err != nil {
 						return nil, err
@@ -102,10 +105,60 @@ func encodeLabel(label string) string {
 func Feed(c stackstate.Catalog, accounts []stackstate.Account, token string) ([]Profile, error) {
 	for _, a := range accounts {
 		if a.Token != "" && a.Status == "enabled" && subtle.ConstantTimeCompare([]byte(a.Token), []byte(token)) == 1 {
-			return ForAccount(c, a, "")
+			profiles, err := ForAccount(c, a, "")
+			if err != nil {
+				return nil, err
+			}
+			for i := range profiles {
+				profile := &profiles[i]
+				route, _ := c.Route(profile.Route)
+				name := subscriptionPath(c, route)
+				protocol := "Naive"
+				switch profile.Protocol {
+				case stackstate.VLESS:
+					protocol = "VLESS"
+				case stackstate.Trojan:
+					protocol = "Trojan"
+				case stackstate.Hysteria2:
+					protocol = "Hysteria2"
+				}
+				link, _, _ := strings.Cut(profile.Link, "#")
+				fragment := url.URL{Fragment: protocol + "--" + name}
+				profile.Link = link + "#" + fragment.EscapedFragment()
+			}
+			return profiles, nil
 		}
 	}
 	return nil, errors.New("subscription not found")
+}
+
+func subscriptionPath(c stackstate.Catalog, route stackstate.Route) string {
+	if name := c.Names[route.ID].Profile; name != "" {
+		if len(route.Hops) == 0 {
+			return strings.TrimPrefix(name, "Direct-")
+		}
+		return name
+	}
+	codes := make(map[string]string, len(c.NodeCodes))
+	for _, value := range c.NodeCodes {
+		codes[value.Key] = value.Value
+	}
+	parts := make([]string, 0, len(route.Hops)+1)
+	for _, hop := range route.Hops {
+		part := codes["relay:"+hop.Addr().String()]
+		if part == "" {
+			part = hop.String()
+		}
+		parts = append(parts, part)
+	}
+	destination := codes["exit:"+route.ExitID]
+	if destination == "" && c.Master.ID != "" && route.ExitID == c.Master.ExitID {
+		destination = codes["exit:local"]
+	}
+	if destination == "" {
+		destination = route.ExitID
+	}
+	return strings.Join(append(parts, destination), "-")
 }
 
 func Links(profiles []Profile) string {

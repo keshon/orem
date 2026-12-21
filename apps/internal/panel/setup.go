@@ -35,6 +35,9 @@ type stackTopology struct {
 	NodeStatusUnavailable bool                            `json:"nodeStatusUnavailable,omitempty"`
 	Health                map[string]routeHealth          `json:"health,omitempty"`
 	Revision              string                          `json:"revision"`
+	DisabledProtocols     []stackstate.Protocol           `json:"disabledProtocols"`
+	ProtocolPending       []string                        `json:"protocolPending,omitempty"`
+	ProtocolUpgrade       []string                        `json:"protocolUpgrade,omitempty"`
 }
 
 type setupNode struct {
@@ -183,5 +186,5 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 			nodeIDs["exit:"+r.ExitID] = nodeIDs["exit:local"]
 		}
 	}
-	return stackTopology{Direct: direct, Exit: catalog.Host, Relay: relay, Ingress: catalog.Ingress, Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: catalog.Names, Enrollment: p.enrollment, Revision: fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))}, nil
+	return stackTopology{Direct: direct, Exit: catalog.Host, Relay: relay, Ingress: catalog.Ingress, Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: catalog.Names, Enrollment: p.enrollment, Revision: fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology()))), DisabledProtocols: catalog.Disabled.List()}, nil
 }

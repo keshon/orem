@@ -1,5 +1,32 @@
 # Serve a decoy site through Caddy
 
+## Native managed exits
+
+In Setup, select **Existing HTTPS frontend** when registering an exit and
+enter the HTTPS origin of its existing site. Use a distinct origin that serves
+the website, such as a private address or alternate hostname with a valid TLS
+certificate. The public exit hostname must not point back to the OREM frontend
+through this upstream.
+
+The public Caddy listener and REALITY fallback serve that origin. Trojan and
+Hysteria 2 use the same site through a loopback-only HTTP listener at
+`127.0.0.1:9446`. The fallback listeners reject CONNECT and OREM management
+paths. Existing relay listeners pass traffic transparently to the exit.
+
+For an enrolled exit, keep its existing registration and state. If
+`webUpstream` is missing, back up its private
+`/opt/orem/nodes/<id>/registration.json`, set that field to the existing
+HTTPS origin on the exit, and restart `orem-node-<id>.service` after updating
+the agent release. Use the same registration file for subsequent upgrades.
+If the site becomes unavailable, restore the previous registration and restart
+the service.
+
+Verify the public website and ordinary HTTPS requests on the REALITY and Trojan
+ports. An HTTP/3-capable client can verify the Hysteria masquerade. Verify that
+the same fallback ports reject proxy CONNECT and private management paths.
+
+## Compose exits
+
 The bundled decoy site lives under `deploy/exit/site/`. Replace its files to
 serve your own static site. If the site runs as a separate HTTP service, attach
 it to the same Docker proxy network as Caddy and use it as the website

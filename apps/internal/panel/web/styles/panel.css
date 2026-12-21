@@ -88,7 +88,7 @@ h1 { margin: 0; font-size: 20px; font-weight: 550; letter-spacing: -.015em; }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 500; }
 .btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
-#test-routes[data-testing] {
+#check-menu > summary[data-testing] {
   opacity: 1; cursor: progress; color: var(--muted);
   background: linear-gradient(to right, var(--interaction-selected) var(--test-progress), var(--surface) var(--test-progress));
   font-variant-numeric: tabular-nums;
@@ -431,9 +431,33 @@ body:has(#setup-view:not([hidden])) > .sitefoot { display: none; }
 #workspace:has(#setup-view:not([hidden])) { display: flex; flex-direction: column; min-height: 0; }
 #setup-title { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 #setup-view .topology-panel { position: relative; border: 0; border-radius: 0; padding: 0; }
-#setup-view .topology-toolbar { position: absolute; z-index: 4; inset: 9px auto auto 10px; justify-content: flex-start; }
+.toolbar-dropdown > summary { list-style: none; }
+.toolbar-dropdown > summary .dropdown-chevron { width: 12px; height: 12px; }
+.toolbar-dropdown[open] > summary .dropdown-chevron { transform: rotate(180deg); }
+.toolbar-dropdown > .toolbar-menu { inset: calc(100% + 6px) auto auto 0; min-width: 172px; }
+.toolbar-menu > button { height: 32px; padding: 0 10px; white-space: nowrap; }
+.toolbar-menu > button:disabled { opacity: .45; cursor: not-allowed; }
+.toolbar-dropdown > .protocol-menu { width: min(252px, calc(100vw - 20px)); min-width: 0; gap: 4px; padding: 8px; }
+.protocol-menu-hint { margin: 2px 6px 4px; color: var(--muted); font-size: 12.5px; }
+.protocol-switch-options { display: grid; }
+.protocol-switch-options label { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: 6px; cursor: pointer; }
+.protocol-switch-options label:hover { background: var(--subtle); }
+.protocol-switch-options input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.protocol-switch-options label:has(input:disabled) { color: var(--muted); cursor: default; }
+.protocol-menu-footer { display: grid; gap: 8px; padding: 8px 6px 2px; border-top: 1px solid var(--border); }
+.protocol-menu-footer > button { justify-self: end; }
+.protocol-switch-status { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.protocol-switch-status:empty { display: none; }
+.protocol-pending-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--accent); }
+@media (min-width: 421px) and (max-width: 520px) {
+  .toolbar-dropdown > .protocol-menu { left: auto; right: 0; }
+}
+@media (max-width: 420px) {
+  #protocols-menu { flex-basis: 100%; }
+}
+#setup-view .topology-toolbar { position: absolute; z-index: 4; inset: 9px auto auto 10px; max-width: calc(100% - 20px); justify-content: flex-start; }
 #setup-view .topology-toolbar:has(.graph-draft:not([hidden])) { right: 10px; }
-.topology-toolbar:has(.graph-draft:not([hidden])) > button { display: none; }
+.topology-toolbar:has(.graph-draft:not([hidden])) > :is(button, .toolbar-dropdown) { display: none; }
 .graph-draft {
   min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center;
   gap: 8px 16px; padding: 8px 10px; border: 1px solid var(--border);

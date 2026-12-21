@@ -63,7 +63,14 @@ func (m *Managed) prepare(ctx context.Context, address netip.Addr, policy nodepo
 		}
 	}
 	if m.engines.Config.State == "" {
-		m.engines.Config = engines.Config{Assets: m.assets, State: m.registration.StateDir, Host: m.registration.ExitHost, Certificate: m.certificate.Path(), Fallback: "127.0.0.1:9445"}
+		m.engines.Config = engines.Config{
+			Assets:      m.assets,
+			State:       m.registration.StateDir,
+			Host:        m.registration.ExitHost,
+			Certificate: m.certificate.Path(),
+			Fallback:    "127.0.0.1:9445",
+			WebFallback: "127.0.0.1:9446",
+		}
 	}
 	return nil
 }
@@ -144,13 +151,14 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 	active := filepath.Join(pki, "active.pem")
 	gateway := net.JoinHostPort(address.String(), strconv.Itoa(int(r.GatewayPort)))
 	env := append(os.Environ(), "XDG_DATA_HOME="+filepath.Join(dir, "data"), "XDG_CONFIG_HOME="+filepath.Join(dir, "config"))
+	policyArgs := []string{"-exit-policy-state", r.StateDir, "-exit-policy-node", r.ID, "-exit-policy-key", r.PublicKey, "-exit-policy-unified"}
 	processes := []struct {
 		name, binary string
 		args         []string
 	}{
-		{"authorizer", filepath.Join(m.assets, "orem-auth"), []string{"-listen", "127.0.0.1:8081", "-registry", filepath.Join(r.StateDir, "users"), "-enrollment-state", peers, "-exit-policy-state", r.StateDir}},
+		{"authorizer", filepath.Join(m.assets, "orem-auth"), append([]string{"-listen", "127.0.0.1:8081", "-registry", filepath.Join(r.StateDir, "users"), "-enrollment-state", peers}, policyArgs...)},
 		{"UoT", filepath.Join(m.assets, "orem-uot"), []string{"run", "-c", filepath.Join(dir, "egress.json")}},
-		{"issuer", executable, []string{"-mode", "issuer", "-listen", "127.0.0.1:8082", "-state", peers, "-cert", signer, "-key", signer, "-active-signer", active, "-rotation-state", rotation, "-exit-policy-state", r.StateDir}},
+		{"issuer", executable, append([]string{"-mode", "issuer", "-listen", "127.0.0.1:8082", "-state", peers, "-cert", signer, "-key", signer, "-active-signer", active, "-rotation-state", rotation}, policyArgs...)},
 		{"Caddy", filepath.Join(m.assets, "orem-caddy"), []string{"run", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile"}},
 		{"gateway", executable, []string{"-mode", "gateway", "-listen", gateway, "-target", "127.0.0.1:9444", "-state", peers, "-cert", cert, "-key", key, "-ca", filepath.Join(pki, "ca.pem"), "-relay-observations", observations}},
 		{"certificate renewal", executable, []string{"-mode", "gateway-renewal", "-server-name", gatewayName, "-cert", cert, "-key", key, "-signer-cert", signer, "-signer-key", signer, "-active-signer", active, "-state", peers, "-relay-observations", observations, "-rotation-state", rotation}},
@@ -281,7 +289,18 @@ func (m *Managed) writeConfigs(dir string) error {
 		if net.ParseIP(name) != nil {
 			name = r.ExitHost
 		}
-		web = fmt.Sprintf("@web not method CONNECT\n handle @web {\n  reverse_proxy %q {\n   header_up Host %q\n   transport http {\n    tls_server_name %q\n   }\n  }\n }", r.WebUpstream, name, name)
+		web = fmt.Sprintf(`@web not method CONNECT
+ handle @web {
+  reverse_proxy %q {
+   header_up Host %q
+   header_up X-Forwarded-Host %q
+   header_up X-Forwarded-Proto https
+   header_up -Proxy-Authorization
+   transport http {
+    tls_server_name %q
+   }
+  }
+ }`, r.WebUpstream, name, r.ExitHost, name)
 	}
 	caddy := fmt.Sprintf(`{
  admin off
@@ -295,6 +314,9 @@ func (m *Managed) writeConfigs(dir string) error {
    tls
   }
  }
+ servers 127.0.0.1:9446 {
+  protocols h1 h2c
+ }
  servers {
   protocols h1 h2
  }
@@ -303,6 +325,18 @@ func (m *Managed) writeConfigs(dir string) error {
  }
 }
 import connect.caddy
+(exit_web) {
+ %s
+}
+(cover_web) {
+ route {
+  @connect method CONNECT
+  respond @connect 405
+  @control path /panel /panel/* /session /logout /details /setup /setup/* /users /users/* /operations/* /subscriptions /subscriptions/* /exit-policy /exit-policy/* /relay-enroll /relay-renew /.well-known/naive-relay-control /.well-known/naive-relay-control/* /.well-known/naive-relay-ready
+  respond @control 404
+  import exit_web
+ }
+}
 :%d, %s {
  %s
  import naive_connect direct
@@ -319,7 +353,7 @@ import connect.caddy
  handle_path /.well-known/naive-relay-control/* {
   reverse_proxy 127.0.0.1:8082
  }
- %s
+ import exit_web
 }
 https://:9444, https://%s:9444 {
  bind 127.0.0.1
@@ -336,12 +370,14 @@ https://:9444, https://%s:9444 {
 https://:9445, https://%s:9445 {
  bind 127.0.0.1
  %s
- @connect method CONNECT
- respond @connect 405
- respond "Welcome" 200
+ import cover_web
+}
+http://:9446 {
+ bind 127.0.0.1
+ import cover_web
 }
  %s
-`, options, publicPort, r.ExitHost, tlsConfig, web, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
+`, options, web, publicPort, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
 	return nodepolicy.WritePrivate(filepath.Join(dir, "Caddyfile"), []byte(caddy))
 }
 
@@ -349,7 +385,7 @@ https://:9445, https://%s:9445 {
 func (m *Managed) ready(ctx context.Context, address netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))}
+	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", "127.0.0.1:9446", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))}
 	if m.registration.PublicGateway.IsValid() {
 		endpoints = append(endpoints, netip.AddrPortFrom(m.registration.PublicGateway, m.registration.GatewayPort).String())
 	}
