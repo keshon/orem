@@ -100,7 +100,7 @@ func (p *panel) verifyMasterSubscription(ctx context.Context, catalog stackstate
 		if !account.Enabled() || account.Token == "" {
 			continue
 		}
-		expected, err := profiles.ForAccount(catalog, account, "")
+		expected, err := profiles.Feed(catalog, accounts, account.Token)
 		if err != nil {
 			return err
 		}
