@@ -59,14 +59,13 @@ if ! command -v flock >/dev/null 2>&1; then
     cp "$work/bin/sleep" "$work/bin/flock"
 fi
 chmod +x "$work/bin/"*
-cp "$root/scripts/update-controller.sh" "$work/upstream/scripts/"
 cd "$work/upstream"
-git init -q
-git -c user.name=Test -c user.email=test@example.com add scripts
-git -c user.name=Test -c user.email=test@example.com commit -qm initial
+git init -q -b main
+git -c user.name=Test -c user.email=test@example.com commit --allow-empty -qm initial
 old=$(git rev-parse HEAD)
+cp "$root/scripts/update-controller.sh" "$work/upstream/scripts/"
 echo version > release.txt
-git add release.txt
+git add release.txt scripts
 git -c user.name=Test -c user.email=test@example.com commit -qm release
 version=$(git rev-parse HEAD)
 export PUBLISHED_VERSION="$version"
@@ -77,6 +76,8 @@ pending=$(git rev-parse HEAD)
 git clone -q "$work/upstream" "$work/controller"
 cd "$work/controller"
 git reset -q --hard "$old"
+mkdir -p scripts
+cp "$root/scripts/update-controller.sh" scripts/update-controller.sh
 mkdir .state clients
 printf 'private registry\n' > .state/users
 printf 'saved routes\n' > .state/routes.conf
@@ -96,9 +97,12 @@ FAIL_LOOKUP=1 sh scripts/update-controller.sh && exit 1
 [ "$(git rev-parse HEAD)" = "$old" ]
 ! grep -q 'stop panel' "$CALLS"
 
+git checkout -q --detach "$old"
 FAIL_HEALTH=1 sh scripts/update-controller.sh "$version" && exit 1
 [ "$(git rev-parse HEAD)" = "$old" ]
 [ "$(cat "$LIVE")" = "$OLD_IMAGE" ]
+[ -f scripts/update-controller.sh ]
+! git symbolic-ref -q HEAD
 cmp .state/users "$work/users"
 cmp .state/routes.conf "$work/routes"
 cmp clients/client.txt "$work/subscription"
@@ -106,6 +110,8 @@ cmp clients/client.txt "$work/subscription"
 DEFAULT_REGISTRY=1 sh scripts/update-controller.sh
 [ "$(git rev-parse HEAD)" = "$version" ]
 [ "$(cat "$LIVE")" = "$NEW_IMAGE" ]
+! git symbolic-ref -q HEAD
+git ls-files --error-unmatch scripts/update-controller.sh >/dev/null
 cmp .state/users "$work/users"
 cmp .state/routes.conf "$work/routes"
 cmp clients/client.txt "$work/subscription"

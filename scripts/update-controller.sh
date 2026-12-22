@@ -18,7 +18,14 @@ flock -n 7 || fail "Another controller update is running."
 
 compose() { docker compose --profile panel "$@"; }
 old_commit=$(git rev-parse HEAD)
-git fetch
+if git symbolic-ref -q HEAD >/dev/null; then
+    upstream=$(git rev-parse --symbolic-full-name '@{upstream}') ||
+        fail "Configure an upstream branch for this checkout."
+    git fetch
+else
+    upstream=refs/remotes/origin/main
+    git fetch origin "refs/heads/main:$upstream"
+fi
 
 environment=$(compose config --environment)
 repo=$(printf '%s\n' "$environment" | sed -n 's/^OREM_PANEL_IMAGE=//p')
@@ -27,9 +34,9 @@ printf '%s\n' "$repo" | grep -Eq '^([a-z0-9.-]+(:[0-9]+)?/)?[a-z0-9._/-]+$' ||
     fail "OREM_PANEL_IMAGE must be an image repository without a tag or digest."
 
 if [ -z "$version" ]; then
-    git merge-base --is-ancestor "$old_commit" '@{upstream}' ||
+    git merge-base --is-ancestor "$old_commit" "$upstream" ||
         fail "The current revision is not on the configured upstream branch."
-    candidates=$(git rev-list --first-parent "$old_commit..@{upstream}")
+    candidates=$(git rev-list --first-parent "$old_commit..$upstream")
     for candidate in $candidates "$old_commit"; do
         if result=$(docker manifest inspect "$repo:$candidate" 2>&1); then
             version=$candidate
@@ -47,7 +54,7 @@ if [ -z "$version" ]; then
 fi
 git merge-base --is-ancestor "$old_commit" "$version" ||
     fail "The requested release is not a fast-forward from the current revision."
-git merge-base --is-ancestor "$version" '@{upstream}' ||
+git merge-base --is-ancestor "$version" "$upstream" ||
     fail "The requested release is not published on the configured upstream branch."
 
 image="$repo:$version"
@@ -114,6 +121,7 @@ rollback() {
     printf 'Update failed. Restoring previous controller release.\n' >&2
     release_state_locks
     if git reset --keep "$old_commit" &&
+        restore_bootstrap_script &&
         docker tag "$rollback_tag" "$local_image" &&
         compose up -d --no-build --no-deps --force-recreate panel &&
         wait_panel "$old_image"; then
@@ -122,6 +130,13 @@ rollback() {
         printf 'Rollback failed. Recovery files: %s\n' "$backup" >&2
     fi
     exit "$status"
+}
+
+restore_bootstrap_script() {
+    if [ -f "$backup/bootstrap-update-controller.sh" ]; then
+        mkdir -p scripts
+        cp -p "$backup/bootstrap-update-controller.sh" scripts/update-controller.sh
+    fi
 }
 
 exec 8>.state/controller-running.lock
@@ -139,6 +154,13 @@ set -- .env .state
 tar --exclude=.state/controller-update.lock --exclude=.state/controller-running.lock \
     --exclude=.state/controller.lock -czf "$backup/state.tar.gz" "$@"
 gzip -t "$backup/state.tar.gz"
+# Older installations may have received this script by a manual copy. Keep
+# that copy in recovery files so Git can install the tracked release version.
+if [ -f scripts/update-controller.sh ] &&
+    ! git ls-files --error-unmatch scripts/update-controller.sh >/dev/null 2>&1 &&
+    git cat-file -e "$version:scripts/update-controller.sh" 2>/dev/null; then
+    mv scripts/update-controller.sh "$backup/bootstrap-update-controller.sh"
+fi
 git merge --ff-only "$version"
 compose config --quiet
 docker tag "$new_image" "$local_image"

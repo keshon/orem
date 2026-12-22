@@ -305,9 +305,12 @@ running panel. To select a specific published release, pass its full SHA:
 sh scripts/update-controller.sh <full-release-commit-sha>
 ```
 
-The script requires a clean tracked
-checkout, a configured Git upstream, Docker Compose, curl, Git and Linux
-flock. It fetches the requested release and permits fast-forward updates only.
+The script requires a clean tracked checkout, Docker Compose, curl, Git and
+Linux flock. It follows the configured Git upstream when on a branch, or
+`origin/main` when checked out at a release SHA (detached HEAD).
+It fetches the requested release and permits fast-forward updates only.
+If the script was copied into an older checkout manually, it preserves that
+copy in the recovery directory before installing the tracked release version.
 By default it pulls `ghcr.io/keshon/orem-panel:<sha>`. Set
 `OREM_PANEL_IMAGE` in the deployment's `.env` or shell environment to use
 another image repository (without a tag or digest). For private registries,
