@@ -284,6 +284,55 @@ Use the GHCR images and full commit SHA from a successful CI publish job.
 For the controller, retain the existing checkout, Compose project, overlays
 and service selection. Back up the state before updating software.
 
+### Update the controller panel
+
+On the existing controller host, run `git pull --ff-only` once if the
+checkout predates `scripts/update-controller.sh`, after that release has
+been published. Then run from the controller checkout:
+
+```sh
+cd /opt/orem/controller
+sh scripts/update-controller.sh
+```
+
+Without arguments, the script checks upstream commits from newest to oldest
+for an existing published panel image, skipping commits still in CI.
+The release workflow publishes the panel tag after the other tested images.
+If the registry cannot be queried, the update stops before replacing the
+running panel. To select a specific published release, pass its full SHA:
+
+```sh
+sh scripts/update-controller.sh <full-release-commit-sha>
+```
+
+The script requires a clean tracked
+checkout, a configured Git upstream, Docker Compose, curl, Git and Linux
+flock. It fetches the requested release and permits fast-forward updates only.
+By default it pulls `ghcr.io/keshon/orem-panel:<sha>`. Set
+`OREM_PANEL_IMAGE` in the deployment's `.env` or shell environment to use
+another image repository (without a tag or digest). For private registries,
+authenticate with `docker login` before running the script.
+
+The script retains the previous image and source revision, stops the panel
+briefly, and archives `.env`, `.state`, clients and the local policy signing
+directory if present. It recreates only the panel service with the existing
+mounts and checks the local panel, account and Setup endpoints. On failure it
+restores the prior Git revision and image and checks the restored panel.
+The live state stays in its existing directories throughout; rollback does
+not overwrite it with an older snapshot, which could revert committed changes
+or policy versions. The private
+recovery archive under `$HOME/orem-controller-backup.*` includes credentials
+and signing material; restrict access and retain it until verification is
+complete. It is an unencrypted local recovery copy. Use the encrypted backup
+procedure below for off-host storage and disaster recovery.
+
+Avoid edits to controller configuration and concurrent CLI operations during
+the update. Native agents continue serving their last committed policies.
+The local checks verify the controller API and its ability to read state;
+use Setup to verify route connectivity after the update.
+
+### Backups and recovery
+
 With the controller panel stopped, use the encrypted backup command from the
 stack checkout. Native traffic agents continue serving their last committed
 policy. Read a passphrase of at least 12 characters from standard input. The

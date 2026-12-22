@@ -24,8 +24,9 @@ jobs:
           echo "OREM_CTL_BIN=$RUNNER_TEMP/oremctl" >> "$GITHUB_ENV"
       - name: Shell checks
         run: |
-          for script in ctl tests/run.sh; do sh -n "$script"; done
+          for script in ctl tests/run.sh scripts/update-controller.sh tests/update-controller.sh; do sh -n "$script"; done
           sh tests/run.sh
+          sh tests/update-controller.sh
           node tests/relay_installer.cjs
       - name: Check Go commands
         working-directory: apps
@@ -263,7 +264,9 @@ jobs:
           for component in panel caddy auth; do
             docker load -i "release/orem-$component-$GITHUB_SHA-amd64.tar.gz"
           done
-          for component in node panel caddy auth; do
+          # Publish the panel tag last; the controller updater uses it to
+          # identify releases whose other images have already been published.
+          for component in node caddy auth panel; do
             ref="$IMAGE_PREFIX-$component:$GITHUB_SHA"
             docker tag "orem-$component:$GITHUB_SHA" "$ref"
             push_output=$(docker push "$ref")
