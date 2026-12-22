@@ -22,7 +22,7 @@ const namingDemo = (() => {
     'parallel-chain': { name: 'Three relays · alternate port', exit: 'archive', hops: [...chain.slice(0, 2), ['human', 29452]] },
     'long-chain': { name: 'Eight relays', exit: 'archive', hops: [...chain, ...['north', 'east', 'west', 'south', 'remote'].map(id => [id, 18443])] },
   };
-  const validCode = /^[A-Z0-9]{2,6}$/;
+  const validCode = /^[A-Z0-9]{2,12}$/;
 
   function readCodes(source) {
     const codes = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.code]));

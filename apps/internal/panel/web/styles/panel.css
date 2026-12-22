@@ -265,6 +265,14 @@ button:disabled { cursor: not-allowed; }
 #upgrade-dialog .route-next-option .mono { font-size: 11.5px; }
 #upgrade-dialog .route-next-option small { grid-column: 1 / -1; }
 #upgrade-dialog .route-next-option:has(input:disabled) { cursor: default; }
+#upgrade-nodes {
+  --scroll-fade-size: 10px;
+  --scroll-fade-top-size: 10px;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  margin-inline-end: -10px;
+  padding-inline-end: 10px;
+}
 #upgrade-progress:empty { display: none; }
 #upgrade-digest { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
 #upgrade-dialog .upgrade-note { font-size: 12px; margin: 0; }
@@ -389,12 +397,13 @@ button:disabled { cursor: not-allowed; }
   color: var(--muted); font: 550 10px/1.2 var(--mono); white-space: nowrap;
 }
 .node-head .node-id-chip { margin-inline-start: auto; }
-.node-head:has(.node-id-chip) .graph-node-heading { flex: 1 1 0; }
+.node-head:has(.node-id-chip) { flex-wrap: wrap; }
+.node-head:has(.node-id-chip) .graph-node-heading { flex: 1 1 58px; }
 [data-panel-graph] .node-head:has(.node-id-chip) strong {
   display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #graph-node-code { margin-inline-start: auto; min-height: 22px; padding-inline: 7px; font-size: 11px; }
-#node-edit-dialog .node-edit-fields { grid-template-columns: minmax(0, 1fr) minmax(8ch, 112px); }
+#node-edit-dialog .node-edit-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 148px); }
 #node-edit-code { font-family: var(--mono); text-transform: uppercase; }
 #node-edit-dialog :is(#node-edit-name, #node-edit-code)[aria-invalid="true"] { border-color: var(--danger); }
 #node-edit-dialog .node-edit-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; text-align: end; }

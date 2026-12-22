@@ -598,8 +598,8 @@ $('#node-edit-form').addEventListener('submit', async event => {
   const label = nodeEditName.value.trim();
   const code = nodeEditCode.value.trim().toUpperCase();
   const duplicate = code && Object.entries(setupConfig?.nodeIDs ?? {}).some(([id, value]) => id !== nodeCodeKey(key) && value === code);
-  const error = !label ? 'Enter a node name.' : code && !/^[A-Z0-9]{2,6}$/.test(code)
-    ? 'Use 2–6 letters or digits for the ID.' : duplicate ? 'This node ID is already in use.' : '';
+  const error = !label ? 'Enter a node name.' : code && !/^[A-Z0-9]{2,12}$/.test(code)
+    ? 'Use 2–12 letters or digits for the ID.' : duplicate ? 'This node ID is already in use.' : '';
   nodeEditName.removeAttribute('aria-invalid');
   nodeEditCode.removeAttribute('aria-invalid');
   nodeEditError.textContent = error;
@@ -1834,6 +1834,10 @@ async function loadPanel(view = 'users') {
 $('#retry-panel').addEventListener('click', () => loadPanel(retryView));
 
 const upgradeDialog = $('#upgrade-dialog');
+const upgradeNodes = $('#upgrade-nodes');
+const updateUpgradeFade = () => updateScrollFade(upgradeNodes);
+upgradeNodes.addEventListener('scroll', updateUpgradeFade, { passive: true });
+new ResizeObserver(updateUpgradeFade).observe(upgradeNodes);
 let upgradeBusy = false;
 let upgradeActive = false;
 let releaseLoading = false;
@@ -1916,6 +1920,7 @@ async function refreshUpgradeQueue() {
     status.textContent = state;
     status.hidden = false;
   }
+  updateUpgradeFade();
   return active;
 }
 
@@ -1956,6 +1961,8 @@ $('#manage-upgrades').addEventListener('click', async () => {
   $('#upgrade-error').textContent = '';
   $('#upgrade-submit').disabled = true;
   upgradeDialog.showModal();
+  upgradeNodes.scrollTop = 0;
+  updateUpgradeFade();
   try { await refreshUpgradeQueue(); await loadPublishedReleases(); if (!upgradeActive && $('#upgrade-version').value) await selectRelease(); } catch (error) { $('#upgrade-error').textContent = error.message; }
 });
 $('#upgrade-close').addEventListener('click', () => upgradeDialog.close());

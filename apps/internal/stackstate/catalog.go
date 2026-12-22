@@ -17,7 +17,7 @@ var nodeID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 var hostName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*[a-z0-9]$`)
 var nodeLabelKey = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+(:[0-9]+)?)$`)
 var nodeCodeKey = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+)$`)
-var shortCode = regexp.MustCompile(`^[A-Z0-9]{2,6}$`)
+var shortCode = regexp.MustCompile(`^[A-Z0-9]{2,12}$`)
 var loginPattern = regexp.MustCompile(`^u[0-9a-f]{16}$`)
 
 // Route describes the stable route identity, ordered relay listeners and destination.

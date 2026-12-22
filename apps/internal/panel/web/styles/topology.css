@@ -14,7 +14,7 @@
 }
 .bm-zoom output { min-width: 46px; text-align: center; color: var(--bm-muted); font: 12px var(--bm-mono); }
 .bm-scroll {
-  --bm-scroll-thumb: color-mix(in srgb, var(--bm-muted) 50%, var(--bm-surface));
+  --bm-scroll-thumb: color-mix(in srgb, var(--bm-muted, var(--muted)) 50%, var(--bm-surface, var(--surface)));
   scrollbar-width: thin;
   scrollbar-color: var(--bm-scroll-thumb) transparent;
 }
@@ -290,16 +290,16 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 }
 [data-panel-graph] button.node-endpoint-row .port.in { left: -10px; }
 [data-panel-graph] button.node-endpoint-row .port.out { right: -10px; }
-.drawer-body {
-  --drawer-fade-size: 19px;
-  --drawer-fade-top: 0px;
-  --drawer-fade-bottom: 0px;
+.bm-scroll-fade {
+  --scroll-fade-size: 19px;
+  --scroll-fade-top: 0px;
+  --scroll-fade-bottom: 0px;
   mask-image: linear-gradient(to bottom, transparent,
-    #000 var(--drawer-fade-top), #000 calc(100% - var(--drawer-fade-bottom)), transparent);
+    #000 var(--scroll-fade-top), #000 calc(100% - var(--scroll-fade-bottom)), transparent);
 }
-.drawer-body[data-fade-top] { --drawer-fade-top: 14px; }
-.drawer-body[data-fade-bottom] { --drawer-fade-bottom: var(--drawer-fade-size); }
-.drawer-body:has(.impact > :is(h3, h4)[data-stuck]) { --drawer-fade-top: 0px; }
+.bm-scroll-fade[data-fade-top] { --scroll-fade-top: var(--scroll-fade-top-size, 14px); }
+.bm-scroll-fade[data-fade-bottom] { --scroll-fade-bottom: var(--scroll-fade-size); }
+.drawer-body:has(.impact > :is(h3, h4)[data-stuck]) { --scroll-fade-top: 0px; }
 .drawer-body .impact > :is(h3, h4)::after {
   content: "";
   position: absolute;

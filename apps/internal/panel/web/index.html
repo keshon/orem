@@ -7,12 +7,12 @@
 <link rel="icon" href="./orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="./panel.css?v=inspector-properties">
-<link rel="stylesheet" href="./topology.css?v=drawer-heading-layer">
+<link rel="stylesheet" href="./panel.css?v=node-ids-and-updates">
+<link rel="stylesheet" href="./topology.css?v=node-ids-and-updates">
 <script src="./relay-command.js" defer></script>
 <script src="./topology-camera.js?v=graph-curvature" defer></script>
-<script src="./topology.js?v=drawer-fade" defer></script>
-<script src="./panel.js?v=registry-releases" defer></script>
+<script src="./topology.js?v=node-ids-and-updates" defer></script>
+<script src="./panel.js?v=node-ids-and-updates" defer></script>
 </head>
 <body>
 
@@ -165,7 +165,7 @@
                   <span class="node-id-chip" id="graph-node-code" hidden></span>
                   <button class="icon-btn graph-icon-ghost" type="button" id="close-graph-node" aria-label="Close node details"></button>
                 </header>
-                <div class="drawer-body bm-scroll" tabindex="0" aria-label="Node connections and routes">
+                <div class="drawer-body bm-scroll bm-scroll-fade" tabindex="0" aria-label="Node connections and routes">
                   <dl class="change" id="graph-node-connections"></dl>
                   <section class="impact">
                     <h4>Configured routes <span id="graph-route-count"></span></h4>
@@ -194,7 +194,7 @@
 </main>
 
 <footer class="sitefoot"><div class="in">
-  <span>OREM</span>
+  <span>OREM — self-hosted multi-hop proxy orchestrator</span>
   <nav>
     <a href="https://github.com/keshon/orem" target="_blank" rel="noopener noreferrer">GitHub</a>
     <a href="https://github.com/keshon/orem/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
@@ -209,7 +209,7 @@
       <label>Release<select id="upgrade-version" required><option value="">Loading releases…</option></select></label>
       <label>Image digest<input id="upgrade-digest" readonly spellcheck="false" placeholder="Resolved from registry"></label>
       <p class="heading-note upgrade-note">Updates run in the background. You can close this dialog at any time.</p>
-      <fieldset class="route-next"><legend>Nodes (updated sequentially)</legend><div class="route-next-options" id="upgrade-nodes"></div></fieldset>
+      <fieldset class="route-next"><legend>Nodes (updated sequentially)</legend><div class="route-next-options bm-scroll bm-scroll-fade" id="upgrade-nodes"></div></fieldset>
     </div>
     <p class="err" id="upgrade-error" role="alert"></p>
     <div class="dlg-foot">
@@ -227,10 +227,10 @@
         <input id="node-edit-name" maxlength="48" autocomplete="off" required>
       </label>
       <label for="node-edit-code">ID
-        <input id="node-edit-code" placeholder="Optional" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="node-edit-hint node-edit-error">
+        <input id="node-edit-code" placeholder="Optional" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="node-edit-hint node-edit-error">
       </label>
     </div>
-    <p class="node-edit-hint" id="node-edit-hint">2–6 letters or digits</p>
+    <p class="node-edit-hint" id="node-edit-hint">2–12 letters or digits</p>
     <p class="err" id="node-edit-error" role="alert"></p>
     <div class="dlg-foot">
       <button class="btn" type="button" id="node-edit-cancel">Cancel</button>

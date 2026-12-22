@@ -2,6 +2,11 @@
 
 const nodeCodeKey = key => key.startsWith('relay:') ? key.slice(0, key.lastIndexOf(':')) : key;
 
+function updateScrollFade(element) {
+  element.toggleAttribute('data-fade-top', element.scrollTop > 1);
+  element.toggleAttribute('data-fade-bottom', element.scrollHeight - element.clientHeight - element.scrollTop > 1);
+}
+
 function nodeEndpoints(node) {
   return node.endpoints ?? (node.address ? [node.address] : ['']);
 }
@@ -102,9 +107,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   const drawerBody = drawer.querySelector('.drawer-body');
   const routesHeading = $('#graph-route-count').parentElement;
   function updateDrawerFade() {
-    drawerBody.toggleAttribute('data-fade-top', drawerBody.scrollTop > 1);
-    drawerBody.toggleAttribute('data-fade-bottom',
-      drawerBody.scrollHeight - drawerBody.clientHeight - drawerBody.scrollTop > 1);
+    updateScrollFade(drawerBody);
     const pinned = drawerBody.scrollTop > 1 &&
       Math.abs(routesHeading.getBoundingClientRect().top - drawerBody.getBoundingClientRect().top) <= 1;
     routesHeading.toggleAttribute('data-stuck', pinned);

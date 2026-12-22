@@ -88,7 +88,7 @@ Relay paths terminate at the stack exit.
 ### Short node IDs
 
 Open a relay or exit in Setup and choose **Edit node**. The optional **ID**
-accepts 2–6 letters or digits and must be unique. A relay uses the same ID for
+accepts 2–12 letters or digits and must be unique. A relay uses the same ID for
 all its listener ports at one IP. Setup shows the ID beside the node name on
 the canvas and in the details drawer.
 

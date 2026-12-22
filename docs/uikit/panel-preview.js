@@ -25,6 +25,7 @@
       gatewayName: 'proxy.example.com', image: 'registry.example.com/route-relay:preview' },
   };
   const naming = params.get('naming');
+  const parallel = params.get('layout') === 'parallel';
   let saved = '';
   if (naming) {
     try { saved = sessionStorage.getItem('orem-route-preview-codes') ?? ''; } catch {}
@@ -42,7 +43,7 @@
     { name: 'travel', enabled: true, trafficBytes: 14680064, routes: ['east-to-remote', 'remote'] },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
-  if (params.get('layout') === 'parallel') {
+  if (parallel) {
     routes.splice(0, routes.length, { id: 'remote', hops: [], exitId: 'remote', host });
     topology.labels = { remote: 'Direct › ARC' };
     topology.nodeLabels = { 'exit:local': 'Master exit', 'exit:remote': 'Archive exit' };
@@ -70,6 +71,11 @@
   const previewVersion = "a".repeat(40);
   const previewVersions = new Map();
   let upgradeQueue = {nodes: [], completed: 0, failed: false};
+  if (parallel && params.get('updates') === 'completed') {
+    upgradeQueue = {target: {version: 'b'.repeat(40), digest: 'sha256:' + 'c'.repeat(64)},
+      nodes: ['master', 'remote'], completed: 2, failed: false};
+    for (const id of upgradeQueue.nodes) previewVersions.set(id, upgradeQueue.target.version);
+  }
   const reconnectPlans = new Map();
   const listenerPlans = new Map();
   function setup() {
@@ -104,6 +110,10 @@
     }
     for (const node of nodes.values()) {
       node.name = topology.nodeLabels[node.id] ?? node.name;
+      if (parallel && node.id === 'exit:local') node.policy = { id: 'master', online: true, applied: 7, published: 7 };
+      if (parallel && node.role === 'relay') {
+        node.policy = { id: node.name.toLowerCase(), online: true, applied: 7, published: 7 };
+      }
       if (node.policy) Object.assign(node.policy, {upgradeCapable: true, softwareVersion: previewVersions.get(node.policy.id) || previewVersion});
     }
     return { ...topology, nodeRegistration: true, nodes: [...nodes.values()] };
@@ -270,7 +280,7 @@
       if (!node) return new Response('Unknown node.', { status: 400 });
       const code = inputData.code?.trim().toUpperCase() ?? codes[node];
       if (code && (!namingDemo.validCode.test(code) || Object.entries(codes).some(([id, value]) => id !== node && value === code))) {
-        return new Response('Use a unique ID of 2–6 letters or digits.', { status: 400 });
+        return new Response('Use a unique ID of 2–12 letters or digits.', { status: 400 });
       }
       names[node] = inputData.label;
       codes[node] = code;

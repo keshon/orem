@@ -160,3 +160,33 @@ func TestRenameRelayUsesServerLabelAcrossListenerChanges(t *testing.T) {
 		t.Fatal("server label remained tied to a listener or changed its code")
 	}
 }
+
+func TestNodeCodeLength(t *testing.T) {
+	raw := "relay 192.0.2.10:443\n# node-id exit:local MST\n"
+	catalog, err := ParseCatalog(raw, "master.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const code = "FINLAND12345"
+	next, err := catalog.Change(nil, "node-label", []string{"relay:192.0.2.10:443", "Finland", code})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := ParseCatalog(next, catalog.Host, "", catalog.Ingress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Names["relay"].Profile != code+"-MST" {
+		t.Fatalf("profile = %q", updated.Names["relay"].Profile)
+	}
+
+	for _, invalid := range []string{"F", code + "6", "MST"} {
+		if _, err := catalog.Change(nil, "node-label", []string{"relay:192.0.2.10:443", "Finland", invalid}); err == nil {
+			t.Errorf("accepted node ID %q", invalid)
+		}
+		if _, err := ParseCatalog(raw+"# node-id relay:192.0.2.10 "+invalid+"\n", catalog.Host, "", catalog.Ingress); err == nil {
+			t.Errorf("parsed invalid node ID %q", invalid)
+		}
+	}
+}
