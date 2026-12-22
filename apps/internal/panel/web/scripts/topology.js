@@ -100,12 +100,17 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   const surface = $('#graph-surface');
   const drawer = $('#graph-drawer');
   const drawerBody = drawer.querySelector('.drawer-body');
+  const routesHeading = $('#graph-route-count').parentElement;
   function updateDrawerFade() {
     drawerBody.toggleAttribute('data-fade-top', drawerBody.scrollTop > 1);
     drawerBody.toggleAttribute('data-fade-bottom',
       drawerBody.scrollHeight - drawerBody.clientHeight - drawerBody.scrollTop > 1);
+    const pinned = drawerBody.scrollTop > 1 &&
+      Math.abs(routesHeading.getBoundingClientRect().top - drawerBody.getBoundingClientRect().top) <= 1;
+    routesHeading.toggleAttribute('data-stuck', pinned);
   }
   drawerBody.addEventListener('scroll', updateDrawerFade, { passive: true });
+  drawerBody.addEventListener('toggle', updateDrawerFade, true);
   new ResizeObserver(updateDrawerFade).observe(drawerBody);
   const fullScreenDrawer = matchMedia('(max-width: 680px)');
   const canvas = $('#graph-nodes');
@@ -116,10 +121,9 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   const undoDraft = draftBar.querySelector('#graph-draft-undo');
   const reviewDraft = draftBar.querySelector('#graph-draft-review');
   const camera = createTopologyCamera(root);
-  const captionMetrics = document.createElement('canvas').getContext('2d');
   const glyphs = { Client: 'device', Relay: 'relay', Exit: 'server' };
   const elements = new Map();
-  const lanes = new Map();
+  let knot = null;
   let graph;
   let selected = null;
   let draft = null;
@@ -280,6 +284,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   }
 
   function port(id, side, address = graph.nodes.get(id).address ?? '') {
+    if (id === 'device' && side === 'out' && knot) return knot.querySelector('.port');
     const index = nodeEndpoints(graph.nodes.get(id)).indexOf(address);
     return elements.get(id).querySelector(`.${side}[data-port-row="${index}"]`);
   }
@@ -295,7 +300,6 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const connections = graph.links.map(link => {
       const [from, to, source, destination] = link;
       const key = JSON.stringify(link);
-      const lane = lanes.get(link);
       const entry = port(from, 'out', source);
       const next = port(to, 'in', destination);
       if (activeEdges.has(key)) {
@@ -308,7 +312,6 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
         kind: filtering ? (activeEdges.has(key) ? 'highlighted' : 'muted') : 'current',
         labels: graph.captions.get(key)?.filter(route => !filtering || activeRoutes.includes(route))
           .map(route => ({ id: route.id, label: display.route(route) })),
-        lane: lane === undefined ? undefined : lane > 0 ? lane : canvas.offsetHeight + lane,
       };
     });
     for (const dot of canvas.querySelectorAll('.port[data-port-row]')) {
@@ -437,11 +440,10 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     return `Applied ${status.applied || 'none'}, published ${status.published}`;
   }
 
-  function nodeCard(node, row) {
+  function nodeCard(node) {
     const name = display.node(node.id, node.name, node.type);
     const element = document.createElement('div');
     element.className = 'graph-node';
-    element.style.gridArea = `${row} / ${node.column + 1} / span 2`;
     element.innerHTML = `
       <button class="node-open" type="button" aria-controls="graph-drawer" aria-expanded="false">
         <span class="node-head">
@@ -453,7 +455,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
         ${node.id === 'device' && graphUsers.length ? graphUsers.map(user => `<button type="button" class="node-endpoint-row graph-user-row"
           data-graph-user="${escape(user.name)}" aria-pressed="false"${user.enabled ? '' : ' disabled'}>
           <span class="node-endpoint-address">${escape(display.user(user.name))}</span><span class="port out" aria-hidden="true"></span>
-        </button>`).join('') + '<span class="port out graph-user-junction" data-port-row="0" data-connected="true" aria-hidden="true"></span>' : nodeEndpoints(node).map((address, index) => {
+        </button>`).join('') : nodeEndpoints(node).map((address, index) => {
           const incoming = graph.links.some(([, to, , destination]) => to === node.id && destination === address);
           const outgoing = graph.links.some(([from, , source]) => from === node.id && source === address);
           const dot = (side, connected) => `<span class="port ${side}" data-port-row="${index}" data-connected="${connected}" aria-hidden="true"></span>`;
@@ -477,41 +479,24 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       columns.get(node.column).push(node);
     }
     const columnsCount = Math.max(...columns.keys()) + 1;
-    const rows = Math.max(...Array.from(columns.values(), nodes => nodes.length));
-    canvas.style.setProperty('--graph-columns', columnsCount);
-    canvas.style.setProperty('--graph-rows', rows * 2);
-
-    const graphGap = parseFloat(getComputedStyle(canvas).getPropertyValue('--graph-gap'));
-    captionMetrics.font = getComputedStyle(wires).getPropertyValue('--wire-caption-font');
-    const entryLabels = graph.links.filter(([from, to]) => from === 'device' && graph.nodes.get(to).column === 1);
-    const labelWidth = Math.max(0, ...entryLabels.flatMap(link => (graph.captions.get(JSON.stringify(link)) ?? []).map(route => captionMetrics.measureText(route.label).width)));
-    // Reserve room beside Device without widening every gap in a long chain.
-    const extraSpace = Math.max(0, Math.ceil(labelWidth + 26 - graphGap));
-    canvas.style.setProperty('--graph-label-space', extraSpace + 'px');
-    const onwardLabels = graph.links.filter(([from, to]) => from !== 'device' &&
-      graph.nodes.get(to).column === graph.nodes.get(from).column + 1);
-    const onwardWidth = Math.max(0, ...onwardLabels.flatMap(link => (graph.captions.get(JSON.stringify(link)) ?? []).map(route => captionMetrics.measureText(route.label).width)));
-    canvas.style.setProperty('--graph-port-gap', Math.max(graphGap, Math.ceil(onwardWidth + 26)) + 'px');
-
     elements.clear();
-    for (const nodes of columns.values()) {
-      nodes.forEach((node, index) => {
-        const row = rows - nodes.length + index * 2 + 1;
-        elements.set(node.id, nodeCard(node, row));
-      });
+    const groups = Array.from({ length: columnsCount }, (_, column) => {
+      const group = document.createElement('div');
+      group.className = 'graph-column';
+      for (const node of columns.get(column) ?? []) {
+        const card = nodeCard(node);
+        elements.set(node.id, card);
+        group.append(card);
+      }
+      return group;
+    });
+    knot = graphUsers.length ? document.createElement('div') : null;
+    if (knot) {
+      knot.className = 'graph-knot';
+      knot.innerHTML = '<span class="port out graph-user-junction" data-port-row="0" data-connected="true" aria-hidden="true"></span>';
+      groups.splice(1, 0, knot);
     }
-    // Long edges use the top and bottom gutters so they never pass behind a relay.
-    lanes.clear();
-    const bypasses = graph.links.filter(([from, to]) => graph.nodes.get(to).column - graph.nodes.get(from).column > 1);
-    const topCount = Math.ceil(bypasses.length / 2);
-    const bottomCount = bypasses.length - topCount;
-    for (const [index, link] of bypasses.entries()) {
-      const offset = 12 * (index < topCount ? index + 1 : -(index - topCount + 1));
-      lanes.set(link, offset);
-    }
-    canvas.style.setProperty('--graph-top', 18 + topCount * 12 + 'px');
-    canvas.style.setProperty('--graph-bottom', 18 + bottomCount * 12 + 'px');
-    canvas.replaceChildren(...elements.values());
+    canvas.replaceChildren(...groups);
   }
 
   function routeItem(route) {
@@ -744,6 +729,11 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     camera.resize();
     drawWires();
   }).observe(surface);
+  new ResizeObserver(() => {
+    if (root.hidden || !graph || !surface.offsetWidth) return;
+    camera.resize();
+    drawWires();
+  }).observe(canvas);
 
   return {
     startDraft(firstHop) {
@@ -800,6 +790,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       draftBar.hidden = true;
       root.removeAttribute('data-drafting');
       elements.clear();
+      knot = null;
       canvas.replaceChildren();
       wires.replaceChildren();
       drawer.hidden = true;

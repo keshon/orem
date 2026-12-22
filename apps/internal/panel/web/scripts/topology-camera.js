@@ -1,88 +1,317 @@
 'use strict';
 
+const topologyCornerRadius = 18;
+const topologyClearance = 16;
+
+function simplifyTopologyPoints(points) {
+  const result = [];
+  for (const point of points) {
+    const last = result.at(-1);
+    if (last && last.x === point.x && last.y === point.y) continue;
+    const previous = result.at(-2);
+    if (previous && ((previous.x === last.x && last.x === point.x &&
+      (last.y - previous.y) * (point.y - last.y) >= 0) ||
+      (previous.y === last.y && last.y === point.y &&
+      (last.x - previous.x) * (point.x - last.x) >= 0))) result.pop();
+    result.push(point);
+  }
+  return result;
+}
+
+function roundedTopologyPath(points, radius = topologyCornerRadius) {
+  const path = simplifyTopologyPoints(points);
+  let result = `M ${path[0].x} ${path[0].y}`;
+  for (let i = 1; i < path.length - 1; i++) {
+    const [a, b, c] = path.slice(i - 1, i + 2);
+    const first = Math.hypot(b.x - a.x, b.y - a.y);
+    const second = Math.hypot(c.x - b.x, c.y - b.y);
+    const r = Math.min(radius, first / 2, second / 2);
+    const incoming = { x: (b.x - a.x) / first, y: (b.y - a.y) / first };
+    const outgoing = { x: (c.x - b.x) / second, y: (c.y - b.y) / second };
+    const cross = incoming.x * outgoing.y - incoming.y * outgoing.x;
+    if (!cross) {
+      result += ` L ${b.x} ${b.y}`;
+      continue;
+    }
+    result += ` L ${b.x - incoming.x * r} ${b.y - incoming.y * r}`;
+    result += ` A ${r} ${r} 0 0 ${cross > 0 ? 1 : 0} ${b.x + outgoing.x * r} ${b.y + outgoing.y * r}`;
+  }
+  const last = path.at(-1);
+  return result + ` L ${last.x} ${last.y}`;
+}
+
+function topologyCubic(start, end, channel = (start.x + end.x) / 2) {
+  return [start, { x: channel, y: start.y }, { x: channel, y: end.y }, end];
+}
+
+function topologyTransition(start, end) {
+  const center = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  const first = { x: (start.x + center.x) / 2, y: start.y };
+  const second = { x: (center.x + end.x) / 2, y: end.y };
+  // Two cubics meet at a common tangent and reach zero curvature at both
+  // horizontal ends, so the transition into a straight cable is continuous.
+  return [[start, first, first, center], [center, second, second, end]];
+}
+
+function topologyCurveClear(curve, obstacles, depth = 0) {
+  const left = Math.min(...curve.map(point => point.x));
+  const right = Math.max(...curve.map(point => point.x));
+  const top = Math.min(...curve.map(point => point.y));
+  const bottom = Math.max(...curve.map(point => point.y));
+  // Port centres lie on card borders. DOM transforms can introduce fractional
+  // rounding error at that common edge.
+  const epsilon = .25;
+  if (obstacles.every(box => right <= box.left + epsilon || left >= box.right - epsilon ||
+    bottom <= box.top + epsilon || top >= box.bottom - epsilon)) return true;
+  if (depth === 10) return false;
+  // Subdivide the control polygon until its bounding boxes certify that the
+  // curve misses every card. A control point alone cannot establish that.
+  const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const [a, b, c, d] = curve;
+  const ab = midpoint(a, b), bc = midpoint(b, c), cd = midpoint(c, d);
+  const abc = midpoint(ab, bc), bcd = midpoint(bc, cd);
+  const center = midpoint(abc, bcd);
+  return topologyCurveClear([a, ab, abc, center], obstacles, depth + 1) &&
+    topologyCurveClear([center, bcd, cd, d], obstacles, depth + 1);
+}
+
+function smoothTopologyPath(points, obstacles, vertical = false) {
+  const [start, ...rest] = points;
+  const end = rest.at(-1);
+  const project = point => vertical ? { x: point.y, y: point.x } : point;
+  const coord = point => {
+    const { x, y } = project(point);
+    return `${x} ${y}`;
+  };
+  const cubic = curve => 'C ' + curve.slice(1).map(coord).join(', ');
+  const fallback = () => ({ d: roundedTopologyPath(points.map(project)), caption: null });
+  const move = 'M ' + coord(start);
+  if (points.length === 2) return { d: move + ' L ' + coord(end), caption: null };
+  if (start.x >= end.x) return fallback();
+
+  // A normal connection has horizontal tangents at both ports. Its control
+  // points use the measured gap and the assigned channel, never a fixed bend.
+  if (points.length === 4) {
+    const curve = topologyCubic(start, end, points[1].x);
+    if (topologyCurveClear(curve, obstacles)) return { d: move + ' ' + cubic(curve), caption: null };
+  }
+
+  // A bypass has a horizontal corridor between two transitions. Each bend
+  // can extend only to the first card it needs to clear on that side.
+  if (points.length === 6 && points[2].y === points[3].y) {
+    const y = points[2].y;
+    const middle = (start.x + end.x) / 2;
+    const crosses = (box, fromY, toY) =>
+      box.right > start.x && box.left < end.x &&
+      box.bottom > Math.min(fromY, toY) && box.top < Math.max(fromY, toY);
+    const left = Math.min(middle, ...obstacles.filter(box => crosses(box, start.y, y) && box.left > start.x)
+      .map(box => box.left - topologyClearance));
+    const right = Math.max(middle, ...obstacles.filter(box => crosses(box, y, end.y) && box.right < end.x)
+      .map(box => box.right + topologyClearance));
+    if (left > start.x && right < end.x && left <= right) {
+      const a = { x: left, y };
+      const b = { x: right, y };
+      const clearance = topologyClearance / 2;
+      const protectedCards = obstacles.map(box => {
+        const endpoint = point => point.x >= box.left - .25 && point.x <= box.right + .25 &&
+          point.y >= box.top && point.y <= box.bottom;
+        if (endpoint(start) || endpoint(end)) return box;
+        return { left: box.left - clearance, right: box.right + clearance,
+          top: box.top - clearance, bottom: box.bottom + clearance };
+      });
+      const clear = curves => curves.every(curve => topologyCurveClear(curve, protectedCards));
+      const stretch = (from, to, moveEnd) => {
+        let safe = moveEnd ? to.x : from.x;
+        let limit = (left + right) / 2;
+        let curves = topologyTransition(from, to);
+        if (!clear(curves)) return null;
+        // Use as much of the available corridor as the actual obstacle
+        // geometry permits, keeping a clearance around intermediate cards.
+        for (let i = 0; i < 8; i++) {
+          const x = (safe + limit) / 2;
+          const candidate = moveEnd ? topologyTransition(from, { x, y: to.y })
+            : topologyTransition({ x, y: from.y }, to);
+          if (clear(candidate)) {
+            safe = x;
+            curves = candidate;
+          } else limit = x;
+        }
+        return curves;
+      };
+      const entry = stretch(start, a, true);
+      const exit = stretch(b, end, false);
+      if (entry && exit) {
+        const joinA = entry.at(-1).at(-1);
+        const joinB = exit[0][0];
+        if (topologySegmentClear(joinA, joinB, protectedCards)) {
+          return { d: move + ' ' + entry.map(cubic).join(' ') + ' L ' + coord(joinB) + ' ' + exit.map(cubic).join(' '),
+            caption: project({ x: (joinA.x + joinB.x) / 2, y }) };
+        }
+      }
+    }
+  }
+  return fallback();
+}
+
+function topologySegmentClear(a, b, boxes) {
+  if (a.x !== b.x && a.y !== b.y) return false;
+  return boxes.every(box => a.y === b.y
+    ? a.y <= box.top || a.y >= box.bottom || Math.max(a.x, b.x) <= box.left || Math.min(a.x, b.x) >= box.right
+    : a.x <= box.left || a.x >= box.right || Math.max(a.y, b.y) <= box.top || Math.min(a.y, b.y) >= box.bottom);
+}
+
+function routeTopologyCable(start, end, obstacles, preferredX = (start.x + end.x) / 2, local = false) {
+  const lead = local ? 0 : topologyClearance + 6;
+  const a = { x: start.x + lead, y: start.y };
+  const b = { x: end.x - lead, y: end.y };
+  const boxes = obstacles.map(box => ({
+    left: box.left - topologyClearance, right: box.right + topologyClearance,
+    top: box.top - topologyClearance, bottom: box.bottom + topologyClearance,
+  }));
+  const isClear = points => points.slice(1).every((point, i) => topologySegmentClear(points[i], point, boxes));
+  const finish = points => simplifyTopologyPoints([start, ...points, end]);
+  // Use one vertical channel in the space between neighbouring cards.
+  if (a.x <= b.x) {
+    const x = Math.max(a.x, Math.min(b.x, preferredX));
+    const points = [a, { x, y: a.y }, { x, y: b.y }, b];
+    if (isClear(points)) return finish(points);
+  }
+  // A bypass follows a free horizontal corridor. Its coordinates come from
+  // the measured card edges, including when a card has moved off its column.
+  const middle = boxes.filter(box => box.right > Math.min(a.x, b.x) && box.left < Math.max(a.x, b.x));
+  const cost = y => Math.abs(a.y - y) + Math.abs(b.y - y);
+  const corridors = [...new Set(middle.flatMap(box => [box.top, box.bottom]))].sort((y, z) => cost(y) - cost(z));
+  const outside = middle.length ? [Math.min(...middle.map(box => box.top)),
+    Math.max(...middle.map(box => box.bottom))].sort((y, z) => cost(y) - cost(z)) : [];
+  for (const y of new Set([...outside, ...corridors])) {
+    const points = [a, { x: a.x, y }, { x: b.x, y }, b];
+    if (isClear(points)) return finish(points);
+  }
+  // Search a rectilinear visibility grid if a simple channel is blocked.
+  // Only card edges and port coordinates need to be considered.
+  const xs = [...new Set([a.x, b.x, ...boxes.flatMap(box => [box.left, box.right])])].sort((x, y) => x - y);
+  const ys = [...new Set([a.y, b.y, ...boxes.flatMap(box => [box.top, box.bottom])])].sort((x, y) => x - y);
+  const startCell = { x: xs.indexOf(a.x), y: ys.indexOf(a.y), cost: 0, direction: '', previous: null };
+  const queue = [startCell];
+  const visited = new Set();
+  while (queue.length) {
+    queue.sort((left, right) => right.cost - left.cost);
+    const cell = queue.pop();
+    const key = `${cell.x},${cell.y},${cell.direction}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    const point = { x: xs[cell.x], y: ys[cell.y] };
+    if (point.x === b.x && point.y === b.y) {
+      const points = [];
+      for (let step = cell; step; step = step.previous) points.unshift({ x: xs[step.x], y: ys[step.y] });
+      return finish(points);
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = cell.x + dx;
+      const y = cell.y + dy;
+      if (x < 0 || y < 0 || x >= xs.length || y >= ys.length) continue;
+      const direction = dx ? 'horizontal' : 'vertical';
+      if (!topologySegmentClear(point, { x: xs[x], y: ys[y] }, boxes)) continue;
+      const distance = Math.abs(point.x - xs[x]) + Math.abs(point.y - ys[y]);
+      const turn = cell.direction && cell.direction !== direction ? topologyCornerRadius : 0;
+      queue.push({ x, y, direction, cost: cell.cost + distance + turn, previous: cell });
+    }
+  }
+  return null;
+}
+
 function drawTopologyWires(layer, connections, scale, vertical = false) {
   const bounds = layer.getBoundingClientRect();
   const svg = name => document.createElementNS('http://www.w3.org/2000/svg', name);
-  const anchor = port => {
-    const box = port.getBoundingClientRect();
-    return {
-      x: (box.x + box.width / 2 - bounds.x) / scale,
-      y: (box.y + box.height / 2 - bounds.y) / scale,
-    };
+  const project = (x, y) => vertical ? { x: y, y: x } : { x, y };
+  const measure = element => {
+    const box = element.getBoundingClientRect();
+    return [project((box.left - bounds.left) / scale, (box.top - bounds.top) / scale),
+      project((box.right - bounds.left) / scale, (box.bottom - bounds.top) / scale)];
   };
-  const captions = [];
-  const fanouts = new Map();
-  if (!vertical) {
-    for (const { from, to, kind, lane } of connections) {
-      if (kind === 'draft' || lane !== undefined || !to.hasAttribute('data-port-row')) continue;
-      const card = to.closest('.graph-node');
-      if (!fanouts.has(from)) fanouts.set(from, new Map());
-      const groups = fanouts.get(from);
-      if (!groups.has(card)) groups.set(card, new Set());
-      groups.get(card).add(to);
+  const anchor = port => {
+    const [a, b] = measure(port);
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  const cardSelector = '.graph-node, .mobile-node';
+  const obstacles = [...layer.parentElement.querySelectorAll(cardSelector)].filter(card => card.offsetWidth).map(card => {
+    const [a, b] = measure(card);
+    return { left: a.x, right: b.x, top: a.y, bottom: b.y };
+  });
+  const measured = connections.filter(({ from, to }) => from && to).map(connection => ({
+    ...connection, start: anchor(connection.from), end: anchor(connection.to),
+    local: connection.from.closest(cardSelector) === connection.to.closest(cardSelector),
+  }));
+  // Parallel links have distinct vertical channels in the same gap. Sorting
+  // by physical port positions makes the assignment independent of route IDs.
+  const gaps = new Map();
+  for (const link of measured) {
+    if (link.local || link.kind === 'draft') continue;
+    const key = JSON.stringify([Math.round(link.start.x), Math.round(link.end.x)]);
+    if (!gaps.has(key)) gaps.set(key, []);
+    gaps.get(key).push(link);
+  }
+  for (const links of gaps.values()) {
+    links.sort((a, b) => a.start.y - b.start.y || a.end.y - b.end.y);
+    for (const [index, link] of links.entries()) {
+      const width = Math.max(0, link.end.x - link.start.x - 2 * (topologyClearance + 6));
+      const spacing = Math.min(12, width / Math.max(1, links.length));
+      link.channel = (link.start.x + link.end.x) / 2 + (index - (links.length - 1) / 2) * spacing;
     }
   }
-
-  function wirePath(curve, kind) {
+  for (const link of measured.filter(link => link.kind === 'draft')) {
+    link.channel = measured.find(other => other.kind !== 'draft' &&
+      other.from === link.from && other.to === link.to)?.channel;
+  }
+  const captions = [];
+  const wires = [];
+  for (const { start, end, local, channel, kind = 'current', label, labels } of measured) {
+    const points = routeTopologyCable(start, end, local ? [] : obstacles, channel, local);
+    if (!points) continue;
+    const projected = points.map(point => project(point.x, point.y));
+    const curve = smoothTopologyPath(points, local ? [] : obstacles, vertical);
     const wire = svg('g');
     wire.setAttribute('class', `wire ${kind}`);
     for (const style of ['cable', 'pulse']) {
       const path = svg('path');
-      path.setAttribute('d', curve);
+      path.setAttribute('d', curve.d);
       path.setAttribute('class', style);
       wire.append(path);
     }
-    return wire;
+    wires.push(wire);
+    if (labels?.length || label) {
+      const segments = projected.slice(1).map((point, i) => ({ a: projected[i], b: point }));
+      captions.push({ path: wire.firstElementChild, label, labels, point: curve.caption,
+        // Adjacent paths from exactly the same port share a junction caption.
+        // Bypasses keep their own captions on the horizontal corridor.
+        shared: !vertical && !local && points.length <= 4 && segments.length && segments[0].a.y === segments[0].b.y
+          ? JSON.stringify([start.x, start.y, end.x]) : null,
+        origin: projected[0],
+      });
+    }
   }
-
-  const trunks = new Map();
-  const wires = connections.map(({ from, to, kind = 'current', lane, label, labels }) => {
-    const start = anchor(from);
-    const end = anchor(to);
-    const dx = Math.abs(end.x - start.x) * .58;
-    const dy = (end.y - start.y) * .62;
-    const handles = vertical ? `${start.x} ${start.y + dy}, ${end.x} ${end.y - dy}`
-      : `${start.x + dx} ${start.y}, ${end.x - dx} ${end.y}`;
-    let curve = `M ${start.x} ${start.y} C ${handles}, ${end.x} ${end.y}`;
-    if (lane !== undefined) {
-      const bend = Math.min(108, (end.x - start.x) * .38);
-      curve = `M ${start.x} ${start.y}
-        C ${start.x + bend * .53} ${start.y}, ${start.x + bend * .53} ${lane}, ${start.x + bend} ${lane}
-        H ${end.x - bend}
-        C ${end.x - bend * .53} ${lane}, ${end.x - bend * .53} ${end.y}, ${end.x} ${end.y}`;
-    }
-    const fanout = fanouts.get(from)?.get(to.closest('.graph-node'));
-    const branched = kind !== 'draft' && lane === undefined && fanout?.size > 1 && end.x > start.x;
-    let tagPoint;
-    if (branched) {
-      const width = end.x - start.x;
-      const split = end.x - Math.min(80, width * .65);
-      const handle = (end.x - split) * .55;
-      tagPoint = { x: split - 16, y: start.y };
-      if (!trunks.has(fanout)) trunks.set(fanout, wirePath(`M ${start.x} ${start.y} H ${split}`, kind));
-      if (kind === "highlighted") trunks.get(fanout).setAttribute("class", "wire highlighted");
-      curve = `M ${split} ${start.y} C ${split + handle} ${start.y}, ${end.x - handle} ${end.y}, ${end.x} ${end.y}`;
-    }
-    const wire = wirePath(curve, kind);
-    if (labels?.length || label && !branched) captions.push({ path: wire.firstElementChild, label, labels, lane, start, end, tagPoint });
-    return wire;
-  });
-  layer.replaceChildren(...trunks.values(), ...wires);
+  // Selected paths are drawn last so shared pieces retain their highlight.
+  wires.sort((a, b) => Number(a.classList.contains('highlighted')) - Number(b.classList.contains('highlighted')));
+  layer.replaceChildren(...wires);
+  const sharedCaptions = new Map();
+  for (const caption of captions) {
+    if (!caption.shared || !caption.labels) continue;
+    if (!sharedCaptions.has(caption.shared)) sharedCaptions.set(caption.shared, []);
+    sharedCaptions.get(caption.shared).push(caption);
+  }
   const tags = [];
-  for (const { path, label, labels, lane, start, end, tagPoint } of captions) {
-    const point = tagPoint ?? (vertical ? path.getPointAtLength(path.getTotalLength() * .5)
-      : { x: (start.x + end.x) / 2, y: lane ?? (start.y + end.y) / 2 });
-    const text = label ?? (labels.length === 1 ? labels[0].label : labels.length + ' routes');
-    const width = Math.min(148, text.length * 5.5 + 8);
-    const nearby = labels && tags.find(tag => tag.labels && Math.abs(tag.point.y - point.y) < 14 &&
-      Math.abs(tag.point.x - point.x) < (tag.width + width) / 2 + 5);
-    if (nearby) {
-      nearby.labels = [...new Map([...nearby.labels, ...labels].map(route => [route.id, route])).values()];
-      nearby.text = nearby.labels.length + ' routes';
-      nearby.width = nearby.text.length * 5.5 + 8;
-    } else {
-      tags.push({ point, text, labels, width });
+  for (const { path, label, labels, point: captionPoint, shared } of captions) {
+    const group = sharedCaptions.get(shared);
+    if (group?.length > 1) {
+      if (group[0].path !== path) continue;
+      const routes = [...new Map(group.flatMap(caption => caption.labels).map(route => [route.id, route])).values()];
+      tags.push({ point: group[0].origin,
+        text: routes.length === 1 ? routes[0].label : routes.length + ' routes', labels: routes });
+      continue;
     }
+    const point = captionPoint ?? path.getPointAtLength(path.getTotalLength() * .5);
+    const text = label ?? (labels.length === 1 ? labels[0].label : labels.length + ' routes');
+    tags.push({ point, text, labels });
   }
   for (const { point, text, labels } of tags) {
     const tag = svg('g');

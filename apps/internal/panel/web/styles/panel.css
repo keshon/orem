@@ -297,8 +297,10 @@ button:disabled { cursor: not-allowed; }
 :is(#route-dialog, #reconnect-dialog, #exit-dialog, #exit-route-dialog, #relay-node-dialog) [role="alert"]:empty { display: none; }
 .route-review pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .relay-command { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.relay-commands .relay-command > summary { padding: 10px 12px 10px 32px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
-.relay-commands .relay-command > summary::before { inset: calc(10px + .5lh - 6px) auto auto 12px; }
+.relay-commands .relay-command > summary {
+  padding: 10px 12px 10px 32px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere;
+  --disclosure-offset: 12px; --disclosure-top: 10px;
+}
 .relay-command[open] > summary { border-bottom: 1px solid var(--border); }
 .relay-command-body { display: grid; gap: 12px; padding: 12px; min-width: 0; }
 .relay-command p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
@@ -322,11 +324,7 @@ button:disabled { cursor: not-allowed; }
 #route-error { color: var(--danger); margin: 8px 0 0; }
 #route-error:empty { display: none; }
 
-.relay-command > summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
-.relay-command > summary::-webkit-details-marker { display: none; }
-.relay-command > summary::before { content: ""; position: absolute; inset: calc(.5lh - 6px) auto auto 0; width: 12px; height: 12px; background: var(--muted); clip-path: polygon(18% 10%, 28% 0, 82% 50%, 28% 100%, 18% 90%, 62% 50%); transition: transform 160ms ease; }
-.relay-command[open] > summary::before { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) { .relay-command > summary::before { transition: none; } }
+.relay-command > summary { --disclosure-color: var(--muted); }
 
 #exit-route-node { width: 100%; min-height: 36px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 0 8px; background: var(--surface); color: var(--text); }
 
@@ -346,13 +344,27 @@ button:disabled { cursor: not-allowed; }
 }
 [data-panel-graph] .graph-stage { width: max-content; }
 [data-panel-graph] .canvas {
-  --graph-gap: 54px;
-  grid-template-columns: calc(158px + var(--graph-label-space, 0px)) repeat(calc(var(--graph-columns) - 1), 158px);
-  grid-template-rows: repeat(var(--graph-rows), minmax(52px, auto));
-  gap: 0 var(--graph-port-gap, var(--graph-gap));
-  padding: var(--graph-top, 18px) 22px var(--graph-bottom, 18px);
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 34px 22px;
 }
-[data-panel-graph] .graph-node { width: 158px; margin-block: 5px; }
+[data-panel-graph] .graph-column {
+  display: flex;
+  flex: 0 0 176px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 34px;
+}
+[data-panel-graph] .graph-column + .graph-column { margin-inline-start: 104px; }
+[data-panel-graph] .graph-knot {
+  position: relative;
+  flex: 0 0 12px;
+  height: 12px;
+  align-self: center;
+  margin-inline: 48px 80px;
+}
+[data-panel-graph] .graph-node { width: 100%; }
 [data-panel-graph] .graph-surface { height: clamp(400px, 56vh, 570px); }
 [data-panel-graph] .graph-drawer { border: 1px solid var(--border); background: var(--surface); }
 [data-panel-graph] .graph-node-heading { display: grid; min-width: 0; gap: 2px; }
@@ -388,6 +400,20 @@ button:disabled { cursor: not-allowed; }
 #node-edit-dialog .node-edit-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; text-align: end; }
 #graph-node-connections:empty { display: none; }
 #graph-node-connections:empty + .impact { border-top: 0; }
+#graph-node-connections {
+  grid-template-columns: fit-content(44%) minmax(0, 1fr);
+  gap: 6px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+#graph-node-connections > div {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+}
+#graph-node-connections dt { font-size: 12px; }
+#graph-node-connections .endpoint-list li { max-width: 100%; }
+#graph-node-connections .endpoint-chip > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 [data-panel-graph] .route-heading {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px;
 }

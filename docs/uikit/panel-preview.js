@@ -42,6 +42,25 @@
     { name: 'travel', enabled: true, trafficBytes: 14680064, routes: ['east-to-remote', 'remote'] },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
+  if (params.get('layout') === 'parallel') {
+    routes.splice(0, routes.length, { id: 'remote', hops: [], exitId: 'remote', host });
+    topology.labels = { remote: 'Direct › ARC' };
+    topology.nodeLabels = { 'exit:local': 'Master exit', 'exit:remote': 'Archive exit' };
+    topology.nodeIDs = { 'exit:local': 'MST', 'exit:remote': 'ARC' };
+    users[1].routes = ['nth-local', 'est-remote'];
+    for (const [index, name, code] of [[10, 'North', 'NTH'], [20, 'East', 'EST'], [30, 'West', 'WST']]) {
+      const address = '192.0.2.' + index;
+      topology.nodeIDs['relay:' + address] = code;
+      for (const [port, exitId, exitCode] of [[31028, 'local', 'MST'], [31031, 'remote', 'ARC']]) {
+        const endpoint = address + ':' + port;
+        const id = code.toLowerCase() + '-' + exitId;
+        routes.push({ id, hops: [endpoint], exitId, ...(exitId === 'remote' ? { host } : {}) });
+        topology.labels[id] = code + ' › ' + exitCode;
+        topology.nodeLabels['relay:' + endpoint] = name;
+      }
+    }
+    users.push({ name: 'work', enabled: true }, { name: 'family', enabled: true });
+  }
   const exits = [{ id: params.has('naming') ? 'archive' : 'remote', relayPort: 17442, applied: 7, published: 7, online: true, protocols: true, exitHost: host, privateAddress: '10.247.1.3' }];
   const relays = params.has('managed') ? [{
     id: 'east-entry', relay: { route: 'relay', upstream: 'proxy.example.com:17442' },

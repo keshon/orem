@@ -28,6 +28,7 @@ jobs:
           sh tests/run.sh
           sh tests/update-controller.sh
           node tests/relay_installer.cjs
+          node tests/topology-routing.cjs
       - name: Check Go commands
         working-directory: apps
         run: |

@@ -174,7 +174,7 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 .change .next { color: var(--bm-accent); }
 .impact { border-top: 1px solid var(--bm-border); }
 .impact :is(h3, h4) {
-  position: sticky; top: 0; z-index: 1;
+  position: sticky; top: 0; z-index: 2;
   display: flex; align-items: center; gap: 6px;
   margin: 0; padding: 9px 0;
   font-size: 13px; background: var(--bm-surface);
@@ -291,13 +291,29 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 [data-panel-graph] button.node-endpoint-row .port.in { left: -10px; }
 [data-panel-graph] button.node-endpoint-row .port.out { right: -10px; }
 .drawer-body {
+  --drawer-fade-size: 19px;
   --drawer-fade-top: 0px;
   --drawer-fade-bottom: 0px;
   mask-image: linear-gradient(to bottom, transparent,
     #000 var(--drawer-fade-top), #000 calc(100% - var(--drawer-fade-bottom)), transparent);
 }
 .drawer-body[data-fade-top] { --drawer-fade-top: 14px; }
-.drawer-body[data-fade-bottom] { --drawer-fade-bottom: 19px; }
+.drawer-body[data-fade-bottom] { --drawer-fade-bottom: var(--drawer-fade-size); }
+.drawer-body:has(.impact > :is(h3, h4)[data-stuck]) { --drawer-fade-top: 0px; }
+.drawer-body .impact > :is(h3, h4)::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 10px;
+  background: linear-gradient(to bottom, var(--bm-surface), transparent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+}
+.drawer-body .impact > :is(h3, h4)[data-stuck]::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .drawer-body .impact > :is(h3, h4)::after { transition: none; }
+}
 .drawer-body:has(.node-actions-menu[open]) { mask-image: none; }
 .wire.highlighted .pulse {
   stroke: color-mix(in srgb, currentColor 32%, #def0ff);
@@ -323,7 +339,9 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   color: var(--bm-accent); background: currentColor;
 }
 [data-panel-graph] .graph-user-junction {
-  right: -40px; top: 50%; bottom: auto; transform: translateY(-50%);
+  inset: 0;
+  width: 100%; height: 100%;
+  transform: none;
 }
 
 [data-panel-graph] button.node-endpoint-row:has(.node-latency:not([hidden])) {
@@ -348,23 +366,57 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   color: var(--bm-text);
 }
 [data-panel-graph] summary.graph-icon-ghost svg { width: 14px; height: 14px; transform: rotate(90deg); }
+:where(details:not(.node-actions-menu)) > summary {
+  position: relative;
+  padding-inline-start: 22px;
+  list-style: none;
+  cursor: pointer;
+}
+:where(details:not(.node-actions-menu)) > summary::-webkit-details-marker { display: none; }
+:where(details:not(.node-actions-menu)) > summary::marker { content: ""; }
+:where(details:not(.node-actions-menu)) > summary::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: var(--disclosure-offset, 0px);
+  inset-block-start: calc(var(--disclosure-top, 0px) + .5lh - 6px);
+  width: 12px; height: 12px;
+  background: var(--disclosure-color, currentColor);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8.5 5 15.5 12 8.5 19' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+:where(details[open]:not(.node-actions-menu)) > summary::before { transform: rotate(90deg); }
+:where(details:not(.node-actions-menu)) > summary::before,
+.toolbar-dropdown > summary .dropdown-chevron {
+  transform-origin: center;
+  transition: transform 160ms ease;
+}
+.toolbar-dropdown > summary .dropdown-chevron { transform-box: view-box; }
+@media (prefers-reduced-motion: reduce) {
+  :where(details:not(.node-actions-menu)) > summary::before,
+  .toolbar-dropdown > summary .dropdown-chevron { transition: none; }
+}
+.route-chain {
+  --route-axis: 8px;
+  --route-indent: 16px;
+  --route-marker-y: 14px;
+  --route-marker-size: 7px;
+  --route-step-gap: 3px;
+}
 .route-chain > summary {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
-  padding: 3px 4px; color: var(--bm-muted); font-size: 11px; cursor: pointer; list-style: none;
+  padding: 3px 4px 3px calc(var(--route-indent) + 6px);
+  color: var(--bm-muted); font-size: 11px;
+  --disclosure-offset: calc(var(--route-axis) - 6px);
+  --disclosure-top: 3px;
 }
-.route-chain > summary::-webkit-details-marker { display: none; }
-.route-chain > summary::before {
-  content: ""; width: 5px; height: 5px; margin-inline: 1px 5px;
-  border: solid currentColor; border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
-}
-.route-chain[open] > summary::before { transform: rotate(45deg); }
 .route-chain-exit { color: var(--bm-text); overflow-wrap: anywhere; }
-.route-chain > ol { display: grid; gap: 3px; list-style: none; margin: 4px 0 0; padding: 0 0 0 14px; }
+.route-chain > ol { display: grid; gap: var(--route-step-gap); list-style: none; margin: 4px 0 0; padding: 0; padding-inline-start: var(--route-indent); }
 .route-chain li { position: relative; }
 .route-chain li:not(:last-child)::after {
-  content: ""; position: absolute; inset: 14px auto -17px -9px;
-  border-inline-start: 1px solid var(--bm-border-strong); pointer-events: none;
+  content: ""; position: absolute;
+  inset-inline-start: calc(var(--route-axis) - var(--route-indent) - .5px);
+  inset-block-start: var(--route-marker-y);
+  inset-block-end: calc(-1 * (var(--route-marker-y) + var(--route-step-gap)));
+  width: 1px; background: var(--bm-border-strong); pointer-events: none;
 }
 .route-step {
   width: 100%; min-height: 28px; display: grid; align-content: center; gap: 2px;
@@ -372,8 +424,11 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   font: inherit; font-size: 12px; text-align: start; cursor: pointer;
 }
 .route-step::before {
-  content: ""; position: absolute; z-index: 1; inset: 11px auto auto -12px;
-  width: 7px; height: 7px; border: 1px solid var(--bm-muted);
+  content: ""; position: absolute; z-index: 1;
+  inset-inline-start: calc(var(--route-axis) - var(--route-indent) - var(--route-marker-size) / 2);
+  inset-block-start: calc(var(--route-marker-y) - var(--route-marker-size) / 2);
+  width: var(--route-marker-size); height: var(--route-marker-size);
+  box-sizing: border-box; border: 1px solid var(--bm-muted);
   border-radius: 50%; background: var(--bm-surface);
 }
 .route-step:hover { background: var(--interaction-hover); }
