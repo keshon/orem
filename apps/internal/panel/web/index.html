@@ -7,9 +7,9 @@
 <link rel="icon" href="./orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="./panel.css?v=grouped-dropdown-gap">
+<link rel="stylesheet" href="./panel.css?v=shared-scrollbars">
 <link rel="stylesheet" href="./grouped-dropdown.css">
-<link rel="stylesheet" href="./topology.css?v=node-ids-and-updates">
+<link rel="stylesheet" href="./topology.css?v=shared-scrollbars">
 <script src="./relay-command.js" defer></script>
 <script src="./topology-camera.js?v=graph-curvature" defer></script>
 <script src="./topology.js?v=node-ids-and-updates" defer></script>
@@ -75,7 +75,7 @@
     <button class="btn primary" id="add"></button>
   </div>
 
-  <div class="panel"><div class="scroll">
+  <div class="panel"><div class="scroll bm-scroll">
     <table>
       <thead><tr>
         <th>User</th><th class="col-created">Created</th><th class="col-status">Status</th><th class="r">Share</th>
@@ -286,7 +286,7 @@
           <label>Legacy stack directory<input id="unified-legacy-root" placeholder="/opt/orem-old" autocomplete="off"></label>
         </div>
         <label>Exit relay gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
-        <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options" id="unified-exit-users"></div></fieldset>
+        <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="unified-exit-users"></div></fieldset>
         <p class="heading-note">Point the hostname to this VPS. The installer provisions the exit engine, TLS certificates and gateway. Dedicated mode requires free ports 80 and 443. Traefik mode reuses its watched file provider.</p>
       </div>
     </div>
@@ -331,7 +331,7 @@
       <label for="exit-id">Exit ID
         <input id="exit-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*">
       </label>
-      <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options" id="exit-users"></div></fieldset>
+      <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="exit-users"></div></fieldset>
     </div>
     <div id="exit-credentials" class="route-review" hidden>
       <section>
@@ -442,7 +442,7 @@
       </fieldset>
       <fieldset class="route-next" id="route-base-field" hidden>
         <legend>Next node</legend>
-        <div class="route-next-options" id="route-base"></div>
+        <div class="route-next-options bm-scroll" id="route-base"></div>
       </fieldset>
     </div>
     <div class="route-review" id="route-review" hidden></div>
@@ -508,7 +508,7 @@
     <h2 id="user-routes-title">Allowed routes</h2>
     <p>Changes apply to new connections and to the next subscription refresh.</p>
     <label><input type="checkbox" id="user-routes-all"> Allow all configured routes, including future routes</label>
-    <fieldset id="user-routes-options"><legend>Selected routes</legend></fieldset>
+    <fieldset id="user-routes-options" class="bm-scroll"><legend>Selected routes</legend></fieldset>
     <p id="user-routes-error" role="alert"></p>
     <div class="dlg-foot">
       <button class="btn" type="button" id="user-routes-cancel">Cancel</button>

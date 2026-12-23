@@ -6,10 +6,10 @@
 <title>Big M UI</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232459e6'/%3E%3Cpath d='M8 23V11l8 8 8-8v12' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='8' cy='23' r='2' fill='%23fff'/%3E%3Ccircle cx='16' cy='19' r='2' fill='%23fff'/%3E%3Ccircle cx='24' cy='23' r='2' fill='%23fff'/%3E%3C/svg%3E">
 <script src="theme-init.js"></script>
-<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="tokens.css?v=shared-scrollbars">
 <link rel="stylesheet" href="base.css">
-<link rel="stylesheet" href="components.css">
-<link rel="stylesheet" href="patterns.css">
+<link rel="stylesheet" href="components.css?v=button-colors">
+<link rel="stylesheet" href="patterns.css?v=identity-cards">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
 <style>
 #grouped-select-demo {
@@ -18,18 +18,26 @@
   --accent: var(--bm-accent); --accent-soft: var(--bm-accent-soft); --shadow: var(--bm-shadow);
 }
 /* Showcase-only styles (page layout of this documentation page). Not part of the kit. */
-html { scroll-behavior: smooth; }
 .frame { width: 100%; min-height: 440px; display: grid; place-items: center; padding: 28px 16px; border: 1px solid var(--bm-border); border-radius: 10px; background: radial-gradient(circle, var(--bm-border-strong) 1px, transparent 1.4px) 0 0 / 22px 22px, var(--bm-bg); }
 .evlog { width: 100%; min-height: 64px; max-height: 128px; overflow: auto; padding: 10px 12px; border: 1px solid var(--bm-border); border-radius: 8px; background: var(--bm-subtle); color: var(--bm-muted); }
-.evlog b { color: var(--bm-text); font-weight: 600; }
-.layout { flex: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 36px; }
-.side { position: sticky; top: 76px; align-self: start; display: grid; gap: 2px; }
-.side a { padding: 6px 10px; border-radius: 6px; color: var(--bm-muted); text-decoration: none; }
-@media (hover: hover) {
-  .side a:hover { background: var(--bm-subtle); color: var(--bm-text); }
-}
-.side a[aria-current="true"] { background: var(--bm-subtle); color: var(--bm-text); font-weight: 600; box-shadow: inset 2px 0 0 var(--bm-accent); }
-section { margin-bottom: 36px; scroll-margin-top: 76px; }
+.layout { flex: 1; width: 100%; display: grid; grid-template-columns: clamp(184px, 23vw, 232px) minmax(0, 1fr); align-items: start; }
+.side { position: sticky; top: 52px; height: calc(100dvh - 52px); overflow-y: auto; padding: 22px 14px; border-right: 1px solid var(--bm-border); background: var(--bm-surface); scrollbar-gutter: stable; }
+.side-group { display: grid; gap: 3px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--bm-border); }
+.side-group:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.side-label { padding: 0 10px 5px; font-size: 11px; font-weight: 700; letter-spacing: .065em; text-transform: uppercase; color: var(--bm-text); }
+.side a { display: block; padding: 7px 10px 7px 16px; border-radius: 6px; color: var(--bm-muted); text-decoration: none; }
+@media (hover: hover) { .side a:hover { background: var(--interaction-hover); color: var(--bm-text); } }
+.side a[aria-current="page"] { background: var(--bm-accent-soft); color: var(--bm-accent); font-weight: 550; }
+.catalog-content { min-width: 0; width: 100%; max-width: 1152px; margin: 0 auto; padding: 32px clamp(16px, 3vw, 32px) 48px; }
+.catalog-content > section { margin: 0; }
+.catalog-content > section > h2, .catalog-content > section > .section-heading > h2 { font-size: 22px; font-weight: 550; letter-spacing: -.025em; margin-bottom: 18px; }
+.catalog-intro { max-width: 64ch; color: var(--bm-muted); margin: 0 0 24px; }
+.overview-card { padding: clamp(18px, 3vw, 26px); display: grid; gap: 10px; margin-bottom: 16px; }
+.overview-card h2, .overview-card p { margin: 0; }
+.overview-card p { max-width: 64ch; color: var(--bm-muted); }
+.overview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.catalog-content .preview-frame { display: block; width: 100%; height: 650px; border: 1px solid var(--bm-border); border-radius: 10px; background: var(--bm-surface); }
+.catalog-content .preview-frame.graph-preview { height: 720px; }
 h2 { margin: 0 0 12px; font-size: 15px; font-weight: 550; }
 .spec { background: var(--bm-surface); border: 1px solid var(--bm-border); border-radius: 10px; margin-bottom: 14px; }
 .spec .demo { padding: 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -38,20 +46,21 @@ h2 { margin: 0 0 12px; font-size: 15px; font-weight: 550; }
 .spec .bm-cap { border-radius: 0 0 9px 9px; padding: 9px 20px; border-top: 1px solid var(--bm-border); background: var(--bm-subtle); color: var(--bm-muted); font-family: var(--bm-mono); font-size: 12px; }
 .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .section-heading h2 { margin: 0; }
-.section-heading .bm-btn { color: var(--bm-text); }
-.route-preview { display: block; width: 100%; height: 550px; border: 0; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; width: 100%; }
 .sw-chip i { display: block; height: 44px; border-radius: 8px; border: 1px solid var(--bm-border-strong); margin-bottom: 4px; }
 .sw-chip code { color: var(--bm-muted); font-size: 11.5px; }
 .type > div { width: 100%; }
 .type > .bm-mono { overflow-wrap: anywhere; }
-@media (max-width: 820px) {
-  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 20px 14px 40px; }
-  .side { position: static; display: flex; overflow-x: auto; gap: 4px; margin: 0 -14px 20px; padding: 0 14px; }
-  .side a { white-space: nowrap; border: 1px solid var(--bm-border); background: var(--bm-surface); }
-  .side a[aria-current="true"] { background: var(--bm-accent-soft); border-color: transparent; color: var(--bm-accent); box-shadow: none; }
+@media (max-width: 600px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; height: auto; display: flex; overflow-x: auto; padding: 10px 14px; gap: 16px; border-right: 0; border-bottom: 1px solid var(--bm-border); }
+  .side-group { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0 12px 0 0; border-bottom: 0; border-right: 1px solid var(--bm-border); }
+  .side-group:last-child { border-right: 0; }
+  .side-label { padding: 0 6px; white-space: nowrap; }
+  .side a { white-space: nowrap; }
+  .catalog-content { padding: 24px 14px 36px; }
 }
-body { --bm-max: 1120px; }
+body { --bm-max: none; }
 </style>
 </head>
 <body class="bm-app">
@@ -69,14 +78,53 @@ body { --bm-max: 1120px; }
 </div></header>
 
 <div class="layout">
-  <nav class="side" aria-label="Sections">
-    <a href="#foundations">Foundations</a><a href="#buttons">Buttons</a><a href="#forms">Form controls</a>
-    <a href="#feedback">Feedback</a><a href="#navigation">Navigation</a><a href="#data">Data display</a><a href="#overlays">Overlays</a><a href="#route-editor">Route editor</a><a href="#pages">Pages</a>
+  <nav class="side bm-scroll" aria-label="UI kit pages">
+    <div class="side-group"><div class="side-label">Foundations</div>
+      <a href="#/overview">Overview</a>
+      <a href="#/brand-marks">Identity</a>
+      <a href="#/foundations">Tokens & typography</a>
+    </div>
+    <div class="side-group"><div class="side-label">Components</div>
+      <a href="#/buttons">Buttons</a>
+      <a href="#/forms">Form controls</a>
+      <a href="#/feedback">Feedback</a>
+      <a href="#/navigation">Navigation</a>
+      <a href="#/data">Tables & data</a>
+      <a href="#/monitoring">Monitoring</a>
+      <a href="#/overlays">Dialogs & menus</a>
+    </div>
+    <div class="side-group"><div class="side-label">Patterns</div>
+      <a href="#/pages">Sign-in</a>
+      <a href="#/settings">Settings</a>
+      <a href="#/errors">Error pages</a>
+    </div>
+    <div class="side-group"><div class="side-label">OREM previews</div>
+      <a href="#/users-preview">Users</a>
+      <a href="#/route-editor">Setup</a>
+      <a href="#/reconnect">Reconnect relay</a>
+      <a href="#/large-graph">Large graph</a>
+      <a href="#/two-exits">Two exits</a>
+      <a href="#/route-ids">Route IDs</a>
+      <a href="#/panel-sign-in">Panel sign-in</a>
+      <a href="#/panel-errors">Panel errors</a>
+    </div>
   </nav>
 
-  <main>
-    <h1 class="bm-h1">Big M UI</h1>
-    <p class="bm-lead">The shared design system for Big M projects. Plain HTML and CSS driven by tokens, so switching theme restyles everything. Core components come first; the optional patterns (selectable table, QR dialog, map, feed, settings, auth and error pages) are further down.</p>
+  <main class="catalog-content" id="catalog-content">
+    <section id="overview">
+      <h2>Big M UI</h2>
+      <p class="catalog-intro">Shared design system for OREM and Big M projects. Browse interactive components, complete screens and topology studies.</p>
+      <div class="spec overview-card">
+        <h2>Foundations &amp; components</h2>
+        <p>Design tokens, form controls, feedback, navigation and data display.</p>
+        <div class="overview-actions"><a class="bm-btn" href="#/foundations">Design tokens</a><a class="bm-btn" href="#/forms">Form controls</a><a class="bm-btn" href="#/overlays">Dialogs</a></div>
+      </div>
+      <div class="spec overview-card">
+        <h2>OREM previews</h2>
+        <p>Interactive previews of the actual panel with sample users and nodes.</p>
+        <div class="overview-actions"><a class="bm-btn bm-primary" href="#/users-preview">Users</a><a class="bm-btn" href="#/route-editor">Setup</a><a class="bm-btn" href="#/large-graph">Large graph</a></div>
+      </div>
+    </section>
 
     <section class="bm-section" id="brand-marks" aria-labelledby="brand-marks-title">
       <h2 id="brand-marks-title">OREM identity</h2>
@@ -221,6 +269,10 @@ body { --bm-max: 1120px; }
         </dl></div>
         <div class="bm-codebox"><code id="codeText">naive+https://alice:••••••@proxy.example.com:443#alice</code><button class="bm-btn bm-sm" id="copyBtn" aria-live="polite"><i data-icon="copy"></i>Copy</button></div>
       </div><div class="bm-cap">dl.bm-kv, .bm-codebox</div></div>
+    </section>
+
+    <section id="monitoring">
+      <h2>Monitoring</h2>
       <div class="spec"><div class="demo col">
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
           <div class="bm-seg" id="mapMode" role="group" aria-label="Connection mode"><button data-v="direct" aria-pressed="true">Direct</button><button data-v="relay" aria-pressed="false">Relay (two-hop)</button></div>
@@ -268,32 +320,54 @@ body { --bm-max: 1120px; }
         <button class="bm-btn" id="dlgOpen">Open dialog</button>
         <button class="bm-btn bm-danger" id="dlgDanger">Open destructive dialog</button>
         <button class="bm-btn" id="shareOpen"><i data-icon="qr"></i>Share dialog with QR</button>
-        <div class="evlog bm-mono" id="evlog" aria-live="off">Open or close a dialog to see <b>bm:modal-open</b> / <b>bm:modal-close</b> events here.</div>
+        <div class="evlog bm-mono bm-scroll" id="evlog" aria-live="off">Open or close a dialog to see <b>bm:modal-open</b> / <b>bm:modal-close</b> events here.</div>
       </div><div class="bm-cap">dialog + events: bm:modal-open / bm:modal-close bubble from the dialog, detail { id, returnValue }, QR is always black on white so it scans in either theme</div></div>
     </section>
 
+    <section id="users-preview">
+      <div class="section-heading"><h2>Users</h2><a class="bm-btn bm-sm" href="./orem.html?view=users" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame" data-src="./orem.html?view=users" title="Users preview"></iframe>
+    </section>
+
     <section id="route-editor">
-      <div class="section-heading">
-        <h2>Route editor</h2>
-        <div class="bm-row">
-          <a class="bm-btn bm-sm" href="./orem.html">Users</a>
-          <a class="bm-btn bm-sm" href="./orem.html?view=setup">Setup and Reconnect</a>
-          <a class="bm-btn bm-sm" href="./topology-reconnect.html">Large graph demo</a>
-          <a class="bm-btn bm-sm" href="./orem.html?view=setup&amp;naming=three-hop">Route IDs</a>
-        </div>
-      </div>
-      <iframe class="route-preview" id="route-preview" src="./orem.html?view=setup" title="Interactive Setup preview" loading="lazy"></iframe>
+      <div class="section-heading"><h2>Setup</h2><a class="bm-btn bm-sm" href="./orem.html?view=setup" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame graph-preview" data-src="./orem.html?view=setup" title="Setup preview"></iframe>
+    </section>
+
+    <section id="reconnect">
+      <div class="section-heading"><h2>Reconnect relay</h2><a class="bm-btn bm-sm" href="./topology-reconnect.html" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame graph-preview" data-src="./topology-reconnect.html?embed" title="Reconnect relay preview"></iframe>
+    </section>
+
+    <section id="large-graph">
+      <div class="section-heading"><h2>Large graph</h2><a class="bm-btn bm-sm" href="./topology-reconnect.html?large" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame graph-preview" data-src="./topology-reconnect.html?embed&amp;large" title="Large graph preview"></iframe>
+    </section>
+
+    <section id="two-exits">
+      <div class="section-heading"><h2>Two exits</h2><a class="bm-btn bm-sm" href="./topology-two-exits.html" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame graph-preview" data-src="./topology-two-exits.html?embed" title="Two exits preview"></iframe>
+    </section>
+
+    <section id="route-ids">
+      <div class="section-heading"><h2>Route IDs</h2><a class="bm-btn bm-sm" href="./orem.html?view=setup&amp;naming=three-hop" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame graph-preview" data-src="./orem.html?view=setup&amp;naming=three-hop" title="Route IDs preview"></iframe>
+    </section>
+
+    <section id="panel-sign-in">
+      <div class="section-heading"><h2>Panel sign-in</h2><a class="bm-btn bm-sm" href="./orem.html?state=signed-out" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame" data-src="./orem.html?state=signed-out" title="Panel sign-in preview"></iframe>
+    </section>
+
+    <section id="panel-errors">
+      <div class="section-heading"><h2>Panel errors</h2><a class="bm-btn bm-sm" href="./orem.html?state=404" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame" data-src="./orem.html?state=404" title="Panel errors preview"></iframe>
+      <div class="section-heading" style="margin-top:24px"><h2>Backend unavailable</h2><a class="bm-btn bm-sm" href="./orem.html?state=503" target="_blank" rel="noopener">Open standalone</a></div>
+      <iframe class="preview-frame" data-src="./orem.html?state=503" title="Backend unavailable preview"></iframe>
     </section>
 
     <section id="pages">
-      <div class="section-heading">
-        <div class="bm-row">
-          <a class="bm-btn bm-sm" href="./orem.html?state=signed-out">Panel sign-in</a>
-          <a class="bm-btn bm-sm" href="./orem.html?state=404">Panel 404</a>
-          <a class="bm-btn bm-sm" href="./orem.html?state=503">Panel 503</a>
-        </div>
-      </div>
-      <h2>Pages</h2>
+      <h2>Sign-in pattern</h2>
       <div class="spec"><div class="demo"><div class="frame">
         <div class="bm-auth">
           <span data-logo="lg"></span>
@@ -308,6 +382,10 @@ body { --bm-max: 1120px; }
           <span class="bm-hint">OREM</span>
         </div>
       </div></div><div class="bm-cap">Sign in, .frame, .bm-auth-card, .bm-pw — press “Sign in” to see the loading and error states</div></div>
+    </section>
+
+    <section id="settings">
+      <h2>Settings pattern</h2>
       <div class="spec"><div class="demo"><form class="bm-panel" id="settingsForm" novalidate>
         <div class="bm-set"><div><h3>Endpoints</h3><p>Hosts and port used when generating links.</p></div>
           <div class="bm-fields">
@@ -326,14 +404,18 @@ body { --bm-max: 1120px; }
           <div class="bm-fields"><div class="bm-row"><div><b>Revoke all links</b><span>Every direct and relay link stops working.</span></div><button type="button" class="bm-btn bm-danger bm-sm" id="revokeAll">Revoke all</button></div></div></div>
         <div class="bm-savebar" id="savebar"><span class="bm-st" id="saveState">All changes saved</span><span class="bm-btns"><button type="button" class="bm-btn bm-ghost" id="discard" disabled>Discard</button><button type="submit" class="bm-btn bm-primary" id="saveBtn" disabled>Save changes</button></span></div>
       </form></div><div class="bm-cap">Settings, .bm-set, .bm-fields, .bm-row, .bm-savebar — edit a field to see the unsaved state, validation and saving</div></div>
+    </section>
+
+    <section id="errors">
+      <h2>Error pages</h2>
       <div class="spec"><div class="demo"><div class="frame" style="min-height:360px">
         <div class="bm-errpage"><div class="bm-code">404</div><h2>Page not found</h2><p>The page you’re looking for doesn’t exist or has been moved.</p>
-          <div class="bm-row"><a class="bm-btn bm-primary" href="#pages"><i data-icon="left"></i>Return to panel</a></div></div>
+          <div class="bm-row"><a class="bm-btn bm-primary" href="#/pages"><i data-icon="left"></i>Return to panel</a></div></div>
       </div></div><div class="bm-cap">404, .bm-errpage</div></div>
       <div class="spec"><div class="demo"><div class="frame" style="min-height:360px">
         <div class="bm-errpage"><div class="bm-code bm-warn">503</div><h2>Backend unreachable</h2><p>The dashboard can’t reach the proxy service. Check that it’s running, then try again.</p>
           <div class="bm-codebox" style="margin-top:4px"><code>GET /api/users — connection refused</code></div>
-          <div class="bm-row"><button class="bm-btn bm-primary" id="retryBtn"><i data-icon="refresh"></i>Retry</button><a class="bm-btn" href="#pages">Return to panel</a></div></div>
+          <div class="bm-row"><button class="bm-btn bm-primary" id="retryBtn"><i data-icon="refresh"></i>Retry</button><a class="bm-btn" href="#/pages">Return to panel</a></div></div>
       </div></div><div class="bm-cap">503, .bm-errpage + .bm-codebox</div></div>
     </section>
   </main>
@@ -375,19 +457,27 @@ groupedDemo.setGroups(groupedDemoGroups, 'Hysteria 2 / East to remote');
 
 
 
-/* Active section in the side nav (scroll-spy) */
+/* Each hash identifies a catalog page. Legacy section URLs remain valid. */
 const navLinks = [...document.querySelectorAll('.side a')];
-const navSecs = navLinks.map(a => $(a.getAttribute('href')));
-function spy() {
-  let cur = 0;
-  navSecs.forEach((sec, i) => { if (sec.getBoundingClientRect().top <= 120) cur = i; });
-  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = navSecs.length - 1;
-  navLinks.forEach((a, i) => a.setAttribute('aria-current', i === cur));
+const catalogPages = [...document.querySelectorAll('#catalog-content > section')];
+function showCatalogPage() {
+  const key = location.hash.replace(/^#\/?/, '') || 'overview';
+  const page = catalogPages.find(section => section.id === key) || catalogPages[0];
+  catalogPages.forEach(section => { section.hidden = section !== page; });
+  navLinks.forEach(link => {
+    if (link.hash === '#/' + page.id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  page.querySelectorAll('iframe[data-src]').forEach(frame => {
+    if (!frame.hasAttribute('src')) frame.src = frame.dataset.src;
+  });
+  document.title = (navLinks.find(link => link.hash === '#/' + page.id)?.textContent || 'Overview') + ' · Big M UI';
+  const activeLink = navLinks.find(link => link.getAttribute('aria-current') === 'page');
+  if (activeLink) activeLink.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  window.scrollTo(0, 0);
 }
-let spyRaf;
-addEventListener('scroll', () => { cancelAnimationFrame(spyRaf); spyRaf = requestAnimationFrame(spy); }, { passive: true });
-addEventListener('resize', spy);
-spy();
+window.addEventListener('hashchange', showCatalogPage);
+showCatalogPage();
 
 /* Swatches */
 $('#swatches').innerHTML = ['bg', 'surface', 'subtle', 'border', 'border-strong', 'text', 'muted', 'accent', 'accent-soft', 'ok', 'warn', 'danger']
@@ -713,18 +803,21 @@ $('#revokeAll').addEventListener('click', () => openDlg({
   field: false, ok: 'Revoke all', danger: true, onOk: () => toast('All links revoked (demo)'),
 }));
 
-const routePreview = $('#route-preview');
+const previewFrames = [...document.querySelectorAll('iframe[data-src]')];
 const previewOrigin = location.protocol === 'file:' ? '*' : location.origin;
-function syncRouteTheme() {
-  routePreview.contentWindow?.postMessage({ type: 'bm-route-theme', theme: BM.theme.get() }, previewOrigin);
+function syncPreviewTheme(frame) {
+  frame.contentWindow?.postMessage({ type: 'bm-route-theme', theme: BM.theme.get() }, previewOrigin);
 }
-routePreview.addEventListener('load', syncRouteTheme);
-document.addEventListener('bm:theme', syncRouteTheme);
+previewFrames.forEach(frame => frame.addEventListener('load', () => syncPreviewTheme(frame)));
+document.addEventListener('bm:theme', () => previewFrames.filter(frame => frame.hasAttribute('src')).forEach(syncPreviewTheme));
 window.addEventListener('message', event => {
-  if (event.source !== routePreview.contentWindow || (previewOrigin !== '*' && event.origin !== previewOrigin)) return;
+  const frame = previewFrames.find(candidate => event.source === candidate.contentWindow);
+  if (!frame || (previewOrigin !== '*' && event.origin !== previewOrigin)) return;
   const { type, height } = event.data ?? {};
-  if (type !== 'bm-route-height' || !Number.isInteger(height) || height < 300 || height > 1200) return;
-  routePreview.style.height = height + 'px';
+  if (type !== 'bm-route-height' || !Number.isInteger(height) || height < 100 || height > 10000) return;
+  const style = getComputedStyle(frame);
+  const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+  frame.style.height = Math.ceil(height + borders) + 'px';
 });
 </script>
 </body>

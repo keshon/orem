@@ -5,15 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Setup · two exits · OREM UI kit</title>
 <script src="./theme-init.js"></script>
-<link rel="stylesheet" href="./tokens.css">
+<script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";</script>
+<link rel="stylesheet" href="./tokens.css?v=shared-scrollbars">
 <link rel="stylesheet" href="./base.css">
-<link rel="stylesheet" href="./components.css">
+<link rel="stylesheet" href="./components.css?v=button-colors">
 <style>
 body { background: var(--bm-bg); color: var(--bm-text); }
 .bm-page { --bm-max: 1180px; }
 .preview-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .preview-header h1 { margin-top: 6px; }
-.preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+[data-embed] .bm-page { padding: 0; max-width: none; }
+[data-embed] .preview-header { display: none; }
+.source .bm-badge { margin-left: auto; }
 .back { color: var(--bm-muted); font-size: 13px; }
 .topology { padding: clamp(14px, 2.5vw, 24px); }
 .source { display: flex; align-items: center; gap: 10px; padding-bottom: 16px; }
@@ -61,14 +64,10 @@ body { background: var(--bm-bg); color: var(--bm-text); }
 <body>
 <main class="bm-page">
   <header class="preview-header">
-    <div><a class="back" href="./orem.html?view=setup">← Setup preview</a><h1 class="bm-h1">Setup</h1></div>
-    <div class="preview-actions">
-      <a class="bm-btn" href="./topology-reconnect.html">Route editor</a>
-      <span class="bm-badge">5 routes · 2 exits</span>
-    </div>
+    <div><a class="back" href="./index.html#/two-exits">← UI kit</a><h1 class="bm-h1">Two exits</h1></div>
   </header>
   <section class="bm-card topology" aria-label="Example topology">
-    <div class="source"><span class="node-icon"><i data-icon="laptop" aria-hidden="true"></i></span><strong>Device</strong></div>
+    <div class="source"><span class="node-icon"><i data-icon="laptop" aria-hidden="true"></i></span><strong>Device</strong><span class="bm-badge">5 routes · 2 exits</span></div>
     <div class="desktop" id="desktop"></div>
     <div class="mobile" id="mobile"></div>
   </section>
@@ -129,5 +128,18 @@ document.querySelector('.topology').addEventListener('click', async event => {
 });
 </script>
 <script src="./kit.js"></script>
+<script>
+if (document.documentElement.hasAttribute('data-embed') && window.parent !== window) {
+  const parentOrigin = location.protocol === 'file:' ? '*' : location.origin;
+  const main = document.querySelector('.bm-page');
+  new ResizeObserver(() => {
+    window.parent.postMessage({ type: 'bm-route-height', height: Math.ceil(main.getBoundingClientRect().height) }, parentOrigin);
+  }).observe(main);
+}
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.data?.type !== 'bm-route-theme') return;
+  if (['light', 'dark'].includes(event.data.theme)) document.documentElement.dataset.theme = event.data.theme;
+});
+</script>
 </body>
 </html>

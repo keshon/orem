@@ -126,8 +126,8 @@
 }
 @media (prefers-reduced-motion: reduce) { .bm-branch::before, .bm-branch::after { animation: none; } }
 
-.brand-mark-study { overflow: hidden; border: 1px solid var(--bm-border); border-radius: 12px; background: var(--bm-surface); }
-.brand-mark-preview { display: grid; min-height: 126px; place-items: center; background: var(--bm-subtle); }
+.brand-mark-study { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.brand-mark-preview, .brand-mark-header { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 150px; background: var(--bm-surface); border: 1px solid var(--bm-border); border-radius: 10px; }
 .brand-mark-preview img { width: 72px; height: 72px; }
-.brand-mark-header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--bm-border); font-weight: 550; }
-.brand-mark-header img { width: 26px; height: 26px; flex: none; }
+.brand-mark-header img { width: 32px; height: 32px; }
+.brand-mark-header span { font-size: 15px; font-weight: 550; }

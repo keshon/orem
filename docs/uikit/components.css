@@ -2,7 +2,7 @@
    Core components: buttons, fields, switch, segmented control, badges, alerts, tabs, menu, cards, tables, dialog, toast,
    app shell (.bm-app, .bm-topbar, .bm-page, .bm-footer). Every class is prefixed with bm-. */
 
-.bm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--bm-border-strong); background: var(--bm-surface); cursor: pointer; white-space: nowrap; }
+.bm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--bm-border-strong); background: var(--bm-surface); color: var(--bm-text); cursor: pointer; white-space: nowrap; }
 @media (hover: hover) {
   .bm-btn:hover { background: var(--bm-subtle); }
 }

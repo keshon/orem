@@ -1,7 +1,7 @@
 /* Big M UI — tokens.css
    Design tokens: colour, shadow and type for light and dark. Override --bm-accent (and friends) per project. */
 
-@import url("../../apps/internal/panel/web/styles/interaction.css");
+@import url("../../apps/internal/panel/web/styles/interaction.css?v=shared-scrollbars");
 
 :root {
   --bm-bg: #f6f7f9;

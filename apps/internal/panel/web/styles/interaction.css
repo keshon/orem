@@ -13,3 +13,21 @@
   --interaction-selected: color-mix(in srgb, var(--interaction-accent) 23%, transparent);
   --interaction-selected-hover: color-mix(in srgb, var(--interaction-accent) 29%, transparent);
 }
+
+/* Shared scrollbars for dialogs and scrollable component regions. */
+:is(.bm-scroll, dialog) {
+  --bm-scroll-thumb: color-mix(in srgb, var(--bm-muted, var(--muted)) 50%, var(--bm-surface, var(--surface)));
+  scrollbar-width: thin;
+  scrollbar-color: var(--bm-scroll-thumb) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  @media (forced-colors: none) {
+    :is(.bm-scroll, dialog) { scrollbar-width: auto; scrollbar-color: auto; }
+    :is(.bm-scroll, dialog)::-webkit-scrollbar { width: 7px; height: 7px; }
+    :is(.bm-scroll, dialog)::-webkit-scrollbar-track { background: transparent; }
+    :is(.bm-scroll, dialog)::-webkit-scrollbar-thumb { background: var(--bm-scroll-thumb); border: 1px solid transparent; border-radius: 999px; background-clip: padding-box; }
+  }
+}
+@media (forced-colors: active) {
+  :is(.bm-scroll, dialog) { scrollbar-color: auto; }
+}

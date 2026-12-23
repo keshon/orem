@@ -6,11 +6,11 @@
 <title>Reconnect a relay · OREM UI kit</title>
 <script src="./theme-init.js"></script>
 <script>if (new URLSearchParams(location.search).has('embed')) document.documentElement.dataset.embed = '';</script>
-<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./tokens.css?v=shared-scrollbars">
 <link rel="stylesheet" href="./base.css">
-<link rel="stylesheet" href="./components.css">
+<link rel="stylesheet" href="./components.css?v=button-colors">
 <link rel="stylesheet" href="./patterns.css">
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=shared-scrollbars">
 <style>
 .preview-header { margin-bottom: 20px; }
 .preview-header .bm-h1 { margin-top: 6px; }
@@ -19,17 +19,17 @@
 [data-embed] { scrollbar-gutter: auto; }
 [data-embed] body { display: block; min-height: 0; }
 [data-embed] .bm-page { max-width: none; padding: 0; }
-[data-embed] .bm-topbar, [data-embed] .preview-header { display: none; }
+[data-embed] .bm-topbar, [data-embed] .preview-header, [data-embed] #large-example { display: none; }
 </style>
 </head>
 <body class="bm-app">
 <header class="bm-topbar"><div class="bm-in">
-  <a class="bm-brand preview-brand" href="./index.html#route-editor">Big M UI</a>
+  <a class="bm-brand preview-brand" href="./index.html#/reconnect">Big M UI</a>
   <button class="bm-icon-btn bm-header-btn" type="button" data-bm-theme-toggle></button>
 </div></header>
 <main class="bm-page">
   <header class="preview-header">
-    <a class="back" href="./topology-two-exits.html">← Setup examples</a>
+    <a class="back" href="./index.html#/reconnect">← UI kit</a>
     <h1 class="bm-h1">Reconnect a relay</h1>
   </header>
   <section class="bm-card graph-panel" id="topology" data-compact-switch aria-labelledby="graph-title">
@@ -462,6 +462,7 @@ new ResizeObserver(refreshCamera).observe(surface);
 compactView.addEventListener('change', refreshCamera);
 refreshCamera();
 render();
+if (new URLSearchParams(location.search).has('large')) $('#large-example').click();
 
 if (document.documentElement.hasAttribute('data-embed') && window.parent !== window) {
   const parentOrigin = location.protocol === 'file:' ? '*' : location.origin;
