@@ -23,6 +23,23 @@ func (p *panel) subscription(w http.ResponseWriter, r *http.Request) {
 
 	var command string
 	switch action {
+	case "view":
+		stack, err := stackstate.Read(p.root)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		account, err := stackstate.FindAccount(stack.Accounts, name)
+		if err != nil || !account.Enabled() {
+			http.Error(w, "Subscription unavailable.", http.StatusNotFound)
+			return
+		}
+		link := ""
+		if account.Token != "" {
+			link = "https://" + stack.Catalog.Host + "/subscriptions/" + account.Token
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"link": link})
+		return
 	case "copy":
 		command = "subscription"
 	case "rotate":

@@ -82,6 +82,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const P = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h3M21 17v4"/>',
+  download: '<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
@@ -157,7 +159,8 @@ const topology = createPanelTopology($('#topology'), {
 let users = [], query = '', filter = 'all', busy = false;
 let signedIn = false;
 let routeAccess = false;
-let setupRequest = 0, profileRequest = 0;
+let setupRequest = 0;
+let shareSession = null;
 let setupConfig;
 let retryView = 'users';
 
@@ -173,7 +176,7 @@ function showSession(active) {
     showView('users');
     setupConfig = null;
     topology.clear();
-    $('#profile-options').replaceChildren();
+    clearShare();
     $('#setup-status').textContent = '';
     users = [];
     query = '';
@@ -184,7 +187,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#reconnect-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog', '#relay-node-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#share-dialog', '#route-dialog', '#reconnect-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog', '#relay-node-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -1469,8 +1472,7 @@ function render() {
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
       <td class="r"><span class="acts">
-        <button class="btn sm subscription-btn" data-act="subscription" aria-label="View subscription for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
-        <button class="btn sm" data-act="profiles" aria-haspopup="dialog" aria-label="Copy a profile for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Copy profile</span></button>
+        <button class="btn sm share-btn" data-act="share" aria-haspopup="dialog" aria-label="Share connection for ${esc(u.name)}" ${u.enabled && !busy && !streamerMode ? '' : 'disabled'}>${icon('qr')}<span>Share</span></button>
         <button class="icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu" ${busy ? 'disabled' : ''}>${icon('more')}</button>
       </span></td>
     </tr>`).join('');
@@ -1478,7 +1480,7 @@ function render() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   if (!list.length) empty.textContent = users.length ? 'No users match your search or filter.' : 'No users yet. Add the first one to get started.';
-  $('#foot').innerHTML = icon('lock') + '<span>Use Subscription to review the profiles in this user’s feed. Share these links privately.</span>';
+  $('#foot').innerHTML = icon('lock') + '<span>Share subscription and profile links privately.</span>';
 }
 
 /* ---------- Dialog (one reusable instance) ---------- */
@@ -1619,72 +1621,207 @@ $('#user-routes-form').addEventListener('submit', event => {
   run(() => api.setUserRoutes(editingUserRoutes.user.name, { all, ids }), 'Allowed routes updated');
 });
 
-async function pickProfile(user, subscription = false) {
-  const request = ++profileRequest;
-  const dialog = $('#profiles-dialog');
-  const options = $('#profile-options');
-  const copy = $('#profiles-copy-subscription');
-  const edit = $('#profiles-edit-routes');
-  $('#profiles-title').textContent = subscription ? 'Subscription' : 'Copy profile';
-  $('#profiles-context').textContent = subscription
-    ? `Profiles in the feed for ${user.name}. Changes to allowed routes apply on refresh.`
-    : `Choose a protocol and route for ${user.name}.`;
-  copy.hidden = true;
-  copy.onclick = null;
-  edit.hidden = !subscription || !routeAccess;
-  edit.onclick = () => {
-    dialog.close();
-    void editUserRoutes(user);
-  };
-  options.textContent = 'Reading available profiles…';
-  dialog.showModal();
+const shareDialog = $('#share-dialog');
+const shareProtocols = { 'naive+https': 'NaiveProxy', vless: 'VLESS REALITY', trojan: 'Trojan', hysteria2: 'Hysteria 2' };
+
+const shareProfileDropdown = createGroupedDropdown($('#share-selectors'), value => {
+  if (!shareSession) return;
+  shareSession.profileIndex = Number(value);
+  renderShare(shareSession);
+});
+$('#share-close').innerHTML = icon('close');
+$('#share-lock').innerHTML = icon('lock');
+$('#share-copy').innerHTML = icon('copy') + 'Copy';
+$('#share-download').innerHTML = icon('download') + 'Download PNG';
+
+function clearShare() {
+  shareSession = null;
+  $('#share-link').textContent = '';
+  $('#share-manual').value = '';
+  $('#share-manual').hidden = true;
+  shareProfileDropdown.setGroups([], '');
+  $('#share-qr').width = $('#share-qr').height = 0;
+  $('#share-content').hidden = true;
+}
+
+function activeShare(session) {
+  return Boolean(session && shareSession === session && shareDialog.open && signedIn && !streamerMode);
+}
+
+function maskedShareLink(link, subscription) {
   try {
-    const [config, transports] = await Promise.all([
-      api.setup(),
-      api.transportProfiles(user.name),
-    ]);
-    if (request !== profileRequest || !dialog.open || !signedIn) return;
-
-    const routesById = new Map(configuredRoutes(config).map(route => [route.id, route]));
-    const names = { 'naive+https': 'NaiveProxy', vless: 'VLESS REALITY', trojan: 'Trojan', hysteria2: 'Hysteria 2' };
-    const profiles = transports.flatMap(({ route, protocol, endpoint, link }) => {
-      const config = routesById.get(route);
-      if (!config || !names[protocol]) return [];
-      return [{ protocol: names[protocol], label: config.profileLabel ?? config.label,
-        endpoint, getLink: () => Promise.resolve({ link }) }];
-    });
-
-    options.replaceChildren(...profiles.map(({ protocol, label, endpoint, getLink }) => {
-      const row = document.createElement(subscription ? 'div' : 'button');
-      row.className = subscription ? 'profile-preview' : 'btn profile-option';
-      row.innerHTML = `${subscription ? '' : icon('copy')}<span><strong>${esc(protocol)}</strong>
-        <small>${esc(label)} <span class="map-address">${esc(endpoint)}</span></small></span>`;
-      if (!subscription) {
-        row.type = 'button';
-        row.addEventListener('click', () => {
-          dialog.close();
-          void copyPrivateLink(getLink(), `Copied ${protocol} profile link`);
-        });
-      }
-      return row;
-    }));
-    if (!profiles.length) options.textContent = 'No profiles available.';
-    copy.hidden = !subscription || !profiles.length;
-    copy.onclick = () => {
-      dialog.close();
-      void copyPrivateLink(api.subscription(user.name, 'copy'), 'Copied subscription URL');
-    };
+    const url = new URL(link);
+    if (subscription) return `${url.host}/subscriptions/…`;
+    return `${url.protocol}//••••••@${url.host}${url.search ? '?…' : ''}`;
   } catch {
-    if (request === profileRequest && dialog.open) options.textContent = 'Profiles could not be loaded.';
+    return 'Private connection link';
   }
 }
 
-$('#profiles-dialog').addEventListener('close', () => {
-  if ($('#profiles-dialog').open) return;
-  $('#profile-options').replaceChildren();
-  $('#profiles-copy-subscription').onclick = null;
-  $('#profiles-edit-routes').onclick = null;
+function drawShareQR(canvas, link) {
+  const qr = qrcode(0, 'M');
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+  qr.addData(link);
+  qr.make();
+  const modules = qr.getModuleCount();
+  const quiet = 4, cell = 8;
+  const size = (modules + quiet * 2) * cell;
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, size, size);
+  context.fillStyle = '#000';
+  for (let row = 0; row < modules; row++) {
+    for (let column = 0; column < modules; column++) {
+      if (qr.isDark(row, column)) context.fillRect((column + quiet) * cell, (row + quiet) * cell, cell, cell);
+    }
+  }
+}
+
+function renderShare(session) {
+  const subscription = session.mode === 'subscription';
+  for (const button of shareDialog.querySelectorAll('[data-share-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.shareMode === session.mode));
+  }
+  const routes = new Map();
+  for (const [index, profile] of session.profiles.entries()) {
+    if (!routes.has(profile.route)) {
+      routes.set(profile.route, { label: profile.label, options: [] });
+    }
+    routes.get(profile.route).options.push({
+      value: index, label: shareProtocols[profile.protocol],
+      display: `${shareProtocols[profile.protocol]} · ${profile.label}`,
+    });
+  }
+  if (!session.profiles[session.profileIndex]) session.profileIndex = 0;
+  shareProfileDropdown.setGroups([...routes.values()], session.profileIndex);
+  $('#share-selectors').hidden = subscription || !session.profiles.length;
+
+  const profile = session.profiles[session.profileIndex];
+  const summary = $('#share-summary');
+  summary.textContent = `${session.profiles.length} ${session.profiles.length === 1 ? 'profile' : 'profiles'} · ${routes.size} ${routes.size === 1 ? 'route' : 'routes'}`;
+  summary.hidden = !subscription || !session.profiles.length;
+  const link = session.profiles.length ? (subscription ? session.subscription : profile?.link) : '';
+  session.link = link || '';
+  $('#share-content').hidden = !link;
+  $('#share-link').textContent = link ? maskedShareLink(link, subscription) : '';
+  $('#share-manual').value = '';
+  $('#share-manual').hidden = true;
+  $('#share-copy').innerHTML = icon('copy') + 'Copy';
+  $('#share-warning-title').textContent = subscription ? 'Contains a private access token' : 'Contains proxy credentials';
+  const create = $('#share-create');
+  create.hidden = !subscription || Boolean(link) || !session.profiles.length || session.loading;
+  create.disabled = session.creating;
+  create.textContent = session.creating ? 'Creating…' : 'Create subscription';
+  const canvas = $('#share-qr');
+  canvas.width = canvas.height = 0;
+  const download = $('#share-download');
+  download.disabled = true;
+  canvas.parentElement.hidden = false;
+  let status = session.error || (session.loading ? 'Reading available links…' : !session.profiles.length ? 'No profiles available.' :
+    subscription && !link ? 'No active subscription. Create one to share all available profiles.' : '');
+  if (link) {
+    try {
+      drawShareQR(canvas, link);
+      download.disabled = false;
+    } catch {
+      canvas.parentElement.hidden = true;
+      status = 'This link is too long for a QR code. You can still copy it.';
+    }
+  }
+  $('#share-status').textContent = status;
+  $('#share-status').hidden = !status;
+}
+
+async function openShare(user) {
+  if (!signedIn || streamerMode || !user.enabled) return;
+  clearShare();
+  const session = { user, mode: 'subscription', profiles: [], subscription: '', loading: true, creating: false };
+  shareSession = session;
+  $('#share-avatar').textContent = user.name[0];
+  $('#share-title').textContent = user.name;
+  renderShare(session);
+  shareDialog.showModal();
+  try {
+    const [config, profiles, subscription] = await Promise.all([
+      api.setup(), api.transportProfiles(user.name), api.subscription(user.name, 'view'),
+    ]);
+    if (!activeShare(session)) return;
+    const routes = new Map(configuredRoutes(config).map(route => [route.id, route]));
+    session.profiles = profiles.flatMap(profile => {
+      const route = routes.get(profile.route);
+      if (!route || !shareProtocols[profile.protocol]) return [];
+      return [{ ...profile, label: route.profileLabel ?? route.label }];
+    });
+    session.subscription = subscription.link;
+  } catch {
+    if (activeShare(session)) session.error = 'Could not load sharing links.';
+  } finally {
+    if (activeShare(session)) {
+      session.loading = false;
+      renderShare(session);
+    }
+  }
+}
+
+shareDialog.addEventListener('click', event => {
+  const button = event.target.closest('[data-share-mode]');
+  if (button && shareSession) {
+    shareSession.mode = button.dataset.shareMode;
+    renderShare(shareSession);
+  }
 });
+$('#share-create').addEventListener('click', async () => {
+  const session = shareSession;
+  if (!activeShare(session) || session.creating || session.subscription || !session.profiles.length) return;
+  session.creating = true;
+  session.error = '';
+  renderShare(session);
+  try {
+    const result = await api.subscription(session.user.name, 'copy');
+    if (activeShare(session)) session.subscription = result.link;
+  } catch {
+    if (activeShare(session)) session.error = 'Could not create the subscription.';
+  } finally {
+    if (activeShare(session)) {
+      session.creating = false;
+      renderShare(session);
+    }
+  }
+});
+$('#share-copy').addEventListener('click', async () => {
+  const session = shareSession;
+  const link = session?.link;
+  if (!link || !activeShare(session)) return;
+  try {
+    await navigator.clipboard.writeText(link);
+    if (activeShare(session) && session.link === link) $('#share-copy').innerHTML = icon('copy') + 'Copied';
+  } catch {
+    if (!activeShare(session) || session.link !== link) return;
+    const field = $('#share-manual');
+    field.hidden = false;
+    field.value = link;
+    field.focus();
+    field.select();
+  }
+});
+$('#share-download').addEventListener('click', () => {
+  const session = shareSession;
+  const link = session?.link;
+  if (!link || !activeShare(session)) return;
+  const profile = session.profiles[session.profileIndex];
+  const label = session.mode === 'subscription' ? 'subscription' : `${profile.route}-${profile.protocol}`;
+  $('#share-qr').toBlob(blob => {
+    if (!blob || !activeShare(session) || session.link !== link) return;
+    const download = document.createElement('a');
+    download.href = URL.createObjectURL(blob);
+    download.download = `${session.user.name}-${label.replace(/[^a-z0-9_-]/gi, '-')}.png`;
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(download.href), 1000);
+  }, 'image/png');
+});
+for (const id of ['#share-done', '#share-close']) $(id).addEventListener('click', () => shareDialog.close());
+shareDialog.addEventListener('close', () => { if (!shareDialog.open) clearShare(); });
 
 async function copyPrivateLink(pending, message) {
   try {
@@ -1727,8 +1864,7 @@ function openMenu(btn, u) {
   menuEl = document.createElement('div'); menuEl.className = 'menu'; menuEl.setAttribute('role', 'menu');
   const canDisable = !u.enabled || users.filter(user => user.enabled).length > 1;
   menuEl.innerHTML = `
-    <button class="mobile-link" role="menuitem" data-m="subscription" ${u.enabled ? '' : 'disabled'}>${icon('copy')}Subscription</button>
-    <button class="mobile-link" role="menuitem" data-m="profile" ${u.enabled ? '' : 'disabled'}>${icon('copy')}Copy profile</button>
+    <button class="mobile-link" role="menuitem" data-m="share" ${u.enabled && !streamerMode ? '' : 'disabled'}>${icon('qr')}Share</button>
     <button role="menuitem" data-m="rename">${icon('edit')}Rename</button>
     ${routeAccess ? `<button role="menuitem" data-m="routes">${icon('branch')}Allowed routes</button>` : ''}
     <button role="menuitem" data-m="toggle" ${canDisable ? '' : 'disabled'}>${icon('power')}${u.enabled ? 'Disable' : 'Enable'}</button>
@@ -1744,7 +1880,7 @@ function openMenu(btn, u) {
   menuEl.addEventListener('click', e => {
     const m = e.target.closest('[data-m]'); if (!m) return;
     closeMenu(); btn.focus();
-    ({ subscription: user => pickProfile(user, true), profile: pickProfile, rename: renameUser, routes: editUserRoutes, toggle: toggleUser, revoke: revokeUser, rotatePassword, rotateSubscription, revokeSubscription })[m.dataset.m](u);
+    ({ share: openShare, rename: renameUser, routes: editUserRoutes, toggle: toggleUser, revoke: revokeUser, rotatePassword, rotateSubscription, revokeSubscription })[m.dataset.m](u);
   });
   [...menuEl.querySelectorAll('button:not(:disabled)')].find(button => button.getClientRects().length)?.focus();
 }
@@ -1754,8 +1890,7 @@ $('#rows').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
   if (b.dataset.act === 'toggle') toggleUser(u);
-  else if (b.dataset.act === 'subscription') pickProfile(u, true);
-  else if (b.dataset.act === 'profiles') pickProfile(u);
+  else if (b.dataset.act === 'share') openShare(u);
   else if (b.dataset.act === 'menu') openMenu(b, u);
 });
 document.addEventListener('click', e => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest('[data-act="menu"]')) closeMenu(); });
@@ -1781,6 +1916,7 @@ function applyStreamerMode() {
   $('#q').disabled = streamerMode;
   if (streamerMode) {
     closeMenu();
+    clearShare();
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   }
   render();

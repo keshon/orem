@@ -43,6 +43,7 @@
     { name: 'travel', enabled: true, trafficBytes: 14680064, routes: ['east-to-remote', 'remote'] },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
+  const revokedSubscriptions = new Set(params.get('subscription') === 'revoked' ? ['alice'] : []);
   if (parallel) {
     routes.splice(0, routes.length, { id: 'remote', hops: [], exitId: 'remote', host });
     topology.labels = { remote: 'Direct › ARC' };
@@ -122,7 +123,11 @@
   const empty = () => new Response(null, { status: 204 });
   const profile = id => {
     const name = topology.codedRoutes?.[id]?.profile ?? id;
-    return { link: 'naive+https://preview:example@proxy.example.com:443#' + encodeURIComponent(name) };
+    const route = routes.find(route => route.id === id);
+    const exitHost = route?.host ?? topology.exit;
+    const endpoint = route?.hops[0] ?? exitHost + ':443';
+    const query = route?.hops.length ? '?sni=' + encodeURIComponent(exitHost) : '';
+    return { link: 'naive+https://preview:example@' + endpoint + query + '#' + encodeURIComponent(name) };
   };
 
   window.fetch = async (input, options = {}) => {
@@ -267,7 +272,13 @@
         }));
     }
     if (/^users\/[^/]+\/link\//.test(path)) return reply(profile(path.split('/').at(-1)));
-    if (/^users\/[^/]+\/subscription\//.test(path)) return reply({ url: 'https://proxy.example.com/subscriptions/example' });
+    if (/^users\/[^/]+\/subscription\//.test(path)) {
+      const [, name, , action] = path.split('/');
+      const user = decodeURIComponent(name);
+      if (action === 'revoke') { revokedSubscriptions.add(user); return empty(); }
+      if (action === 'copy' || action === 'rotate') revokedSubscriptions.delete(user);
+      return reply({ link: revokedSubscriptions.has(user) ? '' : 'https://proxy.example.com/subscriptions/' + 'a'.repeat(64) });
+    }
     if (/^setup\/routes\/[^/]+\/latency$/.test(path)) {
       const id = path.split('/')[2];
       const index = id === 'direct' ? 0 : routes.findIndex(route => route.id === id) + 1;

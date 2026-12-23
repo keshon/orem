@@ -3,19 +3,22 @@
 <html lang="en">
 <head>
 <script src="./route-names.js?v=node-ids-and-updates" defer></script>
-<script src="./panel-preview.js?v=node-ids-and-updates" defer></script>
+<script src="./panel-preview.js?v=share-profile" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OREM</title>
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=node-ids-and-updates">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=grouped-dropdown-gap">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=node-ids-and-updates">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js?v=graph-curvature" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=node-ids-and-updates" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=node-ids-and-updates" defer></script>
+<script src="../../apps/internal/panel/web/scripts/qrcode.js" defer></script>
+<script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=grouped-dropdown-gap" defer></script>
 </head>
 <body>
 
@@ -78,7 +81,7 @@
   <div class="panel"><div class="scroll">
     <table>
       <thead><tr>
-        <th>User</th><th class="col-created">Created</th><th class="col-status">Status</th><th class="r">Copy links</th>
+        <th>User</th><th class="col-created">Created</th><th class="col-status">Status</th><th class="r">Share</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
@@ -456,15 +459,45 @@
   <div class="toast show" popover="manual" role="status" data-relay-toast></div>
 </dialog>
 
-<dialog id="profiles-dialog" aria-labelledby="profiles-title">
-  <h2 id="profiles-title">Copy profile</h2>
-  <p id="profiles-context"></p>
-  <div id="profile-options" class="profile-options" aria-live="polite"></div>
-  <form method="dialog" class="dlg-foot">
-    <button class="btn" type="button" id="profiles-edit-routes" hidden>Allowed routes</button>
-    <button class="btn">Close</button>
-    <button class="btn primary" type="button" id="profiles-copy-subscription" hidden>Copy subscription URL</button>
-  </form>
+<dialog id="share-dialog" class="bm-scroll" aria-labelledby="share-title">
+  <div class="share-panel">
+    <header class="share-head">
+      <div class="who">
+        <span class="av" id="share-avatar" aria-hidden="true"></span>
+        <div><h2 id="share-title"></h2><p id="share-context">Scan with a compatible client to import</p></div>
+      </div>
+      <button class="icon-btn" type="button" id="share-close" aria-label="Close"></button>
+    </header>
+    <div class="seg share-mode" role="group" aria-label="Link type">
+      <button type="button" data-share-mode="subscription" aria-pressed="true">Subscription</button>
+      <button type="button" data-share-mode="profile" aria-pressed="false">Profile</button>
+    </div>
+    <p id="share-summary" class="share-summary" hidden></p>
+    <p id="share-status" class="share-status" role="status" hidden></p>
+    <button id="share-create" class="btn primary share-create" type="button" hidden>Create subscription</button>
+    <div class="share-content" id="share-content" hidden>
+      <div class="share-qr"><canvas id="share-qr" role="img" aria-label="QR code for the selected private link"></canvas></div>
+      <div class="grouped-dropdown" id="share-selectors" hidden>
+        <button type="button" class="btn grouped-dropdown-trigger" id="share-profile" aria-label="Connection profile" aria-haspopup="listbox" aria-controls="share-profile-options" aria-expanded="false">
+          <span class="grouped-dropdown-value"></span>
+          <svg class="i dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="grouped-dropdown-popover" hidden>
+          <div class="grouped-dropdown-options bm-scroll bm-scroll-fade" role="listbox" id="share-profile-options" aria-label="Connection profile" tabindex="-1"></div>
+        </div>
+      </div>
+      <div class="share-codebox">
+        <code id="share-link"></code>
+        <button class="btn sm" type="button" id="share-copy">Copy</button>
+      </div>
+      <textarea id="share-manual" aria-label="Private link" rows="3" readonly hidden></textarea>
+      <div class="share-warning"><span id="share-lock" aria-hidden="true"></span><div><strong id="share-warning-title">Private link</strong><span>Share this QR code and link privately.</span></div></div>
+    </div>
+    <div class="dlg-foot share-actions">
+      <button class="btn" type="button" id="share-download" disabled>Download PNG</button>
+      <button class="btn primary" type="button" id="share-done">Done</button>
+    </div>
+  </div>
 </dialog>
 <dialog id="link-dialog" aria-labelledby="link-title"><form method="dialog">
   <h2 id="link-title">Copy this link</h2>

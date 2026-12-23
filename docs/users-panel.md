@@ -68,8 +68,7 @@ continue using its previously applied configuration until it reconnects.
 Changing a REALITY or Trojan listener restarts the Xray process for that route;
 existing Xray connections may disconnect. Hysteria has its own process.
 
-The following legacy controls apply to older Compose deployments. **Copy profile**
-selects an individual route. Use **Add entry** for a relay that forwards to the
+The following legacy controls apply to older Compose deployments. Use **Add entry** for a relay that forwards to the
 exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
 change a relay route, including the original Two-hop profile. **Rename** on
 Direct changes its displayed name. In the route review, expand a relay and select
@@ -128,8 +127,11 @@ profiles need the updated links.
 
 ## Private subscriptions
 
-**Copy profile** selects one allowed route. **Subscription** copies the user's
-private subscription URL. Use the row menu to replace or revoke it. The
+**Share** opens a QR code and copy controls for the user's private subscription
+or an individual profile. Choose **Profile**, then the connection to share
+from the list grouped by route. The QR image and link contain private access credentials.
+Opening the dialog only reads the existing subscription; use **Create subscription**
+if a subscription was revoked. Use the row menu to replace or revoke it. The
 equivalents over SSH are:
 
 ```sh
