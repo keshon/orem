@@ -31,10 +31,10 @@ private listener and renewal endpoints.
 
 ## Setup view
 
-Open **Setup** to see the configured paths from the device to each exit.
+Open **Setup** to see the configured paths from Users to each exit.
 Drag the canvas to pan. Use the wheel or zoom controls to change the scale,
 and **Fit** to show the whole graph. Select a node to open its details and
-routes. Select **Device** to see all configured paths. The node drawer also
+routes. Select **Users** to see all configured paths. The node drawer also
 shows registered exits with no route and their policy status.
 On native managed nodes, use **Add → Add node** to register a host and copy its
 installation command. Use **Add → Add route** to choose an ordered set of relays and
@@ -129,7 +129,8 @@ profiles need the updated links.
 
 **Share** opens a QR code and copy controls for the user's private subscription
 or an individual profile. Choose **Profile**, then the connection to share
-from the list grouped by route. The QR image and link contain private access credentials.
+from the dropdown grouped by route under the QR code. Copy the link or download
+the QR image as a PNG. Both contain private access credentials.
 Opening the dialog only reads the existing subscription; use **Create subscription**
 if a subscription was revoked. Use the row menu to replace or revoke it. The
 equivalents over SSH are:
@@ -165,8 +166,14 @@ user or replace their proxy credentials. See [subscription imports](clients.md#s
 
 ## UI preview
 
-Open the [UI kit preview](uikit/orem.html) in a browser to try the
-Users page with sample accounts. Add `?relay=off` for direct-only or `?routes=parallel` for parallel entries.
-The default example includes a chain. Add `?routes=long` to preview eight relays. Changes in the preview are reset when you refresh the page.
-The [route editor example](uikit/topology-reconnect.html) demonstrates the graph
-and a draft relay reconnection with sample nodes.
+Open the [UI kit catalog](uikit/index.html) to browse components, patterns,
+and interactive previews of the panel. From the repository root, run
+`python3 -m http.server 8765 --bind 127.0.0.1` and open
+`http://127.0.0.1:8765/docs/uikit/index.html`.
+
+The [Users preview](uikit/orem.html?view=users) and
+[Setup preview](uikit/orem.html?view=setup) use sample accounts and nodes.
+Add `&layout=parallel` for parallel entries or `&naming=three-hop` for node ID
+examples. The catalog also has separate reconnection, large graph and two-exit
+studies. Most changes reset on refresh; the node ID example keeps its sample
+IDs in session storage.

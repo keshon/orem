@@ -23,6 +23,8 @@ func TestEncryptedControllerBackupAndRestore(t *testing.T) {
 		".state/exit-policy/exit-a.registration": "fixture node enrollment",
 		"data/node-policy/signing.key":           "fixture signing identity",
 		"ctl":                                    "fixture deployment revision",
+		"caddy/go.mod":                           "fixture Caddy module",
+		"scripts/update-controller.sh":           "fixture controller update script",
 	}
 	for name, data := range files {
 		path := filepath.Join(root, name)

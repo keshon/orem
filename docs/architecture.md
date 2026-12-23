@@ -94,7 +94,8 @@ website handler without sending a proxy authentication challenge.
 Bundled Traefik reads `traefik/dynamic/exit.yaml` and reaches Caddy over the
 shared `proxy` network. It has no Docker socket mount, dashboard or certificate
 resolver. Caddy manages the certificate. External mode leaves ingress discovery
-to the existing Traefik and supplies Docker labels on Caddy. Neither mode supports QUIC/HTTP3 in this recipe.
+to the existing Traefik and supplies Docker labels on Caddy. This Compose passthrough recipe uses TCP; native Hysteria 2 uses separate UDP
+listeners.
 
 The [decoy site](decoy-site.md) can serve static files or run as a separate
 HTTP service on the shared network. Caddy handles CONNECT authorization before

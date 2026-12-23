@@ -58,7 +58,10 @@ or use `down` to stop this project's containers.
 | `TRAEFIK_IMAGE` | Bundled Traefik image; version default lives in Compose and the helper |
 | `ROUTE_ACCESS` | Enables editing per-user route restrictions after [authenticated ingress](relays.md#authenticated-transport) is ready; defaults to `off` |
 | `TZ` | Container timezone, default `Europe/Moscow` in the helper |
+| `STACK_PANEL` | Enable the optional panel, default `off`. |
+| `STACK_ENROLLMENT` | Enable enrollment, requires the panel. |
 | `OREM_NODE_IMAGE` | Trusted upgrade image repository, without a tag or digest. Defaults to `ghcr.io/keshon/orem-node`. |
+| `OREM_PANEL_IMAGE` | Panel image repository used by the controller update script. Defaults to `ghcr.io/keshon/orem-panel`. |
 | `OREM_REGISTRY_USERNAME`, `OREM_REGISTRY_PASSWORD` | Optional controller credentials for reading a private registry. |
 | `OREM_REGISTRY_TOKEN_HOST` | Explicit trusted Bearer token endpoint host when different from the registry. |
 
@@ -112,6 +115,10 @@ OREM Compose project (the deployment ID is `naive-proxy-stack`), never an indepe
 | `sh ctl user enable NAME` | Restore proxy access and exports using the same credentials |
 | `sh ctl user details` | List account status and known creation dates without credentials |
 | `sh ctl user remove NAME` | Revoke a user and remove their generated client files |
+| `sh ctl user password-rotate NAME` | Replace a user's credentials and regenerate profiles |
+| `sh ctl user subscription NAME` | Create or show the private subscription URL |
+| `sh ctl user subscription-rotate NAME` | Replace the subscription URL |
+| `sh ctl user subscription-revoke NAME` | Revoke the subscription URL |
 | `sh ctl user link NAME [ROUTE]` | Print allowed private links, optionally for one route |
 | `sh ctl user routes NAME [--all\|ROUTE...]` | Show or update the user's allowed routes |
 | `sh ctl user list` / `sh ctl users` | List names without passwords |
@@ -280,15 +287,16 @@ state first and verify the site, panel, routes and subscriptions afterwards.
 ## Updates, backups and recovery
 
 For enrolled native nodes, use [local or centralized upgrades](exit-nodes.md#update-enrolled-nodes).
-Use the GHCR images and full commit SHA from a successful CI publish job.
+Use images from the configured registry (GHCR by default) and the full commit
+SHA from a successful CI publish job.
 For the controller, retain the existing checkout, Compose project, overlays
 and service selection. Back up the state before updating software.
 
 ### Update the controller panel
 
-On the existing controller host, run `git pull --ff-only` once if the
-checkout predates `scripts/update-controller.sh`, after that release has
-been published. Then run from the controller checkout:
+On the existing controller host, if the checkout predates
+`scripts/update-controller.sh`, obtain that script from a published release.
+Run from the controller checkout (a detached release checkout is supported):
 
 ```sh
 cd /opt/orem/controller
@@ -339,7 +347,8 @@ use Setup to verify route connectivity after the update.
 With the controller panel stopped, use the encrypted backup command from the
 stack checkout. Native traffic agents continue serving their last committed
 policy. Read a passphrase of at least 12 characters from standard input. The
-archive contains the deployment source, private controller state and standard
+archive contains the deployment source, including the Caddy module and update
+scripts, private controller state and standard
 signing identity under `data/node-policy/`. Generated client files, build
 caches and downloadable node images are excluded.
 
@@ -401,6 +410,7 @@ recreate only the previously selected services. Preserve certificate data and
 the current account and route state. Native node activation has its own
 automatic rollback mechanism.
 
-To replace a person's credentials, remove and re-add that user, then distribute
-their new link. Keep at least one other account while doing this; removal of the
-last account is blocked. Deleting only client exports does not rotate credentials.
+To replace a person's credentials, run `sh ctl user password-rotate NAME` or
+use **Replace proxy password** in the account menu. The existing subscription
+URL serves the updated profiles on refresh. Distribute new individual links
+to clients using manually imported profiles.

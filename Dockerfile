@@ -19,6 +19,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /naive-auth ./cmd/authorizer
 FROM alpine:3.24 AS auth
 LABEL org.opencontainers.image.source="https://github.com/keshon/orem"
 COPY --from=auth-builder /naive-auth /usr/local/bin/naive-auth
+COPY LICENSE README.md /usr/local/share/licenses/orem/
 ENTRYPOINT ["/usr/local/bin/naive-auth"]
 
 FROM golang:1.26-alpine AS node-builder
@@ -58,6 +59,7 @@ COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/share/orem/orem-uot
 COPY --from=xray-binary /usr/local/bin/xray /usr/local/share/orem/orem-xray
 COPY --from=hysteria-binary /usr/local/bin/hysteria /usr/local/share/orem/orem-hysteria
 COPY deploy/exit/caddy/connect.caddy deploy/exit/managed/egress.json /usr/local/share/orem/
+COPY LICENSE README.md /usr/local/share/licenses/orem/
 ENTRYPOINT ["/usr/local/bin/route-relay"]
 
 FROM golang:1.26-alpine AS ctl-builder
@@ -76,6 +78,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /oremctl ./cmd/ctl
 
 FROM alpine:3.24 AS ctl
 COPY --from=ctl-builder /oremctl /usr/local/bin/oremctl
+COPY LICENSE README.md /usr/local/share/licenses/orem/
 ENTRYPOINT ["/usr/local/bin/oremctl"]
 
 FROM golang:1.26-alpine AS panel-builder
@@ -102,14 +105,16 @@ COPY --from=panel-builder /naive-panel /usr/local/bin/naive-panel
 COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/bin/orem-probe
 COPY --from=ctl-builder /oremctl /usr/local/bin/oremctl
 COPY ctl ./ctl
+COPY LICENSE README.md /usr/local/share/licenses/orem/
 ENTRYPOINT ["/usr/local/bin/naive-panel"]
 
 FROM alpine:3.24 AS exit-node
 RUN apk add --no-cache ca-certificates
 COPY --from=node-builder /orem-node /usr/local/bin/orem-node
-COPY LICENSE NOTICE /usr/local/share/licenses/exit-node/
+COPY LICENSE README.md /usr/local/share/licenses/exit-node/
 ENTRYPOINT ["/usr/local/bin/orem-node", "exit"]
 
 FROM caddy:${CADDY_VERSION}-alpine
 LABEL org.opencontainers.image.source="https://github.com/keshon/orem"
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+COPY LICENSE README.md /usr/local/share/licenses/orem/

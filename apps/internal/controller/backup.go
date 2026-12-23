@@ -155,8 +155,8 @@ func Backup(root, output, passphrase string) error {
 
 var backupRoots = []string{
 	".env", ".env.alerts", ".env.node", ".state", "data", "routes.conf", "compose.override.yaml",
-	"ctl", "compose.yaml", "Dockerfile", "README.md", "LICENSE", "NOTICE", ".env.example", ".env.alerts.example", ".gitignore", ".gitattributes", ".dockerignore",
-	"apps", "lib", "deploy", "traefik", "docs", "assets", "tests", ".github", ".agents",
+	"ctl", "compose.yaml", "Dockerfile", "README.md", "LICENSE", ".env.example", ".env.alerts.example", ".gitignore", ".gitattributes", ".dockerignore",
+	"apps", "caddy", "scripts", "lib", "deploy", "traefik", "docs", "assets", "tests", ".github", ".agents",
 }
 
 func excludedBackupPath(path string) bool {

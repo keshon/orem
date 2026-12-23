@@ -13,6 +13,10 @@ overrides in that last file. The Go deployment package (`apps/internal/deploymen
 The production panel HTML owns the markup for the interactive UI kit preview.
 Run `python3 docs/uikit/sync-panel-preview.py` after changing the page or its
 404 template. CI checks the generated preview for drift.
+The [UI kit catalog](uikit/index.html) groups components, patterns and real
+panel previews. Panel and kit share interaction styles, graph styles and the
+grouped dropdown implementation. Keep the remaining equivalent panel and kit
+tokens and component rules aligned. Verify both themes and narrow layouts.
 
 `apps/cmd/panel/` is the HTTP server entrypoint. `apps/internal/panel/` owns HTTP handlers, sessions, coordination of policy publication. The browser assets are in `apps/internal/panel/web/`, with styles and scripts in their own directories. Account and route transactions, exit grant projection and protocol path planning live in `apps/internal/controller/`. `apps/internal/health/` verifies authenticated HTTPS and UDP through public routes. `apps/cmd/authorizer/` checks new tunnels against the registry.
 `apps/internal/controller/` owns account and route publication and rollback. Go readers share the on-disk account and route record decoder in
@@ -43,8 +47,11 @@ outside this repository.
 ## Checks
 
 ```sh
-for script in ctl tests/run.sh; do sh -n "$script"; done
+for script in ctl tests/run.sh scripts/update-controller.sh tests/update-controller.sh; do sh -n "$script"; done
 sh tests/run.sh
+sh tests/update-controller.sh
+node tests/relay_installer.cjs
+node tests/topology-routing.cjs
 go -C apps test ./...
 go -C apps vet ./...
 ```
@@ -80,7 +87,7 @@ CI caches Docker builds with BuildKit. The WireGuard job consumes the exact
 node image exported by the stack job and exercises native installation, local
 upgrade, deliberately failed activation, rollback and identity preservation.
 Successful main-branch runs publish the tested node, panel, Caddy and authorizer
-images to GHCR under the full commit SHA. The publish summary records image digests.
+images to GHCR by default under the full commit SHA. See the [registry settings](exit-nodes.md#use-a-different-container-registry). The publish summary records image digests.
 
 Public certificate issuance and ISP connectivity
 require the separate deployment/client checks in the operating guides.

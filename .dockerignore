@@ -1,7 +1,7 @@
 *
 !Dockerfile
 !LICENSE
-!NOTICE
+!README.md
 !ctl
 !apps/
 !apps/go.mod

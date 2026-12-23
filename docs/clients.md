@@ -25,8 +25,9 @@ The upstream CLI JSON remains a direct profile.
 
 If the stack uses [named routes](running.md#named-routes), the subscription also
 lists those profiles. Each relay profile uses its first relay endpoint and the
-exit's TLS hostname as SNI. In the panel, **Share → Profile** selects one allowed
-route and **Subscription** imports the allowed set.
+exit's TLS hostname as SNI. In the panel, **Share → Profile** selects one allowed route and protocol.
+**Subscription** provides the URL for importing the allowed set. Both modes
+provide a QR code and copy controls.
 
 Subscription profile names use `Protocol--RELAY-EXIT`, including every relay
 in order. For example, `Naive--HCH-ABS-GER`. Direct profiles use the exit

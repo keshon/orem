@@ -2,8 +2,8 @@
 
 ## Native managed exits
 
-In Setup, select **Existing HTTPS frontend** when registering an exit and
-enter the HTTPS origin of its existing site. Use a distinct origin that serves
+In Setup, enter the HTTPS origin of the existing site in the **Existing HTTPS
+frontend** field when registering an exit. Use a distinct origin that serves
 the website, such as a private address or alternate hostname with a valid TLS
 certificate. The public exit hostname must not point back to the OREM frontend
 through this upstream.

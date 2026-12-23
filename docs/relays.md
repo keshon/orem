@@ -1,6 +1,7 @@
 # Relay deployment
 
-See [managed nodes](exit-nodes.md) for node registration from Setup.
+For new managed relay deployments, use [native node registration](exit-nodes.md)
+from Setup. The recipes below cover existing Compose and TLS relay deployments.
 
 The relay uses the entry VPS's existing Traefik Docker provider and external
 proxy network. An exact HostSNI rule on the HTTPS entrypoint forwards encrypted

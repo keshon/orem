@@ -6,7 +6,7 @@ On a dedicated Debian or Ubuntu VPS with systemd, point a DNS hostname to its pu
 
 1. In Setup, select **Add node**, choose **Exit** (or **Relay and exit**), enter the public address and hostname, and select the allowed users.
 2. Copy the install command and run it as root on the VPS. The command obtains the controller's node image, installs system dependencies if needed, and starts the native agent through systemd. The Go agent creates its private issuer, gateway identity, Caddy configuration, authorization and UoT engines. Caddy obtains the public TLS certificate automatically. The installation waits for a verified local TLS listener and applied policy.
-3. Refresh node status in Setup and add a direct route. The hostname is filled from the registration. Use **Enable all protocols** on a native direct route to publish VLESS with REALITY, Trojan and Hysteria 2 as well as Naive Proxy. For a relay route, choose the order of the managed relays and the new exit, and select all protocols. Setup creates the adjacent private links and checks HTTPS and UDP through each public profile before publication.
+3. Use **Check → Refresh node status** in Setup and add a direct route. The hostname is filled from the registration. Use **Enable all protocols** on a native direct route to publish VLESS with REALITY, Trojan and Hysteria 2 as well as Naive Proxy. For a relay route, choose the order of the managed relays and the new exit, and select all protocols. Setup creates the adjacent private links and checks HTTPS and UDP through each public profile before publication.
 
 Allow the controller-assigned public TCP and UDP entry ports on the chosen ingress host. Multi-protocol relay routes reserve two additional ports on each relay. REALITY uses TCP and Hysteria 2 uses UDP on one port, while Trojan uses a separate TCP port. Exit engines on relay routes bind to the private WireGuard interface.
 
@@ -19,7 +19,8 @@ The agent restores the last committed policy before contacting the controller an
 GitHub Actions publishes the tested Linux AMD64 images to GHCR after both the
 stack and WireGuard integration jobs succeed. The image tag is the full Git
 commit SHA. The publish job summary lists the corresponding image digests.
-The node package must be public for anonymous pulls on enrolled hosts.
+Anonymous pulls require a public node package. For private registries,
+authenticate the controller and enrolled hosts as described below.
 
 Once an upgrade-capable release is installed, an enrolled node can update
 locally with its existing executable:
@@ -29,7 +30,7 @@ sudo /opt/orem/nodes/<id>/orem-node upgrade <commit-sha> -digest sha256:<image-d
 ```
 
 The `-digest` argument pins the published image. Omitting it resolves the
-full commit tag from GHCR. On a host with one enrolled node, the executable
+full commit tag from the node's configured trusted registry. On a host with one enrolled node, the executable
 can be linked into `/usr/local/bin/orem-node` for use as `orem-node upgrade`.
 On hosts with multiple nodes, pass `-node <id>` explicitly.
 
@@ -127,7 +128,8 @@ The native exit binds its Caddy ingress to the bridge on TCP 28480 and 28443. Th
 
 The public hostname must point to the host before installation. If the Traefik file provider is absent or ambiguous, the installer reports the configuration error before publishing. See [Caddy alternate ports](https://caddyserver.com/docs/caddyfile/options#http-port) and [Traefik file provider](https://doc.traefik.io/traefik/reference/dynamic-configuration/file/).
 
-The following sections describe the existing Compose deployment and legacy policy registration.
+The following sections cover legacy Compose deployments and their policy
+registration. New managed hosts use the native installer described above.
 
 ## Exit policy replication (legacy)
 
@@ -182,8 +184,7 @@ data changed. `GET /setup/exits/{id}` reports the latest version the node
 acknowledged. Exit ID and user selection are set at registration. Re-enrollment is not yet available.
 
 Attach the registered exit in **Setup → Add direct route**. Select the
-node and enter its public hostname. The NaiveProxy profile appears in **Copy
-profile** and in the subscription for users who can use that route and
+node and enter its public hostname. The NaiveProxy profile appears in **Share → Profile** and in the subscription for users who can use that route and
 were selected during registration. Select a node in Setup and use
 **Rename node** in its drawer to change its display name. Existing profile
 URLs and subscriptions keep their IDs.
