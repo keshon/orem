@@ -52,9 +52,9 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &panel{exits: exits, enrollment: &relayEnrollment{Image: "orem-test:local", Gateway: "master.example.com:17442", GatewayName: "master.internal"}}
-	register := func(port int) *httptest.ResponseRecorder {
+	register := func(port int, origin string) *httptest.ResponseRecorder {
 		t.Helper()
-		body, err := json.Marshal(map[string]any{"address": "192.0.2.11", "linkPort": 29546, "gatewayPort": port, "exitHost": "archive.example.com", "gatewayName": "archive.example.com", "legacyRoot": "/opt/old", "tlsDir": "/etc/certs", "webUpstream": "https://172.18.0.3", "ingress": "traefik", "users": []string{"allowed"}})
+		body, err := json.Marshal(map[string]any{"address": "192.0.2.11", "linkPort": 29546, "gatewayPort": port, "exitHost": "archive.example.com", "gatewayName": "archive.example.com", "legacyRoot": "/opt/old", "tlsDir": "/etc/certs", "webUpstream": origin, "ingress": "traefik", "users": []string{"allowed"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,17 +64,20 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 		p.registerNode(w, r)
 		return w
 	}
-	if w := register(17443); w.Code != http.StatusConflict {
+	if w := register(17443, "http://127.0.0.1:13000"); w.Code != http.StatusConflict {
 		t.Fatalf("changed gateway port accepted: %d", w.Code)
 	}
-	if w := register(17442); w.Code != http.StatusCreated {
+	if w := register(17442, "http://192.0.2.11:13000"); w.Code != http.StatusBadRequest || w.Header().Get("X-OREM-Field") != "web-upstream" {
+		t.Fatalf("invalid origin did not report a website field error: %d %s", w.Code, w.Body)
+	}
+	if w := register(17442, "http://127.0.0.1:13000"); w.Code != http.StatusCreated {
 		t.Fatalf("legacy migration failed: %d %s", w.Code, w.Body)
 	}
 	record, err := exits.load(id)
-	if err != nil || record.Node == nil || record.Node.GatewayName != "archive.example.com" || !slices.Equal(record.Logins, logins) {
+	if err != nil || record.Node == nil || record.Node.GatewayName != "archive.example.com" || record.Node.WebUpstream != "http://127.0.0.1:13000" || !slices.Equal(record.Logins, logins) {
 		t.Fatal("legacy registration binding changed")
 	}
-	if w := register(17442); w.Code != http.StatusCreated {
+	if w := register(17442, "http://127.0.0.1:13000"); w.Code != http.StatusCreated {
 		t.Fatalf("legacy migration retry failed: %d %s", w.Code, w.Body)
 	}
 	actual, err := os.ReadFile(filepath.Join(state, "routes.conf"))

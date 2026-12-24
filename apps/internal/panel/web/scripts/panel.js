@@ -10,6 +10,7 @@ async function request(path, data, id) {
     if (response.status === 401) showSession(false);
     const error = new Error((await response.text()).trim() || response.statusText);
     error.status = response.status;
+    error.field = response.headers.get('X-OREM-Field');
     throw error;
   }
   if (response.status !== 204 && response.status !== 202) return response.json();
@@ -406,14 +407,79 @@ function syncNodeCapabilities() {
   $('#unified-relay-fields').querySelectorAll('input').forEach(input => { input.disabled = !relay; });
   $('#unified-exit-fields').querySelectorAll('input').forEach(input => { input.disabled = !exit; });
   $('#unified-exit-host').required = exit;
+  $('#unified-gateway-field').hidden = !exit;
+  $('#unified-gateway-port').disabled = !exit;
   $('#unified-gateway-port').required = exit;
+  $('#unified-ingress-hint').textContent = $('#unified-exit-ingress').value === 'traefik'
+    ? 'Uses the running Traefik and its watched file provider.'
+    : 'Caddy needs public TCP ports 80 and 443.';
   const master = exit && $('#unified-exit-host').value.trim().toLowerCase() === setupConfig?.exit;
   $('#unified-web-upstream').required = master;
+  $('#unified-web-hint').textContent = (master ? 'Required for the existing controller. ' : 'Leave empty to show the default page. ') +
+    'Use a separate HTTPS origin or a loopback HTTP address with a port. Never point it back to the public exit.';
   $('#unified-master-fields').hidden = !master;
   $('#unified-master-fields').querySelectorAll('input').forEach(input => { input.disabled = !master; input.required = master; });
 }
+let nodeFieldIssue;
+function clearNodeFieldIssue() {
+  if (!nodeFieldIssue) return;
+  const { field, message, description } = nodeFieldIssue;
+  field.removeAttribute('aria-invalid');
+  if (description) field.setAttribute('aria-describedby', description);
+  else field.removeAttribute('aria-describedby');
+  message.remove();
+  nodeFieldIssue = null;
+}
+function showNodeFieldIssue(field, text) {
+  clearNodeFieldIssue();
+  const message = document.createElement('span');
+  message.className = 'route-field-error';
+  message.id = 'node-field-error';
+  message.setAttribute('role', 'alert');
+  message.textContent = text;
+  const description = field.getAttribute('aria-describedby');
+  field.closest('label, fieldset').append(message);
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', [description, message.id].filter(Boolean).join(' '));
+  nodeFieldIssue = { field, message, description };
+  const details = field.closest('details');
+  if (details) details.open = true;
+  field.focus();
+}
+function validateNodeForm(id, payload, relay, exit) {
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || ['local', 'direct'].includes(id)) {
+    return ['id', 'Start with a lowercase letter. Use up to 32 lowercase letters, digits or hyphens. Local and direct are reserved.'];
+  }
+  const octets = payload.address.split('.');
+  if (octets.length !== 4 || octets.some(part => !/^(?:0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255) ||
+      payload.address === '0.0.0.0' || (Number(octets[0]) >= 224 && Number(octets[0]) <= 239) || payload.address.startsWith('10.247.')) {
+    return ['address', "Enter an IPv4 address outside OREM's private link range."];
+  }
+  const port = value => Number.isInteger(value) && value >= 1024 && value <= 65535;
+  if (!port(payload.linkPort)) return ['link-port', 'Enter a UDP port from 1024 to 65535.'];
+  if (relay && !port(payload.firstPort)) return ['first-port', 'Enter a TCP port from 1024 to 65535.'];
+  if (relay && (!port(payload.lastPort) || payload.lastPort < payload.firstPort || payload.lastPort - payload.firstPort >= 32)) {
+    return ['last-port', 'Choose an inclusive range of up to 32 TCP ports.'];
+  }
+  if (!exit) return;
+  if (!payload.exitHost) return ['exit-host', 'Enter the public hostname.'];
+  if (!port(payload.gatewayPort)) return ['gateway-port', 'Enter a TCP port from 1024 to 65535.'];
+  if (!payload.webUpstream && $('#unified-web-upstream').required) return ['web-upstream', 'Enter the existing website origin.'];
+  if (payload.webUpstream) {
+    const origin = URL.parse(payload.webUpstream);
+    if (!origin || !/^https?:\/\/[^/?#\s]+$/.test(payload.webUpstream) || origin.username || origin.password ||
+        origin.hostname.replace(/\.$/, '') === payload.exitHost) return ['web-upstream', 'Enter a separate origin URL without a path, credentials, query or fragment.'];
+    if (origin.protocol === 'http:' && (!/^http:\/\/(?:127\.0\.0\.1|\[::1\]):\d+$/.test(payload.webUpstream) || !port(Number(origin.port)))) {
+      return ['web-upstream', 'Use HTTPS or HTTP on 127.0.0.1 or [::1] with a port from 1024 to 65535.'];
+    }
+  }
+  if ($('#unified-legacy-root').required && !payload.legacyRoot.startsWith('/')) return ['legacy-root', 'Enter the absolute path to the existing controller checkout.'];
+  if (!payload.users.length) return ['exit-users', 'Select at least one user.'];
+}
 function openUnifiedNode() {
+  clearNodeFieldIssue();
   $('#unified-node-form').reset();
+  $('#unified-node-network').open = false;
   const list = $('#unified-exit-users');
   list.querySelectorAll('label').forEach(label => label.remove());
   for (const user of users) {
@@ -440,6 +506,12 @@ $('#add-node').addEventListener('click', () => {
   else addNodeDialog.showModal();
 });
 $('#unified-node-role').addEventListener('change', syncNodeCapabilities);
+$('#unified-exit-ingress').addEventListener('change', syncNodeCapabilities);
+$('#unified-node-fields').addEventListener('input', event => {
+  if (nodeFieldIssue?.field === event.target || nodeFieldIssue?.field.contains(event.target) || event.target.id === 'unified-node-role') {
+    clearNodeFieldIssue();
+  }
+});
 $('#unified-exit-host').addEventListener('input', syncNodeCapabilities);
 $('#unified-node-close').addEventListener('click', () => unifiedNodeDialog.close());
 unifiedNodeDialog.addEventListener('close', () => { $('#unified-node-command').textContent = ''; });
@@ -465,13 +537,16 @@ $('#unified-node-form').addEventListener('submit', async event => {
     users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
   };
   error.textContent = '';
-  if (relay && (payload.lastPort < payload.firstPort || payload.lastPort - payload.firstPort >= 32)) {
-    error.textContent = 'Choose a range of up to 32 TCP ports.'; return;
+  clearNodeFieldIssue();
+  const id = $('#unified-node-id').value.trim();
+  const issue = validateNodeForm(id, payload, relay, exit);
+  if (issue) {
+    showNodeFieldIssue($('#unified-' + (['id', 'address'].includes(issue[0]) ? 'node-' : '') + issue[0]), issue[1]);
+    return;
   }
-  if (exit && !payload.users.length) { error.textContent = 'Select at least one user.'; return; }
   button.disabled = true;
   try {
-    const result = await api.registerNode($('#unified-node-id').value.trim(), payload);
+    const result = await api.registerNode(id, payload);
     if (!unifiedNodeDialog.open) return;
     $('#unified-node-command').textContent = result.command;
     $('#unified-node-title').textContent = 'Node registered';
@@ -479,7 +554,12 @@ $('#unified-node-form').addEventListener('submit', async event => {
     $('#unified-node-install').hidden = false;
     button.hidden = true;
     void refreshNodes();
-  } catch (failure) { error.textContent = failure.message; }
+  } catch (failure) {
+    const field = ['id', 'address'].includes(failure.field) ? 'node-' + failure.field : failure.field;
+    const input = field && document.getElementById('unified-' + field);
+    if (input) showNodeFieldIssue(input, failure.message);
+    else error.textContent = failure.message;
+  }
   finally { button.disabled = false; }
 });
 $('#add-exit').addEventListener('click', () => {
@@ -1579,7 +1659,9 @@ async function editUserRoutes(user) {
   const save = $('#user-routes-save');
   $('#user-routes-title').textContent = 'Allowed routes for ' + user.name;
   $('#user-routes-error').textContent = '';
-  options.innerHTML = '<legend>Selected routes</legend>';
+  const list = $('#user-routes-list');
+  list.replaceChildren();
+  $('#user-routes-lock-hint').hidden = true;
   all.checked = !user.routes;
   all.disabled = save.disabled = true;
   userRoutesDialog.showModal();
@@ -1592,11 +1674,16 @@ async function editUserRoutes(user) {
       field.type = 'checkbox';
       field.value = route.id;
       field.checked = user.routes?.includes(route.id) ?? false;
-      label.append(field, route.label);
-      options.append(label);
+      label.className = 'route-next-option';
+      const name = document.createElement('span');
+      name.textContent = route.label;
+      label.append(field, name);
+      list.append(label);
     }
     all.disabled = save.disabled = false;
     options.disabled = all.checked;
+    $('#user-routes-lock-hint').hidden = !all.checked;
+    updateScrollFade(list);
   } catch {
     if (editingUserRoutes === editor && userRoutesDialog.open) {
       $('#user-routes-error').textContent = 'Could not load the configured routes.';
@@ -1604,8 +1691,11 @@ async function editUserRoutes(user) {
   }
 }
 
+$('#user-routes-list').addEventListener('scroll', event => updateScrollFade(event.currentTarget), { passive: true });
 $('#user-routes-all').addEventListener('change', event => {
   $('#user-routes-options').disabled = event.target.checked;
+  $('#user-routes-lock-hint').hidden = !event.target.checked;
+  updateScrollFade($('#user-routes-list'));
 });
 $('#user-routes-cancel').addEventListener('click', () => userRoutesDialog.close());
 $('#user-routes-form').addEventListener('submit', event => {

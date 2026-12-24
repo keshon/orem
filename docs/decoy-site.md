@@ -2,11 +2,20 @@
 
 ## Native managed exits
 
-In Setup, enter the HTTPS origin of the existing site in the **Existing HTTPS
-frontend** field when registering an exit. Use a distinct origin that serves
-the website, such as a private address or alternate hostname with a valid TLS
-certificate. The public exit hostname must not point back to the OREM frontend
-through this upstream.
+In **Setup → Add → Add node**, choose an exit role. **Exit hostname** is the
+public DNS name for the proxy and website. **Website origin** is where Caddy
+fetches the site. Leave it empty for the default page, or enter one of:
+
+- A distinct HTTPS origin with a valid TLS certificate.
+- An HTTP origin on the exit's loopback interface, for example
+  `http://127.0.0.1:13000` or `http://[::1]:13000`. Select a port from 1024
+  to 65535 outside OREM's listener ports. Bind only the intended web app to
+  the origin port.
+
+Use the origin URL without a path, query, credentials or trailing slash.
+The public hostname remains HTTPS. For loopback origins the app receives
+the public hostname and the forwarded HTTPS scheme. Avoid pointing the
+origin at the public ingress or an endpoint that forwards back into OREM.
 
 The public Caddy listener and REALITY fallback serve that origin. Trojan and
 Hysteria 2 use the same site through a loopback-only HTTP listener at
@@ -15,8 +24,8 @@ paths. Existing relay listeners pass traffic transparently to the exit.
 
 For an enrolled exit, keep its existing registration and state. If
 `webUpstream` is missing, back up its private
-`/opt/orem/nodes/<id>/registration.json`, set that field to the existing
-HTTPS origin on the exit, and restart `orem-node-<id>.service` after updating
+`/opt/orem/nodes/<id>/registration.json`, set that field to the
+website origin on the exit, and restart `orem-node-<id>.service` after updating
 the agent [release](exit-nodes.md#update-enrolled-nodes). Use the same registration file for subsequent upgrades.
 If the site becomes unavailable, restore the previous registration and restart
 the service.
@@ -24,6 +33,28 @@ the service.
 Verify the public website and ordinary HTTPS requests on the REALITY and Trojan
 ports. An HTTP/3-capable client can verify the Hysteria masquerade. Verify that
 the same fallback ports reject proxy CONNECT and private management paths.
+
+### Reuse the site's public hostname with Traefik
+
+Update the controller and use an enrollment image from a release that supports
+loopback HTTP origins before registering the exit. Check that Traefik already
+has a watched file-provider directory, as described in
+[Existing Traefik](exit-nodes.md#existing-traefik).
+
+1. Confirm the site container's HTTP port. Back up its Compose file and existing
+   Traefik router configuration. Keep the existing public HTTPS router available
+   for rollback.
+2. Add a loopback-only port mapping to the existing website service, for example
+   `127.0.0.1:13000:3000`. Recreate only that service and verify the site locally
+   with `curl -fsS -H 'Host: site.example.com' http://127.0.0.1:13000/`.
+3. Register the exit with the site's current hostname, **Existing Traefik** and
+   the loopback origin URL. Run the generated command on the exit in a
+   maintenance window. The installer publishes a Traefik TCP passthrough
+   router for that hostname so Caddy can handle the site and proxy on TCP 443.
+4. Verify the public site, then add and test a route in Setup. If switching fails,
+   stop the new node service and move only its `orem-<id>.toml` file out of
+   Traefik's watched directory. Verify that the previous router serves the site
+   again. Keep the node's registration and state for a retry.
 
 ## Compose exits
 

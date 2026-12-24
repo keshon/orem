@@ -37,7 +37,10 @@ and **Fit** to show the whole graph. Select a node to open its details and
 routes. Select **Users** to see all configured paths. The node drawer also
 shows registered exits with no route and their policy status.
 On native managed nodes, use **Add → Add node** to register a host and copy its
-installation command. Use **Add → Add route** to choose an ordered set of relays and
+installation command. Choose a role first, then configure the public hostname
+and website origin for exits. Expand **Network ports** to change defaults.
+See [reusing a website on the exit hostname](decoy-site.md#reuse-the-sites-public-hostname-with-traefik).
+Use **Add → Add route** to choose an ordered set of relays and
 the destination exit. Select all protocols to publish Naive Proxy, VLESS with
 REALITY, Trojan and Hysteria 2 together. Setup checks the public profiles before
 adding the route to subscriptions. Use **Reconfigure path** to verify a
@@ -84,9 +87,10 @@ The graph shows saved configuration. Managed exits accept direct routes.
 Relay paths terminate at the stack exit.
 
 
-### Short node IDs
+### Short node IDs and route codes
 
-Open a relay or exit in Setup and choose **Edit node**. The optional **ID**
+Registration ID identifies the installed node and its service. To change how a
+node appears in the panel, open it in Setup and choose **Edit node → Display name**. The optional **Route code**
 accepts 2–12 letters or digits and must be unique. A relay uses the same ID for
 all its listener ports at one IP. Setup shows the ID beside the node name on
 the canvas and in the details drawer.

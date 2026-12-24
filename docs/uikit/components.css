@@ -158,9 +158,9 @@
 @media (hover: hover) {
   .bm-tip:hover::after { opacity: 1; }
 }
-.bm-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; padding: 0; border: 1px solid var(--bm-border); border-radius: 12px; background: var(--bm-surface); color: var(--bm-text); box-shadow: var(--bm-shadow); }
+.bm-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; padding: var(--bm-dialog-scroll-inset) 0; border: 1px solid var(--bm-border); border-radius: 12px; background: var(--bm-surface); color: var(--bm-text); box-shadow: var(--bm-shadow); }
 .bm-dialog::backdrop { background: rgba(8,10,14,.55); }
-.bm-dialog form { padding: 20px; }
+.bm-dialog form { padding: 12px 20px; }
 .bm-dialog h2 { margin: 0 0 4px; font-size: 16px; }
 .bm-dialog p { margin: 0 0 14px; color: var(--bm-muted); }
 .bm-dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }

@@ -6,9 +6,9 @@
 <title>Big M UI</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232459e6'/%3E%3Cpath d='M8 23V11l8 8 8-8v12' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='8' cy='23' r='2' fill='%23fff'/%3E%3Ccircle cx='16' cy='19' r='2' fill='%23fff'/%3E%3Ccircle cx='24' cy='23' r='2' fill='%23fff'/%3E%3C/svg%3E">
 <script src="theme-init.js"></script>
-<link rel="stylesheet" href="tokens.css?v=shared-scrollbars">
+<link rel="stylesheet" href="tokens.css?v=dialog-layout">
 <link rel="stylesheet" href="base.css">
-<link rel="stylesheet" href="components.css?v=button-colors">
+<link rel="stylesheet" href="components.css?v=dialog-layout">
 <link rel="stylesheet" href="patterns.css?v=identity-cards">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
 <style>
@@ -423,7 +423,7 @@ body { --bm-max: none; }
 
 <footer class="bm-sitefoot"><div class="bm-in"><span>Big M UI — shared design system</span><nav><span>v0.1.0</span></nav></div></footer>
 
-<dialog class="bm-dialog" id="shareDlg" aria-labelledby="shName"><div class="bm-share">
+<dialog class="bm-dialog" id="shareDlg" aria-labelledby="shName"><div class="bm-dialog-scroll bm-scroll"><div class="bm-share">
   <div class="bm-share-head">
     <div class="bm-who"><span class="bm-av" id="shAv"></span><div><b id="shName"></b><div class="bm-hint">Scan with a Naive client to import</div></div></div>
     <button class="bm-icon-btn" id="shClose" aria-label="Close"><i data-icon="x"></i></button>
@@ -433,9 +433,9 @@ body { --bm-max: none; }
   <div class="bm-codebox"><code id="shLink"></code><button class="bm-btn bm-sm" id="shCopy" aria-live="polite"><i data-icon="copy"></i>Copy</button></div>
   <div class="bm-alert bm-warn"><i data-icon="lock"></i><div><b>Contains the password</b><span>Share this QR code privately.</span></div></div>
   <div class="bm-dlg-foot" style="margin-top:0"><button class="bm-btn" id="shDl"><i data-icon="download"></i>Download PNG</button><button class="bm-btn bm-primary" id="shDone">Done</button></div>
-</div></dialog>
+</div></div></dialog>
 
-<script src="kit.js"></script>
+<script src="kit.js?v=dialog-layout"></script>
 <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js"></script>
 <script src="../../apps/internal/panel/web/scripts/qrcode.js"></script>
 <script>

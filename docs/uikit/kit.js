@@ -142,9 +142,9 @@
     dlg.className = 'bm-dialog';
     const id = 'bm-ask-' + (++uid);
     dlg.innerHTML =
-      '<form novalidate><h2></h2>' + (o.desc ? '<p></p>' : '') +
+      '<div class="bm-dialog-scroll bm-scroll"><form novalidate><h2></h2>' + (o.desc ? '<p></p>' : '') +
       (o.field ? '<div class="bm-field"><label for="' + id + '"></label><input id="' + id + '" class="bm-input" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="' + (o.maxlength || 64) + '"></div><div class="bm-err" role="alert"></div>' : '') +
-      '<div class="bm-dlg-foot"><button type="button" class="bm-btn" data-cancel></button><button type="submit" class="bm-btn bm-' + (o.danger ? 'danger' : 'primary') + '"></button></div></form>';
+      '<div class="bm-dlg-foot"><button type="button" class="bm-btn" data-cancel></button><button type="submit" class="bm-btn bm-' + (o.danger ? 'danger' : 'primary') + '"></button></div></form></div>';
     dlg.querySelector('h2').textContent = o.title || '';
     if (o.desc) dlg.querySelector('p').textContent = o.desc;
     const input = dlg.querySelector('input'), err = dlg.querySelector('.bm-err');

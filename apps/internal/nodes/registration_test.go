@@ -38,3 +38,36 @@ func TestFreshExitRegistration(t *testing.T) {
 		})
 	}
 }
+
+func TestWebsiteOrigin(t *testing.T) {
+	registration := Registration{ExitHost: "exit.example.com", GatewayPort: 17442, FirstPort: 29443, LastPort: 29450}
+	for _, test := range []struct {
+		origin string
+		valid  bool
+	}{
+		{"", true},
+		{"https://origin.example.com:8444", true},
+		{"http://127.0.0.1:13000", true},
+		{"http://[::1]:13000", true},
+		{"http://localhost:13000", false},
+		{"http://192.168.1.10:13000", false},
+		{"http://127.0.0.1", false},
+		{"http://127.0.0.1:65536", false},
+		{"http://127.0.0.1:80", false},
+		{"http://127.0.0.1:9446", false},
+		{"http://127.0.0.1:17442", false},
+		{"http://127.0.0.1:29444", false},
+		{"http://127.0.0.1:13000/path", false},
+		{"http://127.0.0.1:13000?", false},
+		{"http://user@127.0.0.1:13000", false},
+		{"https://EXIT.example.com.", false},
+	} {
+		t.Run(test.origin, func(t *testing.T) {
+			r := registration
+			r.WebUpstream = test.origin
+			if err := r.ValidateWebUpstream(); (err == nil) != test.valid {
+				t.Fatalf("valid = %v, got %v", test.valid, err)
+			}
+		})
+	}
+}

@@ -90,4 +90,22 @@ func TestManagedExitACMEConfig(t *testing.T) {
 		}
 		validate(t)
 	}
+	runtime.registration.WebUpstream = "http://127.0.0.1:13000"
+	if err := runtime.writeConfigs(dir); err != nil {
+		t.Fatal(err)
+	}
+	caddy, err = os.ReadFile(filepath.Join(dir, "Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := string(caddy)
+	if strings.Count(config, `reverse_proxy "http://127.0.0.1:13000"`) != 1 ||
+		strings.Count(config, "import exit_web") != 2 || strings.Contains(config, "tls_server_name") ||
+		!strings.Contains(config, `header_up Host "exit.example.com"`) ||
+		!strings.Contains(config, "header_up X-Forwarded-Proto https") ||
+		!strings.Contains(config, "header_up -Proxy-Authorization") {
+		t.Fatal("local HTTP origin must share the website handler, keep the public host and omit outbound TLS")
+	}
+	validate(t)
+
 }

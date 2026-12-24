@@ -6,9 +6,9 @@
 <title>Setup · two exits · OREM UI kit</title>
 <script src="./theme-init.js"></script>
 <script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";</script>
-<link rel="stylesheet" href="./tokens.css?v=shared-scrollbars">
+<link rel="stylesheet" href="./tokens.css?v=dialog-layout">
 <link rel="stylesheet" href="./base.css">
-<link rel="stylesheet" href="./components.css?v=button-colors">
+<link rel="stylesheet" href="./components.css?v=dialog-layout">
 <style>
 body { background: var(--bm-bg); color: var(--bm-text); }
 .bm-page { --bm-max: 1180px; }
@@ -127,7 +127,7 @@ document.querySelector('.topology').addEventListener('click', async event => {
   }
 });
 </script>
-<script src="./kit.js"></script>
+<script src="./kit.js?v=dialog-layout"></script>
 <script>
 if (document.documentElement.hasAttribute('data-embed') && window.parent !== window) {
   const parentOrigin = location.protocol === 'file:' ? '*' : location.origin;

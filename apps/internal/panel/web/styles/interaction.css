@@ -31,3 +31,10 @@
 @media (forced-colors: active) {
   :is(.bm-scroll, dialog) { scrollbar-color: auto; }
 }
+
+dialog { --bm-dialog-scroll-inset: 8px; }
+.bm-dialog-scroll {
+  max-height: calc(100dvh - 34px - 2 * var(--bm-dialog-scroll-inset));
+  overflow: auto;
+  overscroll-behavior: contain;
+}

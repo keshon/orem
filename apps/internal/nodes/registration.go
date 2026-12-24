@@ -82,11 +82,8 @@ func (r Registration) Validate() error {
 	} else if r.GatewayName != "" || r.PublicGateway.IsValid() {
 		return errors.New("legacy gateway settings require a legacy master import")
 	}
-	if r.WebUpstream != "" {
-		upstream, err := url.Parse(r.WebUpstream)
-		if err != nil || r.ExitHost == "" || upstream.Hostname() == "" || upstream.Scheme != "https" || upstream.User != nil || upstream.Path != "" || upstream.RawQuery != "" || upstream.Fragment != "" || upstream.Hostname() == r.ExitHost || strings.ContainsAny(r.WebUpstream, "\r\n\t\"{}") {
-			return errors.New("web upstream must be a distinct HTTPS frontend")
-		}
+	if err := r.ValidateWebUpstream(); err != nil {
+		return err
 	}
 	if r.ExitHost != "" {
 		if r.GatewayPort == 0 || !ValidHost(r.ExitHost) {
@@ -110,6 +107,32 @@ func (r Registration) Validate() error {
 	}
 	if r.FirstPort == 0 && r.GatewayPort == 0 {
 		return errors.New("select at least one node capability")
+	}
+	return nil
+}
+
+// ValidateWebUpstream accepts a distinct HTTPS origin or a local HTTP web server.
+func (r Registration) ValidateWebUpstream() error {
+	if r.WebUpstream == "" {
+		return nil
+	}
+	u, err := url.Parse(r.WebUpstream)
+	if err != nil || r.ExitHost == "" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.ForceQuery || u.RawQuery != "" || strings.ContainsAny(r.WebUpstream, "#\r\n\t\"{}") || strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), r.ExitHost) {
+		return errors.New("enter an origin URL without a path, credentials, query or fragment; use a different address from the exit hostname")
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	if u.Scheme != "http" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") || err != nil || port < 1024 {
+		return errors.New("use HTTPS or HTTP on 127.0.0.1 or [::1] with a port from 1024 to 65535")
+	}
+	switch port {
+	case 1080, 8081, 8082, 9444, 9445, 9446, 28480, 28443:
+		return errors.New("choose a website port outside OREM's reserved ports")
+	}
+	if port == uint64(r.GatewayPort) || r.FirstPort != 0 && port >= uint64(r.FirstPort) && port <= uint64(r.LastPort) {
+		return errors.New("the website port overlaps a node listener")
 	}
 	return nil
 }

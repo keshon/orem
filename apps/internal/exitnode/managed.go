@@ -289,18 +289,19 @@ func (m *Managed) writeConfigs(dir string) error {
 		if net.ParseIP(name) != nil {
 			name = r.ExitHost
 		}
+		transport := ""
+		if upstream.Scheme == "https" {
+			transport = fmt.Sprintf("\n   transport http {\n    tls_server_name %q\n   }", name)
+		}
 		web = fmt.Sprintf(`@web not method CONNECT
  handle @web {
   reverse_proxy %q {
    header_up Host %q
    header_up X-Forwarded-Host %q
    header_up X-Forwarded-Proto https
-   header_up -Proxy-Authorization
-   transport http {
-    tls_server_name %q
-   }
+   header_up -Proxy-Authorization%s
   }
- }`, r.WebUpstream, name, r.ExitHost, name)
+ }`, r.WebUpstream, name, r.ExitHost, transport)
 	}
 	caddy := fmt.Sprintf(`{
  admin off

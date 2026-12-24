@@ -64,8 +64,28 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&input)
-	if err != nil || decoder.Decode(new(any)) != io.EOF || !nodes.ValidID(id) || !input.Address.Is4() || input.Address.IsUnspecified() || input.Address.IsMulticast() || links.Pool.Contains(input.Address) || input.LinkPort < 1024 || p.enrollment == nil || p.exits.publicHost == "" {
-		http.Error(w, "Invalid node address, ID or private link settings.", http.StatusBadRequest)
+	fieldError := func(field, message string) {
+		w.Header().Set("X-OREM-Field", field)
+		http.Error(w, message, http.StatusBadRequest)
+	}
+	switch {
+	case err != nil || decoder.Decode(new(any)) != io.EOF || p.enrollment == nil || p.exits.publicHost == "":
+		http.Error(w, "Invalid node registration request or enrollment is unavailable.", http.StatusBadRequest)
+		return
+	case !nodes.ValidID(id):
+		fieldError("id", "Use a lowercase letter followed by lowercase letters, digits or hyphens. Local and direct are reserved.")
+		return
+	case !input.Address.Is4() || input.Address.IsUnspecified() || input.Address.IsMulticast() || links.Pool.Contains(input.Address):
+		fieldError("address", "Enter an IPv4 address outside OREM's private link range.")
+		return
+	case input.LinkPort < 1024:
+		fieldError("link-port", "Enter a UDP port from 1024 to 65535.")
+		return
+	case input.ExitHost != "" && !nodes.ValidHost(input.ExitHost):
+		fieldError("exit-host", "Enter a valid DNS hostname for this exit.")
+		return
+	case input.GatewayPort != 0 && len(input.Users) == 0:
+		fieldError("exit-users", "Select at least one user.")
 		return
 	}
 	// Validate all installer settings before issuing the one-time registration response.
@@ -85,9 +105,16 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		registration.GatewayName = input.GatewayName
 		registration.PublicGateway = input.Address
 	}
-	err = registration.Validate()
-	if err != nil || input.GatewayPort != 0 && len(input.Users) == 0 || input.GatewayPort == 0 && len(input.Users) != 0 {
-		http.Error(w, "Choose valid capabilities and exit users.", http.StatusBadRequest)
+	if err = registration.ValidateWebUpstream(); err != nil {
+		fieldError("web-upstream", err.Error())
+		return
+	}
+	if err = registration.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if input.GatewayPort == 0 && len(input.Users) != 0 {
+		fieldError("exit-users", "Only exits can grant user access.")
 		return
 	}
 	p.exits.mu.Lock()
@@ -105,6 +132,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, status := range statuses {
 				if status.ID != id && status.ExitHost == input.ExitHost {
+					w.Header().Set("X-OREM-Field", "exit-host")
 					http.Error(w, "This exit hostname is already registered.", http.StatusConflict)
 					return
 				}
@@ -117,6 +145,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		}
 		record.Logins = usernamesForExit(string(rows), input.Users)
 		if len(record.Logins) != len(input.Users) {
+			w.Header().Set("X-OREM-Field", "exit-users")
 			http.Error(w, "Unknown or duplicate user.", http.StatusBadRequest)
 			return
 		}
@@ -156,6 +185,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	} else if err == nil {
 		node := previous.Node
 		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.ExitHost != input.ExitHost || node.ExitHost != "" && (node.ExitStateDir != input.StateDir || node.ExitTLSDir != input.TLSDir || node.Ingress != input.Ingress || node.WebUpstream != input.WebUpstream || node.LegacyRoot != input.LegacyRoot || node.GatewayName != input.GatewayName) || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
+			w.Header().Set("X-OREM-Field", "id")
 			http.Error(w, "This node ID is already registered.", http.StatusConflict)
 			return
 		}

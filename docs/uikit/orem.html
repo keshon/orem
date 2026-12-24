@@ -10,7 +10,7 @@
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=shared-scrollbars">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=route-checkboxes">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=shared-scrollbars">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
@@ -18,7 +18,7 @@
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=node-ids-and-updates" defer></script>
 <script src="../../apps/internal/panel/web/scripts/qrcode.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=grouped-dropdown-gap" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=route-checkboxes" defer></script>
 </head>
 <body>
 
@@ -207,7 +207,7 @@
   </nav>
 </div></footer>
 
-<dialog id="upgrade-dialog" aria-labelledby="upgrade-title">
+<dialog id="upgrade-dialog" aria-labelledby="upgrade-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="upgrade-form">
     <h2 id="upgrade-title">Update nodes</h2>
     <p id="upgrade-progress" role="status"></p>
@@ -223,16 +223,16 @@
       <button class="btn primary" type="submit" id="upgrade-submit">Start update</button>
     </div>
   </form>
-</dialog>
+</div></dialog>
 
-<dialog id="node-edit-dialog" aria-labelledby="node-edit-title">
+<dialog id="node-edit-dialog" aria-labelledby="node-edit-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="node-edit-form" novalidate>
     <h2 id="node-edit-title">Edit node</h2>
     <div class="route-form-fields node-edit-fields">
-      <label for="node-edit-name">Node name
+      <label for="node-edit-name">Display name
         <input id="node-edit-name" maxlength="48" autocomplete="off" required>
       </label>
-      <label for="node-edit-code">ID
+      <label for="node-edit-code">Route code
         <input id="node-edit-code" placeholder="Optional" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="node-edit-hint node-edit-error">
       </label>
     </div>
@@ -243,8 +243,8 @@
       <button class="btn primary" type="submit" id="node-edit-save">Save</button>
     </div>
   </form>
-</dialog>
-<dialog id="dlg" aria-labelledby="dlgTitle"><form method="dialog" id="dlgForm" novalidate>
+</div></dialog>
+<dialog id="dlg" aria-labelledby="dlgTitle"><div class="bm-dialog-scroll bm-scroll"><form method="dialog" id="dlgForm" novalidate>
   <h2 id="dlgTitle"></h2><p id="dlgDesc"></p>
   <div id="dlgField"><label for="dlgInput" id="dlgLabel">Username</label>
     <input id="dlgInput" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></div>
@@ -253,8 +253,8 @@
     <button class="btn" type="button" id="dlgCancel">Cancel</button>
     <button class="btn primary" type="submit" id="dlgOk"></button>
   </div>
-</form></dialog>
-<dialog id="exit-route-dialog" aria-labelledby="exit-route-title">
+</form></div></dialog>
+<dialog id="exit-route-dialog" aria-labelledby="exit-route-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="exit-route-form">
     <h2 id="exit-route-title">Add direct route</h2>
     <div class="route-form-fields">
@@ -268,30 +268,43 @@
       <button class="btn primary" type="submit">Add route</button>
     </div>
   </form>
-</dialog>
-<dialog id="unified-node-dialog" aria-labelledby="unified-node-title">
-  <form id="unified-node-form">
+</div></dialog>
+<dialog id="unified-node-dialog" aria-labelledby="unified-node-title"><div class="bm-dialog-scroll bm-scroll">
+  <form id="unified-node-form" novalidate>
     <h2 id="unified-node-title">Add node</h2>
-    <div id="unified-node-fields" class="route-form-fields">
-      <label>Node ID<input id="unified-node-id" required maxlength="32" pattern="[a-z][a-z0-9-]*" autocomplete="off"></label>
-      <label>Public IPv4 address<input id="unified-node-address" required placeholder="192.0.2.10" autocomplete="off"></label>
-      <label>Capabilities<select id="unified-node-role"><option value="relay">Relay</option><option value="exit">Exit</option><option value="both">Relay and exit</option></select></label>
-      <label>Private link UDP port<input id="unified-link-port" type="number" min="1024" max="65535" value="29546" required></label>
-      <div id="unified-relay-fields" class="route-form-fields">
-        <label>First TCP port<input id="unified-first-port" type="number" min="1024" max="65535" value="29443" required></label>
-        <label>Last TCP port<input id="unified-last-port" type="number" min="1024" max="65535" value="29450" required></label>
-      </div>
-      <div id="unified-exit-fields" class="route-form-fields" hidden>
-        <label>Exit hostname<input id="unified-exit-host" placeholder="exit.example.com" autocomplete="off"></label>
-        <label>Ingress<select id="unified-exit-ingress"><option value="">Dedicated Caddy</option><option value="traefik">Existing Traefik</option></select></label>
-        <label>Existing HTTPS frontend<input id="unified-web-upstream" type="url" placeholder="https://192.168.1.10" autocomplete="off"></label>
-        <div id="unified-master-fields" class="route-form-fields" hidden>
-          <label>Legacy stack directory<input id="unified-legacy-root" placeholder="/opt/orem-old" autocomplete="off"></label>
+    <div id="unified-node-fields" class="route-form-fields node-registration">
+      <section class="route-form-fields" aria-labelledby="node-host-heading">
+        <h3 id="node-host-heading">Node</h3>
+        <label>Role<select id="unified-node-role"><option value="relay">Relay</option><option value="exit">Exit</option><option value="both">Relay and exit</option></select></label>
+        <div class="node-field-pair route-form-fields">
+          <label>Registration ID<input id="unified-node-id" required maxlength="32" placeholder="netcup-exit" autocomplete="off"><span class="heading-note">Used by the installer and node service.</span></label>
+          <label>Public IPv4 address<input id="unified-node-address" required placeholder="192.0.2.10" autocomplete="off"></label>
         </div>
-        <label>Exit relay gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
-        <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="unified-exit-users"></div></fieldset>
-        <p class="heading-note">Point the hostname to this VPS. The installer provisions the exit engine, TLS certificates and gateway. Dedicated mode requires free ports 80 and 443. Traefik mode reuses its watched file provider.</p>
-      </div>
+      </section>
+      <section id="unified-exit-fields" class="route-form-fields" aria-labelledby="node-exit-heading" hidden>
+        <h3 id="node-exit-heading">Public website and proxy</h3>
+        <label>Exit hostname<input id="unified-exit-host" placeholder="exit.example.com" autocomplete="off">
+          <span class="heading-note">Point this hostname to the VPS. Clients use it to connect.</span></label>
+        <label>Ingress<select id="unified-exit-ingress" aria-describedby="unified-ingress-hint"><option value="">Dedicated Caddy</option><option value="traefik">Existing Traefik</option></select>
+          <span class="heading-note" id="unified-ingress-hint"></span></label>
+        <label>Website origin<input id="unified-web-upstream" type="url" placeholder="http://127.0.0.1:13000" autocomplete="off" aria-describedby="unified-web-hint">
+          <span class="heading-note" id="unified-web-hint"></span></label>
+        <div id="unified-master-fields" class="route-form-fields" hidden>
+          <label>Existing controller directory<input id="unified-legacy-root" placeholder="/opt/orem/controller" autocomplete="off"></label>
+        </div>
+        <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="unified-exit-users" tabindex="-1"></div></fieldset>
+      </section>
+      <details class="node-network" id="unified-node-network">
+        <summary>Network ports</summary>
+        <div class="route-form-fields">
+          <label>Private link UDP port<input id="unified-link-port" type="number" min="1024" max="65535" value="29546" required></label>
+          <div id="unified-relay-fields" class="node-field-pair route-form-fields">
+            <label>First relay TCP port<input id="unified-first-port" type="number" min="1024" max="65535" value="29443" required></label>
+            <label>Last relay TCP port<input id="unified-last-port" type="number" min="1024" max="65535" value="29450" required></label>
+          </div>
+          <label id="unified-gateway-field">Private exit gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
+        </div>
+      </details>
     </div>
     <div id="unified-node-install" class="route-review" hidden>
       <p>Run as root on the node. Allow the selected UDP port between nodes and the selected public entry ports.</p>
@@ -305,8 +318,8 @@
       <button class="btn primary" id="unified-node-register" type="submit">Register node</button>
     </div>
   </form>
-</dialog>
-<dialog id="add-node-dialog" aria-labelledby="add-node-title">
+</div></dialog>
+<dialog id="add-node-dialog" aria-labelledby="add-node-title"><div class="bm-dialog-scroll bm-scroll">
   <form method="dialog">
     <h2 id="add-node-title">Add node</h2>
     <div class="node-choices">
@@ -325,8 +338,8 @@
     </div>
     <div class="dlg-foot"><button class="btn">Cancel</button></div>
   </form>
-</dialog>
-<dialog id="exit-dialog" aria-labelledby="exit-title">
+</div></dialog>
+<dialog id="exit-dialog" aria-labelledby="exit-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="exit-form">
     <h2 id="exit-title">Add exit</h2>
     <p id="exit-description">Choose which users can connect through this exit.</p>
@@ -369,13 +382,13 @@
       <button class="btn primary" type="submit" id="exit-register">Register exit</button>
     </div>
   </form>
-</dialog>
-<dialog id="relay-node-dialog" aria-labelledby="relay-node-title">
+</div></dialog>
+<dialog id="relay-node-dialog" aria-labelledby="relay-node-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="relay-node-form">
     <h2 id="relay-node-title">Register relay</h2>
     <p id="relay-node-route"></p>
     <div id="relay-node-fields" class="route-form-fields">
-      <label>Node ID<input id="relay-node-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*"></label>
+      <label>Registration ID<input id="relay-node-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*"></label>
       <label>Current upstream<input id="relay-node-upstream" required placeholder="exit.example.com:17442" autocomplete="off"></label>
       <div id="managed-relay-fields" class="route-form-fields" hidden>
         <label>Public IPv4 address<input id="managed-relay-address" autocomplete="off" placeholder="192.0.2.10"></label>
@@ -396,8 +409,8 @@
       <button class="btn primary" type="submit" id="relay-node-register">Register relay</button>
     </div>
   </form>
-</dialog>
-<dialog id="reconnect-dialog" aria-labelledby="reconnect-title">
+</div></dialog>
+<dialog id="reconnect-dialog" aria-labelledby="reconnect-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="reconnect-form" method="dialog">
     <h2 id="reconnect-title">Reconnect relay</h2>
     <p id="reconnect-description"></p>
@@ -418,9 +431,9 @@
       <button id="reconnect-submit" class="btn primary" type="submit">Review</button>
     </div>
   </form>
-</dialog>
+</div></dialog>
 
-<dialog id="route-dialog" aria-labelledby="route-title">
+<dialog id="route-dialog" aria-labelledby="route-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="route-form" novalidate>
     <h2 id="route-title"></h2>
     <p id="route-description"></p>
@@ -457,9 +470,9 @@
     </div>
   </form>
   <div class="toast show" popover="manual" role="status" data-relay-toast></div>
-</dialog>
+</div></dialog>
 
-<dialog id="share-dialog" class="bm-scroll" aria-labelledby="share-title">
+<dialog id="share-dialog" class="bm-scroll" aria-labelledby="share-title"><div class="bm-dialog-scroll bm-scroll">
   <div class="share-panel">
     <header class="share-head">
       <div class="who">
@@ -498,27 +511,31 @@
       <button class="btn primary" type="button" id="share-done">Done</button>
     </div>
   </div>
-</dialog>
-<dialog id="link-dialog" aria-labelledby="link-title"><form method="dialog">
+</div></dialog>
+<dialog id="link-dialog" aria-labelledby="link-title"><div class="bm-dialog-scroll bm-scroll"><form method="dialog">
   <h2 id="link-title">Copy this link</h2>
   <p>Automatic copying is unavailable. Copy the selected link.</p>
   <textarea id="link-value" aria-label="Profile link" rows="4" readonly></textarea>
   <div class="dlg-foot"><button class="btn">Done</button></div>
-</form></dialog>
+</form></div></dialog>
 <div class="toast" id="toast" role="status"></div>
-<dialog id="user-routes-dialog" aria-labelledby="user-routes-title">
+<dialog id="user-routes-dialog" aria-labelledby="user-routes-title"><div class="bm-dialog-scroll bm-scroll">
   <form id="user-routes-form">
     <h2 id="user-routes-title">Allowed routes</h2>
     <p>Changes apply to new connections and to the next subscription refresh.</p>
-    <label><input type="checkbox" id="user-routes-all"> Allow all configured routes, including future routes</label>
-    <fieldset id="user-routes-options" class="bm-scroll"><legend>Selected routes</legend></fieldset>
+    <label class="route-next-option"><input type="checkbox" id="user-routes-all"><span>Allow all configured routes, including future routes</span></label>
+    <fieldset id="user-routes-options" class="route-next">
+      <legend>Selected routes</legend>
+      <p class="route-next-hint" id="user-routes-lock-hint" hidden>Turn off “Allow all configured routes” to select individual routes.</p>
+      <div id="user-routes-list" class="route-next-options bm-scroll bm-scroll-fade"></div>
+    </fieldset>
     <p id="user-routes-error" role="alert"></p>
     <div class="dlg-foot">
       <button class="btn" type="button" id="user-routes-cancel">Cancel</button>
       <button class="btn primary" type="submit" id="user-routes-save">Save routes</button>
     </div>
   </form>
-</dialog>
+</div></dialog>
 
 
 <template id="preview-not-found">
