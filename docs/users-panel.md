@@ -181,3 +181,15 @@ Add `&layout=parallel` for parallel entries or `&naming=three-hop` for node ID
 examples. The catalog also has separate reconnection, large graph and two-exit
 studies. Most changes reset on refresh; the node ID example keeps its sample
 IDs in session storage.
+
+## Subscription protocols
+
+Toggle the protocol chips in each user's row to choose which profiles their
+subscription includes. Changes appear on the next subscription refresh.
+Existing accounts include every protocol by default. Previously imported
+profiles remain usable. This setting filters the feed only.
+On mobile the chips appear below the user's name, with traffic next to the name
+and the account menu beside the status switch. At intermediate widths the
+creation date moves below the name. Preferences are stored in
+`.state/subscription-protocols/`, keyed by the stable account login, and are
+included in controller backups.

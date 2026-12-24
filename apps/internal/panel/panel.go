@@ -139,6 +139,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /session", p.signIn)
 	mux.HandleFunc("POST /logout", p.signOut)
 	mux.HandleFunc("GET /details", p.details)
+	mux.HandleFunc("POST /users/{name}/subscription-protocol", p.subscriptionProtocol)
 	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("GET /setup/health", p.healthStatus)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
@@ -272,11 +273,12 @@ func (p *panel) availableUserRoutes(w http.ResponseWriter, r *http.Request) {
 
 func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 	type user struct {
-		Name         string   `json:"name"`
-		Enabled      bool     `json:"enabled"`
-		Created      string   `json:"created,omitempty"`
-		Routes       []string `json:"routes,omitempty"`
-		TrafficBytes *uint64  `json:"trafficBytes,omitempty"`
+		Name                          string   `json:"name"`
+		DisabledSubscriptionProtocols []string `json:"disabledSubscriptionProtocols"`
+		Enabled                       bool     `json:"enabled"`
+		Created                       string   `json:"created,omitempty"`
+		Routes                        []string `json:"routes,omitempty"`
+		TrafficBytes                  *uint64  `json:"trafficBytes,omitempty"`
 	}
 	stack, err := stackstate.Read(p.root)
 	if err != nil {
@@ -293,6 +295,11 @@ func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 	users := make([]user, 0, len(stack.Accounts))
 	for _, a := range stack.Accounts {
 		record := user{Name: a.Name, Enabled: a.Enabled(), Created: a.Created}
+		record.DisabledSubscriptionProtocols, err = p.subscriptionPreferences(a.Login)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
 		if total, ok := traffic[a.Login]; ok {
 			record.TrafficBytes = &total
 		}

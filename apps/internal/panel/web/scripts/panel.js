@@ -85,6 +85,7 @@ const P = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h3M21 17v4"/>',
   download: '<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>',
+  moreVertical: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
@@ -1546,14 +1547,16 @@ function render() {
 
   $('#rows').innerHTML = list.map(u => `
     <tr class="${u.enabled ? '' : 'off'}" data-name="${esc(u.name)}">
-      <td><div class="who"><span class="av">${esc(display.user(u.name)[0])}</span><span class="nm">${esc(display.user(u.name))}</span>${!streamerMode && u.trafficBytes !== undefined ? `<span class="user-traffic" title="Traffic recorded by managed exits">${esc(formatTraffic(u.trafficBytes))}</span>` : ''}</div></td>
-      <td class="col-created mono">${esc(streamerMode ? '—' : u.created || '\u2014')}</td>
+      <td><div class="who"><span class="av">${esc(display.user(u.name)[0])}</span><span class="nm">${esc(display.user(u.name))}</span>${!streamerMode && u.trafficBytes !== undefined ? `<span class="mobile-traffic" title="Traffic recorded by managed exits">${esc(formatTraffic(u.trafficBytes))}</span>` : ''}<span class="user-date">${esc(streamerMode ? '—' : u.created || '—')}</span></div></td>
+      <td class="col-created">${esc(streamerMode ? '—' : u.created || '\u2014')}</td>
+      <td class="col-traffic">${esc(!streamerMode && u.trafficBytes !== undefined ? formatTraffic(u.trafficBytes) : '—')}</td>
+      <td class="col-protocols"><div class="protocol-chips">${subscriptionChips(u)}</div></td>
       <td class="col-status"><span class="state">
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
       <td class="r"><span class="acts">
         <button class="btn sm share-btn" data-act="share" aria-haspopup="dialog" aria-label="Share connection for ${esc(u.name)}" ${u.enabled && !busy && !streamerMode ? '' : 'disabled'}>${icon('qr')}<span>Share</span></button>
-        <button class="icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu" ${busy ? 'disabled' : ''}>${icon('more')}</button>
+        <button class="icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu" ${busy ? 'disabled' : ''}>${icon('moreVertical')}</button>
       </span></td>
     </tr>`).join('');
 
@@ -2215,3 +2218,17 @@ setInterval(async () => {
 upgradeDialog.addEventListener('close', () => { if (signedIn && setupConfig) void refreshNodes(); });
 
 loadPanel();
+
+function subscriptionChips(user) {
+ return [['naive+https','Naive'],['vless','VLESS'],['trojan','Trojan'],['hysteria2','Hysteria 2']].map(([protocol,label]) => `<button type="button" class="protocol-chip" data-protocol="${protocol}" aria-label="${label} in subscription for ${esc(user.name)}" aria-pressed="${!(user.disabledSubscriptionProtocols ?? []).includes(protocol)}" ${busy ? 'disabled' : ''}>${label}</button>`).join('');
+}
+$('#rows').addEventListener('click',async event => {
+ const button=event.target.closest('[data-protocol]');
+ if (!button) return;
+ const user=users.find(user=>user.name===button.closest('tr').dataset.name);
+ button.disabled=true;
+ try {
+ user.disabledSubscriptionProtocols=await request('users/'+encodeURIComponent(user.name)+'/subscription-protocol',{protocol:button.dataset.protocol,enabled:button.getAttribute('aria-pressed')!=='true'});
+ render();
+ } catch(error) { toast(error.message); button.disabled=false; }
+});

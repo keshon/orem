@@ -144,6 +144,13 @@
       const user = users.find(user => user.name === decodeURIComponent(path.split('/').at(-1)));
       return reply(user?.enabled ? user.routes ?? ['direct', ...routes.map(route => route.id)] : []);
     }
+    if (post && path.endsWith('/subscription-protocol')) {
+ const user=users.find(user=>user.name===decodeURIComponent(path.split('/')[1]));
+ if (!user) return new Response('Unknown user',{status:404});
+ user.disabledSubscriptionProtocols=(user.disabledSubscriptionProtocols ?? []).filter(protocol=>protocol!==inputData.protocol);
+ if (!inputData.enabled) user.disabledSubscriptionProtocols.push(inputData.protocol);
+ return reply(user.disabledSubscriptionProtocols);
+ }
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
     if (path === 'setup/health') return reply({});

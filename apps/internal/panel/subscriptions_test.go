@@ -1,7 +1,9 @@
 package panel
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -59,5 +61,50 @@ func TestViewSubscriptionPreservesRevocation(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || string(after) != registry {
 		t.Fatal("reading subscription changed the registry")
+	}
+}
+
+func TestSubscriptionProtocolFilter(t *testing.T) {
+	root := t.TempDir()
+	os.Mkdir(filepath.Join(root, ".state"), 0700)
+	os.WriteFile(filepath.Join(root, ".env"), []byte("NAIVE_DOMAIN=proxy.example.com\n"), 0600)
+	token := strings.Repeat("b", 64)
+	registry := "alice:u1111111111111111:" + strings.Repeat("a", 64) + ":enabled:2026-01-01:" + token + "\n"
+	path := filepath.Join(root, ".state", "users")
+	os.WriteFile(path, []byte(registry), 0600)
+	app := &panel{root: root}
+	feed := func() string {
+		r := httptest.NewRequest("GET", "/subscriptions/"+token, nil)
+		r.SetPathValue("token", token)
+		w := httptest.NewRecorder()
+		app.subscriptionFeed(w, r, make(chan struct{}, 1))
+		if w.Code != 200 {
+			t.Fatalf("feed %d %s", w.Code, w.Body)
+		}
+		raw, err := base64.StdEncoding.DecodeString(w.Body.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if !strings.Contains(feed(), "naive+https://") {
+		t.Fatal("default feed missing Naive")
+	}
+	for _, enabled := range []bool{false, true} {
+		body := fmt.Sprintf(`{"protocol":"naive+https","enabled":%t}`, enabled)
+		r := httptest.NewRequest("POST", "/users/alice/subscription-protocol", strings.NewReader(body))
+		r.SetPathValue("name", "alice")
+		w := httptest.NewRecorder()
+		app.subscriptionProtocol(w, r)
+		if w.Code != 200 {
+			t.Fatalf("save %d %s", w.Code, w.Body)
+		}
+		if strings.Contains(feed(), "naive+https://") != enabled {
+			t.Fatal("filter not applied")
+		}
+		raw, _ := os.ReadFile(path)
+		if string(raw) != registry {
+			t.Fatal("filter changed account credentials")
+		}
 	}
 }
