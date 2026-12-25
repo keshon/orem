@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,43 @@ import (
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
+
+func TestRegisterNodeLinkPort(t *testing.T) {
+	for _, port := range []int{0, 80, 442, 443, 444, 1023, 1024, 65535} {
+		t.Run(fmt.Sprint(port), func(t *testing.T) {
+			_, private, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exits := &exitPolicies{dir: t.TempDir(), publicHost: "master.example.com", key: private}
+			p := &panel{exits: exits, enrollment: &relayEnrollment{Image: "orem-test:local"}}
+			body := fmt.Sprintf(`{"address":"192.0.2.10","linkPort":%d,"firstPort":29443,"lastPort":29450}`, port)
+			r := httptest.NewRequest(http.MethodPost, "/setup/nodes/relay", strings.NewReader(body))
+			r.SetPathValue("id", "relay")
+			w := httptest.NewRecorder()
+			p.registerNode(w, r)
+
+			valid := port == 443 || port >= 1024
+			if !valid {
+				if w.Code != http.StatusBadRequest || w.Header().Get("X-OREM-Field") != "link-port" {
+					t.Fatalf("invalid port: %d %s", w.Code, w.Body)
+				}
+				return
+			}
+			if w.Code != http.StatusCreated {
+				t.Fatalf("registration: %d %s", w.Code, w.Body)
+			}
+			record, err := exits.load("relay")
+			if err != nil || record.Node.LinkPort != uint16(port) {
+				t.Fatalf("saved port: %v", err)
+			}
+			config, err := exits.linksFor("relay", record)
+			if err != nil || config.Port != uint16(port) {
+				t.Fatalf("compiled link port: %v", err)
+			}
+		})
+	}
+}
 
 func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 	root := t.TempDir()

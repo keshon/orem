@@ -60,15 +60,20 @@ func Open(ctx context.Context, dir, node string) (*Device, error) {
 	return &Device{owner: "orem:" + node, key: key, PublicKey: strings.TrimSpace(public)}, nil
 }
 
+// ValidPort permits the standard HTTPS UDP port alongside unprivileged ports.
+func ValidPort(port uint16) bool {
+	return port == 443 || port >= 1024
+}
+
 func Validate(config nodepolicy.LinkConfig) error {
-	if !Pool.Contains(config.Address) || config.Port < 1024 {
+	if !Pool.Contains(config.Address) || !ValidPort(config.Port) {
 		return errors.New("invalid private link address or port")
 	}
 	addresses := map[netip.Addr]bool{config.Address: true}
 	keys := make(map[string]bool)
 	nodes := make(map[string]bool)
 	for _, peer := range config.Peers {
-		if peer.Node == "" || nodes[peer.Node] || !Pool.Contains(peer.Address) || addresses[peer.Address] || !peer.Endpoint.IsValid() || peer.Endpoint.Port() < 1024 || !peer.Endpoint.Addr().Is4() || Pool.Contains(peer.Endpoint.Addr()) || !ValidKey(peer.PublicKey) || keys[peer.PublicKey] {
+		if peer.Node == "" || nodes[peer.Node] || !Pool.Contains(peer.Address) || addresses[peer.Address] || !peer.Endpoint.IsValid() || !ValidPort(peer.Endpoint.Port()) || !peer.Endpoint.Addr().Is4() || Pool.Contains(peer.Endpoint.Addr()) || !ValidKey(peer.PublicKey) || keys[peer.PublicKey] {
 			return errors.New("invalid or duplicate private link peer")
 		}
 		addresses[peer.Address], keys[peer.PublicKey], nodes[peer.Node] = true, true, true

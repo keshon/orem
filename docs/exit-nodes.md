@@ -4,6 +4,14 @@
 
 On a dedicated Debian or Ubuntu VPS with systemd, point a DNS hostname to its public IPv4 address. Allow inbound TCP 80 and 443 for the public Caddy listener and certificate issuance, and the selected WireGuard UDP port between nodes. TCP 17442 is the default private gateway port and is bound to the WireGuard address by the agent. The public HTTP ports and the loopback engine ports must be free.
 
+The private link accepts UDP 443 or a port from 1024 to 65535. UDP 443
+must be free on the host; TCP 443 for websites is a separate socket. An HTTP/3
+or Hysteria listener already using UDP 443 conflicts with WireGuard on that port.
+Before changing an existing link to 443, update the controller and every adjacent
+agent to a release that supports it. Older agents reject both a local link port
+and a peer endpoint below 1024. Preserve registration files, WireGuard keys and
+route IDs, and verify fresh handshakes and route checks after a port change.
+
 1. In Setup, select **Add node**, choose **Exit** (or **Relay and exit**), enter the public address and hostname, and select the allowed users.
 2. Copy the install command and run it as root on the VPS. The command obtains the controller's node image, installs system dependencies if needed, and starts the native agent through systemd. The Go agent creates its private issuer, gateway identity, Caddy configuration, authorization and UoT engines. Caddy obtains the public TLS certificate automatically. The installation waits for a verified local TLS listener and applied policy.
 3. Use **Check → Refresh node status** in Setup and add a direct route. The hostname is filled from the registration. Use **Enable all protocols** on a native direct route to publish VLESS with REALITY, Trojan and Hysteria 2 as well as Naive Proxy. For a relay route, choose the order of the managed relays and the new exit, and select all protocols. Setup creates the adjacent private links and checks HTTPS and UDP through each public profile before publication.

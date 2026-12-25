@@ -604,7 +604,7 @@ function validateNodeForm(id, payload, relay, exit, checkUsers = true) {
     return ['address', "Enter an IPv4 address outside OREM's private link range."];
   }
   const port = value => Number.isInteger(value) && value >= 1024 && value <= 65535;
-  if (!port(payload.linkPort)) return ['link-port', 'Enter a UDP port from 1024 to 65535.'];
+  if (payload.linkPort !== 443 && !port(payload.linkPort)) return ['link-port', 'Use UDP 443 or a port from 1024 to 65535.'];
   if (relay && !port(payload.firstPort)) return ['first-port', 'Enter a TCP port from 1024 to 65535.'];
   if (relay && (!port(payload.lastPort) || payload.lastPort < payload.firstPort || payload.lastPort - payload.firstPort >= 32)) {
     return ['last-port', 'Choose an inclusive range of up to 32 TCP ports.'];

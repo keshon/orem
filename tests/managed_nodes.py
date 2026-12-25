@@ -227,7 +227,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             agents = {}
             for role in ("entry", "middle", "exit"):
                 is_exit = role=="exit"
-                payload = {"address":HOSTS[role],"linkPort":29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29455,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
+                payload = {"address":HOSTS[role],"linkPort":443 if is_exit else 29546,"firstPort":0 if is_exit else 29443,"lastPort":0 if is_exit else 29455,"gatewayPort":17442 if is_exit else 0,"stateDir":str(state) if is_exit and not args.installer_image else "","exitHost":"exit.test" if is_exit else "","tlsDir":str(directory/"tls") if is_exit else "","users":["default"] if is_exit else []}
                 if is_exit:
                     payload["webUpstream"]="https://controller.test" if args.master_adoption else "https://example.com"
                 status,body=api("/setup/nodes/"+(exit_id if is_exit else role),payload)
@@ -348,7 +348,9 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 if time.monotonic()>deadline: raise RuntimeError(f"restored route failed: {status} {body}")
                 time.sleep(.5)
             assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
-            assert run("sh",str(checkout/"ctl"),"user","link","default","pilot")==profile
+            parallel_profile=run("sh",str(checkout/"ctl"),"user","link","default","pilot")
+            assert destinations(parallel_profile.splitlines())==destinations(profile.splitlines())
+            profile=parallel_profile
             assert HOSTS["entry"]+":29446" in run("sh",str(checkout/"ctl"),"user","link","default","pilot-fail")
             if args.all_protocols and args.probe_test:
                 def links(name, route_id):

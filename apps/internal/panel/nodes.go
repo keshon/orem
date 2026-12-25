@@ -78,8 +78,8 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	case !input.Address.Is4() || input.Address.IsUnspecified() || input.Address.IsMulticast() || links.Pool.Contains(input.Address):
 		fieldError("address", "Enter an IPv4 address outside OREM's private link range.")
 		return
-	case input.LinkPort < 1024:
-		fieldError("link-port", "Enter a UDP port from 1024 to 65535.")
+	case !links.ValidPort(input.LinkPort):
+		fieldError("link-port", "Use UDP 443 or a port from 1024 to 65535.")
 		return
 	case input.ExitHost != "" && !nodes.ValidHost(input.ExitHost):
 		fieldError("exit-host", "Enter a valid DNS hostname for this exit.")
