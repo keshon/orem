@@ -1,6 +1,7 @@
 package exitnode
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +69,53 @@ func TestManagedExitACMEConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Caddy validation: %v\n%s", err, output)
 		}
+		if runtime.entry.Bridge == "" || runtime.registration.TLSDir != "" {
+			return
+		}
+		cmd = exec.Command(binary, "adapt", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile")
+		cmd.Dir = dir
+		output, err = cmd.Output()
+		if err != nil {
+			t.Fatalf("Caddy adaptation: %v", err)
+		}
+		var adapted struct {
+			Apps struct {
+				TLS struct {
+					Automation struct {
+						Policies []struct {
+							Issuers []struct {
+								Module     string `json:"module"`
+								Challenges struct {
+									HTTP struct {
+										Disabled bool `json:"disabled"`
+									} `json:"http"`
+									TLSALPN struct {
+										Disabled      bool `json:"disabled"`
+										AlternatePort int  `json:"alternate_port"`
+									} `json:"tls-alpn"`
+								} `json:"challenges"`
+							} `json:"issuers"`
+						} `json:"policies"`
+					} `json:"automation"`
+				} `json:"tls"`
+			} `json:"apps"`
+		}
+		err = json.Unmarshal(output, &adapted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuers := 0
+		for _, policy := range adapted.Apps.TLS.Automation.Policies {
+			for _, issuer := range policy.Issuers {
+				if issuer.Module != "acme" || !issuer.Challenges.HTTP.Disabled || issuer.Challenges.TLSALPN.Disabled || issuer.Challenges.TLSALPN.AlternatePort != ingress.HTTPSPort {
+					t.Fatalf("unexpected ACME challenge configuration: %+v", issuer)
+				}
+				issuers++
+			}
+		}
+		if issuers == 0 {
+			t.Fatal("adapted config must use TLS-ALPN for automatic certificates")
+		}
 	}
 	validate(t)
 	runtime.registration.WebUpstream = "https://172.18.0.2:443"
@@ -89,7 +137,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 			t.Fatal("the site must see the external HTTPS origin through cleartext fallback")
 		}
 		if entry.Bridge != "" {
-			if strings.Count(string(caddy), "disable_http_challenge") != 3 || strings.Count(string(caddy), "alt_tlsalpn_port 28443") != 3 {
+			if strings.Count(string(caddy), "disable_http_challenge") != 1 || strings.Count(string(caddy), "alt_tlsalpn_port 28443") != 1 || !strings.Contains(string(caddy), "cert_issuer acme") {
 				t.Fatal("all automatic TLS listeners behind Traefik must use TLS-ALPN on the public passthrough listener")
 			}
 		} else if strings.Contains(string(caddy), "disable_http_challenge") {

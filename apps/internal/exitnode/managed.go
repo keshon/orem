@@ -277,7 +277,7 @@ func (m *Managed) writeConfigs(dir string) error {
 		httpSite = fmt.Sprintf("http://%s:%d {\n bind %s\n redir https://%s{uri}\n}\n", r.ExitHost, ingress.HTTPPort, m.entry.Bridge, r.ExitHost)
 		if r.TLSDir == "" {
 			// Traefik may own HTTP-01; TLS-ALPN follows the exit's SNI passthrough.
-			tlsConfig = fmt.Sprintf("tls {\n  issuer acme {\n   disable_http_challenge\n   alt_tlsalpn_port %d\n  }\n }", ingress.HTTPSPort)
+			options += fmt.Sprintf("\n cert_issuer acme {\n  disable_http_challenge\n  alt_tlsalpn_port %d\n }", ingress.HTTPSPort)
 		}
 	}
 	if r.TLSDir == "" {
