@@ -220,3 +220,9 @@ dialog.dialog-shell :is(.err,[role=alert]):empty { display: none; }
 .dialog-shell #unified-node-install > .modal-review { margin-bottom: 0; }
 
 .dialog-shell .share-warning > span { color: var(--muted); }
+
+/* Native form input rules must not stretch selection controls. */
+dialog.dialog-shell .modal-choice { display: flex; margin: 0; }
+dialog.dialog-shell .modal-choice input[type="checkbox"] { width: 16px; height: 16px; min-width: 16px; padding: 0; margin: 0; flex: 0 0 16px; }
+
+.modal-section + .modal-choice, dialog.dialog-shell .modal-section + .modal-choice { margin-top: 14px; }

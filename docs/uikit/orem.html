@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <script src="./route-names.js?v=node-ids-and-updates" defer></script>
-<script src="./panel-preview.js?v=dialog-redesign" defer></script>
+<script src="./panel-preview.js?v=automatic-route-paths-1" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OREM</title>
@@ -12,14 +12,14 @@
 
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=install-command">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/dialogs.css?v=dialog-redesign-3">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/dialogs.css?v=automatic-route-paths-1">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=shared-scrollbars">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js?v=graph-curvature" defer></script>
-<script src="../../apps/internal/panel/web/scripts/topology.js?v=dialog-redesign-3" defer></script>
+<script src="../../apps/internal/panel/web/scripts/topology.js?v=automatic-route-paths-1" defer></script>
 <script src="../../apps/internal/panel/web/scripts/qrcode.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=dialog-redesign-3" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=automatic-route-paths-1" defer></script>
 </head>
 <body>
 
@@ -391,10 +391,7 @@
 
 <dialog aria-labelledby="route-title" class="modal-dialog dialog-shell" id="route-dialog"><form class="modal-layout" id="route-form" novalidate=""><header class="modal-head"><div class="modal-heading"><div><h2 id="route-title"></h2><p id="route-description"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
 <div class="route-form-fields" id="route-fields">
-<label class="bm-field modal-field">
-<span>Route name</span>
-<input autocomplete="off" id="route-name" maxlength="48" placeholder="e.g. Backup entry"/>
-</label>
+
 <label class="modal-field" id="route-endpoint-field">
 <span>Entry relay address</span>
 <input autocomplete="off" class="mono" id="route-endpoint" placeholder="192.0.2.40:443" spellcheck="false"/>

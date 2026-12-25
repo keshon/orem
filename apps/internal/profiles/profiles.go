@@ -66,17 +66,7 @@ func ForAccount(c stackstate.Catalog, a stackstate.Account, id string) ([]Profil
 
 func naiveLink(c stackstate.Catalog, name string, credential stackstate.Credential, r stackstate.Route) string {
 	fragment := c.Names[r.ID].Profile
-	if fragment == "" {
-		if label := c.Label(r.ID); label != "" {
-			fragment = encodeLabel(label)
-		}
-		if len(r.Hops) == 0 && r.ID != "direct" {
-			if fragment == "" {
-				fragment = r.ID
-			}
-			fragment += "%20NaiveProxy"
-		}
-	}
+	fragment = (&url.URL{Fragment: fragment}).EscapedFragment()
 	if fragment == "" {
 		fragment = "NaiveProxy-" + name
 		switch r.ID {
@@ -92,14 +82,6 @@ func naiveLink(c stackstate.Catalog, name string, credential stackstate.Credenti
 		endpoint = r.Hops[0].String() + "?sni=" + r.Host
 	}
 	return fmt.Sprintf("naive+https://%s:%s@%s#%s", credential.Login, credential.Secret, endpoint, fragment)
-}
-
-func encodeLabel(label string) string {
-	var out strings.Builder
-	for i := range len(label) {
-		fmt.Fprintf(&out, "%%%02X", label[i])
-	}
-	return out.String()
 }
 
 func Feed(c stackstate.Catalog, accounts []stackstate.Account, token string) ([]Profile, error) {
@@ -193,10 +175,7 @@ func protocolProfile(c stackstate.Catalog, r stackstate.Route, protocol stacksta
 		name = "Hysteria 2"
 		port = p.HysteriaPort
 	}
-	label := c.Label(r.ID)
-	if label == "" {
-		label = r.ID
-	}
+	label := r.ID
 	if code := c.Names[r.ID].Caption; code != "" {
 		label = code
 	}

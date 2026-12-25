@@ -67,3 +67,34 @@ func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {
 		t.Fatal("allocated an already reserved port")
 	}
 }
+
+func TestProtocolPlanSkipsHostPorts(t *testing.T) {
+	hop := netip.MustParseAddrPort("192.0.2.1:31000")
+	caps := map[string]ProtocolNode{
+		"relay": {Address: hop.Addr(), PrivateAddress: netip.MustParseAddr("10.0.0.1"), FirstPort: 31000, LastPort: 31005, OccupiedPorts: []uint16{31001, 31002}},
+		"exit":  {Address: netip.MustParseAddr("192.0.2.2"), PrivateAddress: netip.MustParseAddr("10.0.0.2"), ExitHost: "exit.example.com", OccupiedPorts: []uint16{30000, 30002}},
+	}
+	reservation := ProtocolReservation{ID: "test", Nodes: []string{"relay", "exit"}, Hops: []netip.AddrPort{hop}}
+	path, err := PlanProtocols(reservation, caps, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path.Engine.RealityPort != 30001 || path.Engine.TrojanPort != 30003 || path.Public.RealityPort != 31003 || path.Public.TrojanPort != 31004 {
+		t.Fatalf("occupied host port allocated: engine=%+v public=%+v", path.Engine, path.Public)
+	}
+	relay := caps["relay"]
+	relay.OccupiedPorts = append(relay.OccupiedPorts, hop.Port())
+	caps["relay"] = relay
+	if _, err := PlanProtocols(reservation, caps, nil); err == nil {
+		t.Fatal("accepted an occupied entry port")
+	}
+	delete(caps, "relay")
+	exit := caps["exit"]
+	for port := uint16(30000); port <= 30999; port++ {
+		exit.OccupiedPorts = append(exit.OccupiedPorts, port)
+	}
+	caps["exit"] = exit
+	if _, err := PlanProtocols(ProtocolReservation{ID: "full", Nodes: []string{"exit"}}, caps, nil); err == nil {
+		t.Fatal("allocated a port when the engine range was exhausted")
+	}
+}

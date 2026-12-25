@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/enrollment"
@@ -22,7 +21,6 @@ import (
 
 type listenerDraft struct {
 	ID           string            `json:"id"`
-	Label        string            `json:"label"`
 	ExitID       string            `json:"exitId"`
 	Hop          string            `json:"hop"`
 	Transit      *listenerTransit  `json:"transit,omitempty"`
@@ -51,11 +49,9 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	err := decoder.Decode(&draft)
 	endpoint, parseErr := netip.ParseAddrPort(draft.Hop)
-	draft.Label = strings.TrimSpace(draft.Label)
 	if err != nil || decoder.Decode(new(any)) != io.EOF || parseErr != nil || !endpoint.Addr().Is4() ||
-		endpoint.Port() < 1024 || !routeID.MatchString(draft.ID) || draft.ID == "direct" || draft.ID == "relay" ||
-		draft.Label == "" || len(draft.Label) > 192 || strings.IndexFunc(draft.Label, unicode.IsControl) != -1 {
-		http.Error(w, "Choose a relay port, route name and registered exit.", http.StatusBadRequest)
+		endpoint.Port() < 1024 || !routeID.MatchString(draft.ID) || draft.ID == "direct" || draft.ID == "relay" {
+		http.Error(w, "Choose a relay port and registered exit.", http.StatusBadRequest)
 		return
 	}
 	timeout := 45 * time.Second
@@ -352,16 +348,16 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	args := []string{"route", "create", draft.ID, draft.Label}
+	args := []string{"route", "create", draft.ID}
 	if target.local == nil {
-		args = []string{"route", "create-to", draft.ID, draft.Label, draft.ExitID}
+		args = []string{"route", "create-to", draft.ID, draft.ExitID}
 	}
 	if draft.AllProtocols {
-		args = []string{"route", "create-to-protocols", draft.ID, draft.Label, draft.ExitID}
+		args = []string{"route", "create-to-protocols", draft.ID, draft.ExitID}
 		args = append(args, protocolArgs(protocols.Public)...)
 	}
 	if draft.Replace != "" {
-		args = []string{"route", "replace-protocols", draft.Replace, draft.Label, draft.ExitID, draft.ID, draft.Revision}
+		args = []string{"route", "replace-protocols", draft.Replace, draft.ExitID, draft.ID, draft.Revision}
 		args = append(args, protocolArgs(protocols.Public)...)
 	}
 	args = append(args, draft.Hop)

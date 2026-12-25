@@ -36,6 +36,7 @@ type ProtocolNode struct {
 	FirstPort, LastPort, GatewayPort, LinkPort uint16
 	ExitHost                                   string
 	Listeners                                  []nodepolicy.RelayListenerPlan
+	OccupiedPorts                              []uint16
 }
 
 // ActiveEngine derives the current listeners without changing the saved reservation.
@@ -96,6 +97,9 @@ func PlanProtocols(reservation ProtocolReservation, capabilities map[string]Prot
 		}
 		used[id][record.GatewayPort] = true
 		used[id][record.LinkPort] = true
+		for _, port := range record.OccupiedPorts {
+			used[id][port] = true
+		}
 	}
 	for _, path := range paths {
 		for i, hop := range path.Hops {

@@ -463,14 +463,14 @@ def exercise(directory, sh, direct, relay, parallel, chain, tail, origin, udp, a
     updated = stack("user", "link", "temporary", "relay").decode().strip()
     assert urlsplit(updated).hostname == "192.0.2.11"
     assert urlsplit(updated).port == 8443
-    assert urlsplit(updated).fragment == urlsplit(legacy.decode().strip()).fragment
+    assert urlsplit(updated).fragment != urlsplit(legacy.decode().strip()).fragment
     assert (directory / "clients/temporary/share-link-2hop.txt").read_text().strip() == updated
     assert save_route("edit", "direct", "Direct", ["192.0.2.11"]) == 409
     assert save_route("edit", "relay", "Two-hop", ["192.0.2.10:443"]) == 204
 
     assert save_route("rename", "direct", "Home exit", [], session=None) == 401
-    assert save_route("rename", "direct", "Home exit", []) == 204
-    assert save_route("rename", "chain", "Chained entry", []) == 204
+    assert save_route("rename", "direct", "Home exit", []) == 400
+    assert save_route("rename", "chain", "Chained entry", []) == 400
     assert save_route("create", "preview", "Alternate entry", ["192.0.2.45:8443"]) == 204
     assert save_route("edit", "preview", "Alternate chained", ["192.0.2.46", f"127.0.0.1:{tail.server_address[1]}"]) == 204
     assert save_route("edit", "preview", "Broken", ["192.0.2.46", "192.0.2.46"]) == 409
@@ -478,13 +478,14 @@ def exercise(directory, sh, direct, relay, parallel, chain, tail, origin, udp, a
     assert routes_file.read_text() == saved_routes
     assert (directory / ".state/routes.conf").is_file()
     status, config, _ = call("GET", "/setup", cookie=cookie)
-    assert status == 200 and json.loads(config)["labels"] == {
-        "direct": "Home exit", "chain": "Chained entry", "preview": "Alternate chained"
-    }
+    assert status == 200
+    paths = json.loads(config)["codedRoutes"]
+    assert "192.0.2.46" in paths["preview"]["caption"]
+    assert "Alternate chained" not in paths["preview"]["caption"]
     assert stack("user", "subscription", "temporary").decode().strip() == url
     check_feed(feed)
     link = stack("user", "link", "temporary", "preview").decode().strip()
-    assert urlsplit(link).hostname == "192.0.2.46" and unquote(urlsplit(link).fragment) == "Alternate chained"
+    assert urlsplit(link).hostname == "192.0.2.46" and "192.0.2.46" in unquote(urlsplit(link).fragment)
 
     stack("user", "rename", "temporary", "renamed")
     check_feed(feed, "renamed")

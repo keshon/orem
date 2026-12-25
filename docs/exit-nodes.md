@@ -359,6 +359,25 @@ route and updates subscriptions only after all three checks pass. Use
 route, remove any explicit user grants first, then use **Remove route**.
 The agent releases that route's listener after its next policy poll.
 
+For new protocol reservations, native agents report listening TCP and bound UDP
+ports from their host network namespace. The controller excludes these ports,
+including wildcard Docker publications, as well as existing OREM reservations.
+Internal exit engines use ports 30000–30999. A port entered in the route form
+is the relay entry port; it does not choose the internal exit engine ports.
+
+Update the native agents before the controller when introducing port reports.
+Without a fresh report from every node in a new protocol path, preparation stops
+with an instruction to update the agent. Existing reservations, keys and running
+routes are retained. If the socket tables cannot be read, allocation stops rather
+than treating the host as empty.
+
+Keep application publications outside OREM's engine and relay ranges. Port
+reports are snapshots, not operating-system reservations: another service can
+still bind a port between reporting and activation. OREM publishes the route
+only after the nodes acknowledge their listeners and traffic checks pass.
+If activation fails, keep the same draft for retry or discard its preparation;
+do not remove unrelated application containers to free the port.
+
 
 On a stack with the panel enabled, `sh ctl route remove ID` calls the same
 local controller as Setup. If an exit has yet to apply the policy without

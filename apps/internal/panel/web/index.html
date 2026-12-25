@@ -9,14 +9,14 @@
 
 <link rel="stylesheet" href="./panel.css?v=install-command">
 <link rel="stylesheet" href="./grouped-dropdown.css">
-<link rel="stylesheet" href="./dialogs.css?v=dialog-redesign-3">
+<link rel="stylesheet" href="./dialogs.css?v=automatic-route-paths-1">
 <link rel="stylesheet" href="./topology.css?v=shared-scrollbars">
 <script src="./relay-command.js" defer></script>
 <script src="./topology-camera.js?v=graph-curvature" defer></script>
-<script src="./topology.js?v=dialog-redesign-3" defer></script>
+<script src="./topology.js?v=automatic-route-paths-1" defer></script>
 <script src="./qrcode.js" defer></script>
 <script src="./grouped-dropdown.js" defer></script>
-<script src="./panel.js?v=dialog-redesign-3" defer></script>
+<script src="./panel.js?v=automatic-route-paths-1" defer></script>
 </head>
 <body>
 
@@ -388,10 +388,7 @@
 
 <dialog aria-labelledby="route-title" class="modal-dialog dialog-shell" id="route-dialog"><form class="modal-layout" id="route-form" novalidate=""><header class="modal-head"><div class="modal-heading"><div><h2 id="route-title"></h2><p id="route-description"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
 <div class="route-form-fields" id="route-fields">
-<label class="bm-field modal-field">
-<span>Route name</span>
-<input autocomplete="off" id="route-name" maxlength="48" placeholder="e.g. Backup entry"/>
-</label>
+
 <label class="modal-field" id="route-endpoint-field">
 <span>Entry relay address</span>
 <input autocomplete="off" class="mono" id="route-endpoint" placeholder="192.0.2.40:443" spellcheck="false"/>

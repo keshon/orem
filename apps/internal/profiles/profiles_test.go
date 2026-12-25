@@ -26,10 +26,10 @@ func TestLegacyLinksAndSubscriptionMatch(t *testing.T) {
 		t.Fatalf("got %d profiles", len(links))
 	}
 	prefix := "naive+https://" + a.Login + ":" + secret + "@"
-	want := []string{prefix + "master.example.com:443#NaiveProxy-alice", prefix + "archive.example.com:443#archive%20NaiveProxy", prefix + "192.0.2.10:28443?sni=archive.example.com#%4C%6F%6E%67%20%6C%61%62%65%6C"}
+	want := []string{prefix + "master.example.com:443#Direct-master.example.com", prefix + "archive.example.com:443#Direct-archive.example.com", prefix + "192.0.2.10:28443?sni=archive.example.com#192.0.2.10-archive.example.com"}
 	for i, link := range links {
 		if link.Link != want[i] {
-			t.Fatal("legacy profile changed")
+			t.Fatal("generated path or connection details changed")
 		}
 	}
 	feed, err := Feed(c, []stackstate.Account{a}, token)

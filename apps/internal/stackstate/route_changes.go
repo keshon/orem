@@ -105,14 +105,13 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		}
 		return c.candidate(removeRouteLines(lines, id, true))
 	}
-	if len(args) < 2 || !validLabel(args[1]) {
-		return "", errors.New("invalid route display name")
-	}
-	label := args[1]
-	values := args[2:]
 	if action == "node-label" {
-		return c.changeNode(lines, id, label, values)
+		if len(args) < 2 || !validLabel(args[1]) {
+			return "", errors.New("invalid node display name")
+		}
+		return c.changeNode(lines, id, args[1], args[2:])
 	}
+	values := args[1:]
 	if !routeID.MatchString(id) || id == "routes" {
 		return "", errors.New("Invalid route ID")
 	}
@@ -134,7 +133,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 			members = "*"
 		}
 		lines = removeRouteLines(lines, id, true)
-		lines = append(lines, "# relay-exit "+id+" "+values[0]+" @"+members+" "+strings.Join(values[8:], " "), "# label "+id+" "+label, "# protocols "+id+" "+plan.String(), "# generation "+id+" "+values[1])
+		lines = append(lines, "# relay-exit "+id+" "+values[0]+" @"+members+" "+strings.Join(values[8:], " "), "# protocols "+id+" "+plan.String(), "# generation "+id+" "+values[1])
 		return c.candidate(lines)
 	}
 	if action == "adopt-master" {
@@ -198,7 +197,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		if exists || id == "relay" || len(values) != 3 || !nodeID.MatchString(values[0]) || !validHost(values[1]) || values[1] == c.Host || !validMembers(values[2], false) {
 			return "", errors.New("invalid or duplicate managed exit route")
 		}
-		lines = append(lines, "", fmt.Sprintf("# exit-route %s %s %s %s", id, values[0], values[1], values[2]), "# label "+id+" "+label)
+		lines = append(lines, "", fmt.Sprintf("# exit-route %s %s %s %s", id, values[0], values[1], values[2]))
 		return c.candidate(lines)
 	case "create":
 		if exists || id == "relay" || len(values) == 0 {
@@ -210,10 +209,6 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		}
 		if !exists || id == "direct" || len(existing.Hops) == 0 || len(values) == 0 {
 			return "", errors.New("Unknown or invalid relay route")
-		}
-	case "rename":
-		if !exists || len(values) != 0 {
-			return "", errors.New("Unknown route or unexpected endpoints")
 		}
 	default:
 		return "", errors.New("unknown route operation")
@@ -250,10 +245,6 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	}
 	if action == "create" || action == "edit" && !replaced {
 		changed = append(changed, row)
-	}
-	// Preserve the anonymous legacy relay profile on its first edit.
-	if action != "edit" || id != "relay" || label != "Two-hop" || c.Label("relay") != "" {
-		changed = append(changed, "# label "+id+" "+label)
 	}
 	if protocolMetadata != "" {
 		changed = append(changed, protocolMetadata)

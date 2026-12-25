@@ -72,9 +72,5 @@ func (p *panel) enableDirectProtocols(w http.ResponseWriter, r *http.Request, id
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	label := topology.Labels[id]
-	if label == "" {
-		label = id
-	}
-	p.writeRoute(w, append([]string{"route", "enable-protocols", id, label}, protocolArgs(path.Public)...))
+	p.writeRoute(w, append([]string{"route", "enable-protocols", id}, protocolArgs(path.Public)...))
 }

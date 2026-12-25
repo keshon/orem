@@ -210,8 +210,8 @@ sh ctl client >/dev/null
 test ! -e clients/mom/share-link-route-chain.txt || fail 'Removed route left a generated export'
 
 login=$(awk -F: '$1=="mom" {print $2}' .state/users)
-sh ctl route exit remote-direct 'Remote direct' remote exit.example.com "$login"
-sh ctl route create-to remote-relay 'Remote relay' remote 192.0.2.40
+sh ctl route exit remote-direct remote exit.example.com "$login"
+sh ctl route create-to remote-relay remote 192.0.2.40
 sh ctl user link mom remote-relay > "$work/remote-link"
 grep -Fq '@192.0.2.40:443?sni=exit.example.com' "$work/remote-link" || fail 'Remote relay uses the wrong exit hostname'
 cmp "$work/remote-link" clients/mom/share-link-route-remote-relay.txt || fail 'Remote relay exports differ'
@@ -222,16 +222,16 @@ printf '%s\n' '# relay-transports remote-relay 29443 29444 29445' >> .state/rout
 printf '%s\n' "${relay_subscription##*/}" | sh ctl subscription-feed > "$work/relay-feed"
 sed 's/#.*//' "$work/relay-feed" | grep -Fxq "$(sed 's/#.*//' "$work/remote-link")" || fail 'Upgrade lost the NaiveProxy relay profile'
 if grep -Evq '^naive\+https://' "$work/relay-feed"; then fail 'Subscription exported a retired profile'; fi
-reject route create-to missing 'Missing exit' other 192.0.2.41
-reject route create local-chain 'Conflicting upstreams' 192.0.2.41 192.0.2.40
-sh ctl route edit remote-relay 'Remote relay' 192.0.2.42
+reject route create-to missing other 192.0.2.41
+reject route create local-chain 192.0.2.41 192.0.2.40
+sh ctl route edit remote-relay 192.0.2.42
 sh ctl user link mom remote-relay > "$work/remote-link"
 grep -Fq '@192.0.2.42:443?sni=exit.example.com' "$work/remote-link" || fail 'Edit lost the managed exit assignment'
 sh ctl topology | grep -Eq '^@relay-exit[[:space:]]+remote-relay[[:space:]]+remote[[:space:]]+exit.example.com$' ||
     fail 'Topology omitted remote relay assignment'
 
-sh ctl route create tail Tail 192.0.2.50
-sh ctl route create chain Chain 192.0.2.51 192.0.2.50
+sh ctl route create tail 192.0.2.50
+sh ctl route create chain 192.0.2.51 192.0.2.50
 sh ctl user subscription renamed > "$work/subscription-before"
 revision=$(sh ctl topology | sha256sum | cut -d' ' -f1)
 reject route commit-reconnect 192.0.2.50:443 remote stale 0
@@ -273,7 +273,7 @@ sh ctl user link renamed chain | grep -Fq '#B2B-HC-ARC' || fail 'Renaming remove
 sh ctl user subscription renamed > "$work/subscription-with-node-ids"
 cmp "$work/subscription-before" "$work/subscription-with-node-ids" || fail 'Node IDs changed the subscription URL'
 sh ctl route node-label exit:remote 'Archive exit' ''
-sh ctl user link renamed chain | grep -Fq '#%43%68%61%69%6E' || fail 'Clearing the short ID did not restore the route name'
+sh ctl user link renamed chain | grep -Fq '#B2B-HC-Archive%20exit' || fail 'Clearing the short code did not use the node display name'
 
 # An explicit account selection grants the remote route, even when the
 # account was created after the exit's default membership was configured.

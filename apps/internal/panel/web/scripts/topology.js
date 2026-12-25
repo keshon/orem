@@ -503,7 +503,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   }
 
   function routeItem(route) {
-    const action = route.hops.length && !graph.enrolled ? 'Edit route' : 'Rename route';
+    const canEdit = route.hops.length && !graph.enrolled;
     const hops = route.ordered.map((id, index) => {
       const node = graph.nodes.get(id);
       const endpoint = route.endpoints[index];
@@ -526,10 +526,10 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     return `<li>
       <div class="route-heading">
         <strong>${escape(display.route(route))}</strong>
-        <details class="node-actions-menu route-actions">
-          <summary class="icon-btn graph-icon-ghost" aria-label="Actions for ${escape(route.label)}" title="Route actions">${icon('more')}</summary>
+        <details class="node-actions-menu route-actions"${!canEdit && !route.hops.length && !canEnableProtocols ? ' hidden' : ''}>
+          <summary class="icon-btn graph-icon-ghost" aria-label="Actions for ${escape(display.route(route))}" title="Route actions">${icon('more')}</summary>
           <div class="node-actions-list">
-            <button type="button" data-route-edit="${escape(route.id)}">${icon('edit')}${action}</button>
+            ${canEdit ? `<button type="button" data-route-edit="${escape(route.id)}">${icon('edit')}Edit route</button>` : ''}
             ${route.hops.length ? `<button type="button" data-route-reconfigure="${escape(route.id)}">Reconfigure path</button>` : ''}
             ${canEnableProtocols ? `<button type="button" data-route-protocols="${escape(route.id)}">Enable all protocols</button>` : ''}
             ${route.hops.length && route.id !== 'relay' ? `<button type="button" data-route-remove="${escape(route.id)}">${icon('trash')}Remove route</button>` : ''}

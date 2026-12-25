@@ -55,10 +55,19 @@ has a watched file-provider directory, as described in
    Traefik keeps HTTP-01 for the other sites. The hostname must reach the server
    directly, without a CDN terminating TLS. See the TLS challenge prerequisite in
    [Existing Traefik](exit-nodes.md#existing-traefik).
-4. Verify the public site, then add and test a route in Setup. If switching fails,
+4. Disable the website's old HTTPS router for this hostname once the OREM ingress
+   is ready. Keep the website container and its loopback HTTP mapping running;
+   OREM forwards ordinary requests to that origin. If this container serves only
+   this hostname, set its `traefik.enable` label to `false` and recreate only that
+   service. For a container serving several names, remove only the router for
+   the OREM hostname. Do not change routers for other sites. Keeping both the
+   terminating HTTP router and the TCP passthrough router can leave CONNECT and
+   relay control requests going to the website instead of OREM.
+5. Verify the public site, then add and test a route in Setup. If switching fails,
    stop the new node service and move only its `orem-<id>.toml` file out of
-   Traefik's watched directory. Verify that the previous router serves the site
-   again. Keep the node's registration and state for a retry.
+   Traefik's watched directory. Restore the website's previous router labels and
+   recreate only that service. Verify the site again. Keep the node's
+   registration and state for a retry.
 
 ## Compose exits
 

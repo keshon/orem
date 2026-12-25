@@ -83,11 +83,7 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))
-	label := catalog.Label("direct")
-	if label == "" {
-		label = "Direct"
-	}
-	args := []string{"route", "adopt-master", "direct", label, id, catalog.Host, revision}
+	args := []string{"route", "adopt-master", "direct", id, catalog.Host, revision}
 	p.writeRoute(w, append(args, protocolArgs(path.Public)...))
 }
 

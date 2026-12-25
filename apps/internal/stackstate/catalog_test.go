@@ -22,19 +22,52 @@ func TestCatalogPreservesRouteIDsAndPortCodes(t *testing.T) {
 	if c.Names["first"].Profile != "A1-443-B1-ARC" || c.Names["second"].Profile != "A1-8443-B1-ARC" {
 		t.Fatal("route code no longer distinguishes the entry ports")
 	}
-	updated, err := c.Change(nil, "rename", []string{"first", "Renamed"})
+	if _, err := c.Change(nil, "rename", []string{"first", "Renamed"}); err == nil {
+		t.Fatal("route renaming must not be supported")
+	}
+	candidate, err := ParseCatalog(raw+"# label first Ignored old name\n", c.Host, "", c.Ingress)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(updated, "# relay-transports first 29443 29444 29445") {
-		t.Fatal("existing route metadata was discarded")
+	if candidate.Names["first"] != c.Names["first"] || candidate.Relays[0].ID != "first" {
+		t.Fatal("legacy labels changed a generated path or route identity")
 	}
-	candidate, err := ParseCatalog(updated, c.Host, "", c.Ingress)
+}
+
+func TestAutomaticPathsUseNodeNamesAndPreserveCredentials(t *testing.T) {
+	raw := "# exit-route exit-direct remote exit.example.com u1111111111111111\n" +
+		"# relay-exit stable remote @* 192.0.2.10:443\n# label stable Obsolete alias\n" +
+		"# node-label relay:192.0.2.10 Humancheck\n# node-label exit:remote Finland\n"
+	catalog, err := ParseCatalog(raw, "master.example.com", "", "bundled")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if candidate.Names["first"] != c.Names["first"] || candidate.Label("first") != "Renamed" {
-		t.Fatal("renaming changed route identity")
+	if catalog.Names["stable"].Caption != "Humancheck › Finland" || catalog.Names["exit-direct"].Caption != "Direct › Finland" {
+		t.Fatal("paths must use node names when route codes are absent")
+	}
+	before, _ := catalog.Route("stable")
+	account := Account{Login: "u1111111111111111", Password: strings.Repeat("a", 64), Token: strings.Repeat("b", 64), Status: "enabled", Routes: "stable"}
+	next, err := catalog.Change([]Account{account}, "node-label", []string{"relay:192.0.2.10:443", "New name"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := catalog.ParseCandidate(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, ok := updated.Route("stable")
+	if !ok || after.ID != before.ID || !slices.Equal(after.Hops, before.Hops) || !account.Allows(after) || updated.Names["stable"].Caption != "New name › Finland" {
+		t.Fatal("changing a node name changed route identity or access")
+	}
+	for _, protocol := range []Protocol{Naive, VLESS, Trojan, Hysteria2} {
+		first, err := account.CredentialFor(before, protocol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := account.CredentialFor(after, protocol)
+		if err != nil || first != second {
+			t.Fatalf("%s credentials changed with the path caption", protocol)
+		}
 	}
 }
 
@@ -83,7 +116,7 @@ func TestAdoptMasterPreservesLegacyRouteIdentity(t *testing.T) {
 	account := Account{Login: "u1111111111111111", Password: strings.Repeat("a", 64), Status: "enabled", Token: strings.Repeat("b", 64), Routes: "direct,relay,first"}
 	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))
 	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-	next, err := c.Change([]Account{account}, "adopt-master", []string{"direct", "Direct Finland", "master", c.Host, revision, "30000", "30001", "30000", key, "0123456789abcdef"})
+	next, err := c.Change([]Account{account}, "adopt-master", []string{"direct", "master", c.Host, revision, "30000", "30001", "30000", key, "0123456789abcdef"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +141,7 @@ func TestAdoptMasterPreservesLegacyRouteIdentity(t *testing.T) {
 	if migrated.Direct().Protocols == nil || migrated.Label("direct") != c.Label("direct") {
 		t.Fatal("direct protocols or route label missing")
 	}
-	if _, err := c.Change(nil, "adopt-master", []string{"direct", "Direct Finland", "master", c.Host, "stale", "30000", "30001", "30000", key, "0123456789abcdef"}); err == nil {
+	if _, err := c.Change(nil, "adopt-master", []string{"direct", "master", c.Host, "stale", "30000", "30001", "30000", key, "0123456789abcdef"}); err == nil {
 		t.Fatal("stale adoption accepted")
 	}
 }
@@ -123,7 +156,7 @@ func TestReplaceLegacyRelayPreservesGrantAndIdentity(t *testing.T) {
 	before, _ := catalog.Route("relay")
 	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))
 	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-	next, err := catalog.Change([]Account{account}, "replace-protocols", []string{"relay", "Existing relay", "master", "path-next", revision, "31001", "31002", "31001", key, "0123456789abcdef", "192.0.2.10:31000"})
+	next, err := catalog.Change([]Account{account}, "replace-protocols", []string{"relay", "master", "path-next", revision, "31001", "31002", "31001", key, "0123456789abcdef", "192.0.2.10:31000"})
 	if err != nil {
 		t.Fatal(err)
 	}

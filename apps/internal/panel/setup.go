@@ -169,8 +169,8 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 	labels := make(map[string]string)
 	nodeLabels := make(map[string]string)
 	nodeIDs := make(map[string]string)
-	for _, v := range catalog.Labels {
-		labels[v.Key] = v.Value
+	for id, name := range catalog.Names {
+		labels[id] = name.Caption
 	}
 	for _, v := range catalog.NodeLabels {
 		nodeLabels[v.Key] = v.Value

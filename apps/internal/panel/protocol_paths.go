@@ -67,7 +67,12 @@ func (p *exitPolicies) reserveProtocols(reservation controller.ProtocolReservati
 			return controller.ProtocolPath{}, errors.New("upgrade all nodes to the protocol-capable agent")
 		}
 		node := record.Node
+		ports, reported := p.portReports[id]
+		if !reported || !p.online(id) {
+			return controller.ProtocolPath{}, fmt.Errorf("node %s has no current occupied-port report; update its agent and wait for it to reconnect", id)
+		}
 		capability := controller.ProtocolNode{Address: node.Address, PrivateAddress: node.PrivateAddress, FirstPort: node.FirstPort, LastPort: node.LastPort, GatewayPort: node.GatewayPort, LinkPort: node.LinkPort, ExitHost: node.ExitHost}
+		capability.OccupiedPorts = ports
 		if record.Relay != nil {
 			capability.Listeners = record.Relay.ListenerPlans()
 		}

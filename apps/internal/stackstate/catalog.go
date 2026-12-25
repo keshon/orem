@@ -332,7 +332,7 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 		c.Relays[index].Generation = generation
 		reserved[generation] = true
 	}
-	c.Names = c.codedNames()
+	c.Names = c.routeNames()
 	return c, nil
 }
 
@@ -357,7 +357,7 @@ func validMembers(value string, star bool) bool {
 	return true
 }
 
-func (c Catalog) codedNames() map[string]RouteName {
+func (c Catalog) routeNames() map[string]RouteName {
 	names := make(map[string]RouteName)
 	for _, r := range c.Routes() {
 		destination := named(c.NodeCodes, "exit:"+r.ExitID)
@@ -365,19 +365,26 @@ func (c Catalog) codedNames() map[string]RouteName {
 			destination = named(c.NodeCodes, "exit:local")
 		}
 		if destination == "" {
-			continue
+			destination = named(c.NodeLabels, "exit:"+r.ExitID)
+			if destination == "" && c.Master.ID != "" && r.ExitID == c.Master.ExitID {
+				destination = named(c.NodeLabels, "exit:local")
+			}
+			if destination == "" {
+				destination = r.Host
+			}
+			if destination == "" {
+				destination = r.ExitID
+			}
 		}
 		parts := make([]string, len(r.Hops))
-		complete := true
 		for i, hop := range r.Hops {
 			parts[i] = named(c.NodeCodes, "relay:"+hop.Addr().String())
 			if parts[i] == "" {
-				complete = false
-				break
+				parts[i] = named(c.NodeLabels, "relay:"+hop.Addr().String())
 			}
-		}
-		if !complete {
-			continue
+			if parts[i] == "" {
+				parts[i] = hop.Addr().String()
+			}
 		}
 		distinguish := make(map[int]bool)
 		for _, other := range c.Routes() {

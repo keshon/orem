@@ -51,6 +51,7 @@ func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string,
 	source.LinkKey = device.PublicKey
 	source.ListenerPorts = entries.advertisedPorts()
 	source.MultiListener = true
+	source.OccupiedPorts = occupiedPorts
 	runtime := &nodeRuntime{source: source, links: device, exit: exit, relay: relayRuntime{source: source, target: target, entries: entries}}
 	defer func() {
 		for _, socket := range runtime.forwards {

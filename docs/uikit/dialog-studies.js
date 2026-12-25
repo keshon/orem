@@ -5,7 +5,7 @@
   const icon = BM.icon;
   const studies = {
     node: { title: 'Add node', icon: 'server', description: 'One registration flow for relay, exit and combined nodes.', states: ['Server', 'Access', 'Install', 'Connecting', 'Ready', 'Needs attention', 'Field error'] },
-    route: { title: 'Route editor', icon: 'branch', description: 'Direct routes and relay chains share one editor and a compact review.', states: ['Direct', 'Relay chain', 'Review', 'Rename', 'Field error'] },
+    route: { title: 'Route editor', icon: 'branch', description: 'Direct routes and relay chains share one editor and a compact review.', states: ['Direct', 'Relay chain', 'Review', 'Field error'] },
     reconnect: { title: 'Reconnect relay', icon: 'swap', description: 'Choose a destination, then compare the current and proposed connection.', states: ['Destination', 'Review', 'Checking', 'Failed'] },
     updates: { title: 'Update nodes', icon: 'refresh', description: 'Release selection gives way to progress once an update starts.', states: ['Select release', 'Updating', 'Completed', 'Rolled back'] },
     access: { title: 'Allowed routes', icon: 'lock', description: 'The same selectable rows as updates, with a clear inherited-access state.', states: ['All routes', 'Selected routes'] },
@@ -13,9 +13,9 @@
     share: { title: 'Share connection', icon: 'qr', description: 'The existing QR composition, inside the shared header and footer.', states: ['Subscription', 'Profile', 'Manual copy'] },
     confirm: { title: 'Simple actions', icon: 'info', description: 'One small pattern for input and confirmation, including the former browser prompts.', states: ['Add user', 'Remove route', 'Replace password', 'Revoke subscription', 'Verify master', 'Rename user', 'Revoke user', 'Replace subscription', 'Change upstream'] },
   };
-  const state = { page: 'node', variant: 0, closed: false, role: 'exit', ingress: 'traefik', name: 'netcup-exit', address: '192.0.2.60', host: 'site.example.com', origin: 'http://127.0.0.1:3097', notice: '', release: '9bc64be95240', selectedNodes: ['master', 'netcup', 'archive'], routeName: 'HCH to Netcup', chain: ['Humancheck'], allRoutes: true };
+  const state = { page: 'node', variant: 0, closed: false, role: 'exit', ingress: 'traefik', name: 'netcup-exit', address: '192.0.2.60', host: 'site.example.com', origin: 'http://127.0.0.1:3097', notice: '', release: '9bc64be95240', selectedNodes: ['master', 'netcup', 'archive'], chain: ['Humancheck'], allRoutes: true };
   const nodes = [['master', 'Master exit', '75e10c565339'], ['netcup', 'Netcup exit', '75e10c565339'], ['archive', 'Archive exit', '81b6a15d78c1'], ['hck', 'Humancheck', '75e10c565339'], ['b2b', 'Back2bed', '75e10c565339']];
-  const routeNames = ['Direct to Finland', 'Direct to Netcup', 'HCH to Finland', 'HCH to Netcup', 'B2B to Germany', 'HCH through B2B'];
+  const routeNames = ['Direct › FINLAND', 'Direct › NETCUP', 'HCH › FINLAND', 'HCH › NETCUP', 'B2B › GERMANY', 'HCH › B2B › NETCUP'];
   const button = (label, action, kind = '', disabled = false) => `<button type="button" class="bm-btn ${kind}" data-action="${action}" ${disabled ? 'disabled' : ''}>${label}</button>`;
   const field = (label, id, value, hint = '', error = '', type = 'text') => `<div class="modal-field"><label for="${id}">${label}</label><input class="bm-input" id="${id}" name="${id}" type="${type}" value="${esc(value)}" ${id === 'registration-id' ? 'readonly' : ''} ${error ? 'aria-invalid="true"' : ''} ${hint || error ? `aria-describedby="${id}-hint"` : ''}><span class="bm-hint ${error ? 'field-error' : ''}" id="${id}-hint">${esc(error || hint)}</span></div>`;
   const select = (label, id, values, selected, hint = '') => `<div class="modal-field"><label for="${id}">${label}</label><select class="bm-select" id="${id}" name="${id}">${values.map(([value, name]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${name}</option>`).join('')}</select>${hint ? `<span class="bm-hint">${hint}</span>` : ''}</div>`;
@@ -54,21 +54,17 @@
   }
   function route() {
     const v = state.variant;
-    if (v === 3) {
-      shell('Rename route', 'The connection path and existing subscription URLs stay the same.', field('Route name', 'route-name', state.routeName), button('Cancel', 'close') + button('Save name', 'saved', 'bm-primary'), { small: true });
-      return;
-    }
     if (v === 2) {
-      shell('Review route', 'Check the connection path before publishing it.', path(state.chain) + review([['Route name', esc(state.routeName)], ['Subscription name', `<code>Naive--${state.chain.length ? 'HCH-' : ''}NETCUP</code>`], ['Available to', 'alice, travel'], ['Checks', 'HTTPS entry and traffic through the selected path']]) + section('Protocols', protocols()) + callout('', 'The route is published after its connection checks pass.'), button('Back', 'route-back') + button('Check and add route', 'saved', 'bm-primary'));
+      shell('Review route', 'Check the connection path before publishing it.', path(state.chain) + review([['Subscription name', `<code>Naive--${state.chain.length ? 'HCH-' : ''}NETCUP</code>`], ['Available to', 'alice, travel'], ['Checks', 'HTTPS entry and traffic through the selected path']]) + section('Protocols', protocols()) + `<label class="modal-choice"><input type="checkbox" checked><div><strong>Enable REALITY, Trojan and Hysteria 2</strong><small>Two additional ports per relay.</small></div></label>` + callout('', 'The route is published after its connection checks pass.'), button('Back', 'route-back') + button('Check and add route', 'saved', 'bm-primary'));
       return;
     }
     const hops = v === 0 ? [] : state.chain;
-    shell('Add route', 'Choose an exit. Add relays only when the connection needs them.', `<div class="modal-fields">${field('Route name', 'route-name', v === 4 ? '' : state.routeName, '', v === 4 ? 'Enter a route name.' : '')}${select('Exit node', 'route-exit', [['netcup', 'Netcup exit · site.example.com'], ['finland', 'Finland exit · proxy.example.com'], ['germany', 'Germany exit · archive.example.com']], 'netcup')}</div>` + `<section class="modal-section" style="margin-top:20px"><div class="modal-split-heading"><h3>Relays</h3>${button(icon('plus') + ' Add relay', 'add-hop', 'bm-sm bm-ghost')}</div>${hops.length ? `<div class="modal-fields">${hops.map((hop, i) => `<div class="modal-field"><label for="hop-${i}">Relay ${i + 1}</label><div class="modal-split-heading"><select class="bm-select" id="hop-${i}" data-hop="${i}">${['Humancheck', 'Back2bed', 'Absalyamov'].map(name => `<option ${name === hop ? 'selected' : ''}>${name}</option>`).join('')}</select><button class="bm-icon-btn" aria-label="Remove relay ${i + 1}" data-remove-hop="${i}">${icon('x')}</button></div></div>`).join('')}</div>` : '<p class="modal-muted">Direct connection. No relays in this path.</p>'}</section>` + `<div style="margin-top:16px">${path(hops)}</div><details class="modal-details"><summary>Protocols</summary><div>${protocols()}<p class="modal-muted" style="margin-top:8px">Uses the global protocol settings.</p></div></details>`, button('Cancel', 'close') + button('Review route', 'route-review', 'bm-primary'));
+    shell('Add route', 'Choose an exit. Add relays only when the connection needs them.', `<div class="modal-fields">${select('Exit node', 'route-exit', [['', 'Choose an exit'], ['netcup', 'Netcup exit · site.example.com'], ['finland', 'Finland exit · proxy.example.com'], ['germany', 'Germany exit · archive.example.com']], v === 3 ? '' : 'netcup')}${v === 3 ? '<span class="bm-hint field-error">Choose an exit.</span>' : ''}</div>` + `<section class="modal-section" style="margin-top:20px"><div class="modal-split-heading"><h3>Relays</h3>${button(icon('plus') + ' Add relay', 'add-hop', 'bm-sm bm-ghost')}</div>${hops.length ? `<div class="modal-fields">${hops.map((hop, i) => `<div class="modal-field"><label for="hop-${i}">Relay ${i + 1}</label><div class="modal-split-heading"><select class="bm-select" id="hop-${i}" data-hop="${i}">${['Humancheck', 'Back2bed', 'Absalyamov'].map(name => `<option ${name === hop ? 'selected' : ''}>${name}</option>`).join('')}</select><button class="bm-icon-btn" aria-label="Remove relay ${i + 1}" data-remove-hop="${i}">${icon('x')}</button></div></div>`).join('')}</div>` : '<p class="modal-muted">Direct connection. No relays in this path.</p>'}</section>` + `<div style="margin-top:16px">${path(hops)}</div><details class="modal-details"><summary>Protocols</summary><div>${protocols()}<p class="modal-muted" style="margin-top:8px">Uses the global protocol settings.</p></div></details>`, button('Cancel', 'close') + button('Review route', 'route-review', 'bm-primary'));
   }
   function reconnect() {
     const v = state.variant;
     if (v === 0) {
-      shell('Reconnect Humancheck', 'Choose the exit for routes that use this relay.', section('Current destination', review([['Exit', 'Finland exit'], ['Affected routes', 'HCH to Finland, HCH through B2B']])) + section('New destination', select('Exit node', 'reconnect-exit', [['netcup', 'Netcup exit'], ['germany', 'Germany exit']], 'netcup')) + `<details class="modal-details"><summary>Advanced network settings</summary><div>${field('Transit TCP port', 'transit-port', '24443', 'Used only by intermediate relay hosts.', '', 'number')}</div></details>`, button('Cancel', 'close') + button('Review change', 'reconnect-review', 'bm-primary'));
+      shell('Reconnect Humancheck', 'Choose the exit for routes that use this relay.', section('Current destination', review([['Exit', 'Finland exit'], ['Affected routes', 'HCH › FINLAND, HCH › B2B › NETCUP']])) + section('New destination', select('Exit node', 'reconnect-exit', [['netcup', 'Netcup exit'], ['germany', 'Germany exit']], 'netcup')) + `<details class="modal-details"><summary>Advanced network settings</summary><div>${field('Transit TCP port', 'transit-port', '24443', 'Used only by intermediate relay hosts.', '', 'number')}</div></details>`, button('Cancel', 'close') + button('Review change', 'reconnect-review', 'bm-primary'));
     } else {
       shell(v === 3 ? 'The current route is still active' : v === 2 ? 'Checking the new destination' : 'Review reconnection', 'Humancheck → Netcup exit', path(['Humancheck']) + review([['Current exit', 'Finland exit'], ['New exit', 'Netcup exit'], ['Affected routes', '2 routes'], ['Preserved', 'Route IDs, users and subscription URLs']]) + (v === 3 ? callout('Netcup did not pass the traffic check', 'The change was not applied. The existing connection to Finland remains active.', 'bm-danger', 'alert') : callout('', 'The existing destination remains active until the new path passes its traffic checks.', '', 'lock')), button(v === 2 ? 'Close' : 'Back', v === 2 ? 'close' : 'reconnect-back') + button(v === 2 ? 'Checking…' : v === 3 ? 'Try again' : 'Check and reconnect', 'reconnect-start', 'bm-primary', v === 2));
     }
@@ -194,7 +190,7 @@
     else if (action === 'node-route') { state.chain = []; location.hash = '/route'; }
     else if (action === 'copy-command') { state.notice = 'Preview only: no private installation command was copied.'; render(); }
     else if (action === 'add-hop') { if (state.chain.length < 4) state.chain.push(state.chain.length ? 'Back2bed' : 'Humancheck'); setVariant(1); }
-    else if (action === 'route-review') { state.chain = state.variant === 0 ? [] : state.chain; setVariant(state.routeName.trim() ? 2 : 4); }
+    else if (action === 'route-review') { state.chain = state.variant === 0 ? [] : state.chain; setVariant(2); }
     else if (action === 'route-back') setVariant(state.chain.length ? 1 : 0);
     else if (action === 'reconnect-review') setVariant(1);
     else if (action === 'reconnect-back') setVariant(0);
@@ -207,7 +203,7 @@
     } else if (action === 'saved') { state.notice = 'Preview saved. No server settings were changed.'; render(); }
   });
   document.addEventListener('input', event => {
-    const keys = { 'node-name': 'name', 'node-address': 'address', 'node-host': 'host', 'node-origin': 'origin', 'route-name': 'routeName' };
+    const keys = { 'node-name': 'name', 'node-address': 'address', 'node-host': 'host', 'node-origin': 'origin' };
     if (keys[event.target.id]) state[keys[event.target.id]] = event.target.value;
   });
   document.addEventListener('change', event => {

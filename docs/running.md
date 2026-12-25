@@ -187,7 +187,7 @@ made before startup take effect on the first `up`.
 
 ## Named routes
 
-Use **Setup** in the panel to add, extend, edit, or rename a route. Review the
+Use **Setup** in the panel to add, extend or reconfigure a route. Review the
 hop order and relay settings before saving. For a manually configured stack,
 create an untracked `routes.conf` in the exit checkout. Each line contains
 a lowercase route ID followed by one to eight IPv4 relay endpoints in connection
@@ -217,10 +217,11 @@ saved to `.state/routes.conf`. Once it exists, that file takes precedence.
 Back up both route files if present, alongside `.env`. Keep the managed copy
 private and writable by the panel's operator account.
 
-Use `sh ctl route create ID LABEL HOP...` or `sh ctl route edit ID LABEL HOP...`
-over SSH. Use `sh ctl route rename ID LABEL` to change only the display name.
-Route IDs and user subscription URLs stay stable. Renaming updates the
-profile name on the next subscription refresh. Direct uses the shared exit.
+Use `sh ctl route create ID HOP...` or `sh ctl route edit ID HOP...`
+over SSH. Route paths are named automatically from node codes, display names
+and addresses. There is no separate route name or Rename action. Setup assigns
+an opaque ID to a new route; existing IDs and subscription URLs stay stable
+when its path or node names change. Direct uses the shared exit.
 Editing the original Two-hop route writes the managed `relay` entry. It takes
 precedence over `RELAY_ADDRESS`, which remains the fallback before that first
 edit. Saving its existing path and default name preserves its share link.

@@ -128,7 +128,10 @@
       }
       if (node.policy) Object.assign(node.policy, {upgradeCapable: true, softwareVersion: previewVersions.get(node.policy.id) || previewVersion});
     }
-    return { ...topology, nodeRegistration: true, nodes: [...nodes.values()] };
+    const config = { ...topology, nodeRegistration: true, nodes: [...nodes.values()] };
+    const paths = [config.direct ?? {id: 'direct', hops: [], exitId: 'local', host: config.exit}, ...routes];
+    config.labels = Object.fromEntries(paths.map(route => [route.id, config.codedRoutes?.[route.id]?.caption || automaticRouteName(config, route, paths)]));
+    return config;
   }
   const reply = (value, status = 200) => Response.json(value, { status });
   const empty = () => new Response(null, { status: 204 });
@@ -185,15 +188,13 @@
     if (post && path === 'setup/routes' && inputData.action === 'exit') {
       if (routes.some(route => route.id === inputData.id)) return new Response('Route already exists.', {status: 409});
       routes.push({id: inputData.id, exitId: inputData.exitId, host: inputData.host, hops: []});
-      topology.labels[inputData.id] = inputData.label;
       return empty();
     }
     if (post && path === 'setup/routes' && inputData.action === 'create') {
-      const { id, label, hops, exitId } = inputData;
+      const { id, hops, exitId } = inputData;
       if (routes.some(route => route.id === id)) return new Response('Route already exists.', { status: 409 });
       const exit = routes.find(route => route.exitId === exitId && !route.hops.length);
       routes.push({ id, hops, exitId, host: exit?.host });
-      topology.labels[id] = label;
       return empty();
     }
     if (post && path === 'setup/routes' && inputData.action === 'enable-protocols') {
@@ -204,8 +205,10 @@
     }
     if (post && /^setup\/relays\/[^/]+\/listener\/(prepare|publish|discard)$/.test(path)) {
       const [, , node, , action] = path.split('/');
-      const { id, label, hop, exitId, transit } = inputData;
+      const { id, hop, exitId, transit } = inputData;
       if (action === 'prepare') {
+        if (params.has('prepare-delay')) await new Promise(resolve => setTimeout(resolve, 2000));
+        if (params.has('prepare-failure')) return new Response('node remote has not applied its private links', { status: 409 });
         listenerPlans.set(node, JSON.stringify(inputData));
         return new Response(null, { status: 202 });
       }
@@ -218,7 +221,6 @@
       const replacement = routes.find(route => route.id === inputData.replace);
       if (replacement) Object.assign(replacement, { hops, exitId, host: exit?.host, generation: id, protocols });
       else routes.push({ id, hops, exitId, host: exit?.host, protocols });
-      topology.labels[replacement?.id ?? id] = label;
       listenerPlans.delete(node);
       return empty();
     }
@@ -258,7 +260,7 @@
         for (let i = 1; inputData.transitPort && i < hops.length; i++) {
           hops[i] = hops[i].replace(/:\d+$/, ':' + inputData.transitPort);
         }
-        return { id: route.id, label: topology.labels[route.id], hops,
+        return { id: route.id, label: setup().labels[route.id], hops,
           before: [...route.hops, (route.host ?? topology.exit) + ':443'], after: [...hops, host + ':443'] };
       });
       const signature = JSON.stringify([inputData.hop, inputData.exitId, inputData.transitPort, routes]);

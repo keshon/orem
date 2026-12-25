@@ -15,7 +15,7 @@ const help = `Usage: sh ctl COMMAND [ARG]
   setup | generate | validate | up | down | status | logs | client | check
   backup FILE | restore FILE DIRECTORY | renewal-alert-test | topology
   user add|remove|rename|enable|disable|password-rotate|details|list|link|routes|subscription|subscription-rotate|subscription-revoke
-  route create|edit|create-to|rename|remove|exit|node-label
+  route create|edit|create-to|remove|exit|node-label
   node list|review|apply|replace-key|prepare-identity|register-relay|upstream
 `
 

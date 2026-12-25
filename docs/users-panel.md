@@ -76,8 +76,7 @@ existing Xray connections may disconnect. Hysteria has its own process.
 
 The following legacy controls apply to older Compose deployments. Use **Add entry** for a relay that forwards to the
 exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
-change a relay route, including the original Two-hop profile. **Rename** on
-Direct changes its displayed name. In the route review, expand a relay and select
+change a relay route, including the original Two-hop profile. In the route review, expand a relay and select
 **Standalone Docker** or **Existing Traefik**. Check the upstream, listen port
 and, for Traefik, the TLS hostname, Docker network and entrypoint. **Copy relay
 command** copies the displayed command for that host. Run the commands
@@ -105,18 +104,30 @@ name or route code; the Node ID is read-only. Route codes accept 2–12 letters
 or digits and must be unique. A relay uses one route code for all its listener
 ports at the same IP address.
 
-Once every node in a route has a code, the graph uses those codes in hop
-order. Subscription entries prepend the protocol, for example
+The graph uses node codes in hop order, with display names or addresses for
+nodes without a code. Subscription entries prepend the protocol, for example
 `Naive--B2B-HC-ARC` or `VLESS--B2B-HC-ARC`. Individual copied links retain their
 existing naming. Where chains differ only in ports, OREM adds the first
 distinguishing port. The full path remains available in the route drawer.
-Clearing a route code restores the saved display names for routes through that
-node. Node IDs, route identifiers, credentials and subscription URLs stay the
+Clearing a route code uses the node display name or address in paths through
+that node. Node IDs, route identifiers, credentials and subscription URLs stay the
 same. Refresh the existing subscription to pick up new profile names.
 
 The CLI accepts the same values with
 `sh ctl route node-label NODE "Display name" CODE`. Omit `CODE` to keep the
 current route code, or pass an empty argument to clear it.
+
+### Automatic route paths
+
+Routes have no editable display name. Setup, route selection and profile sharing
+show the ordered path, for example `HCH › FINLAND`. Each node contributes its
+route code, or its display name or address when no code is set. Parallel paths
+through the same nodes include a distinguishing port.
+
+New routes receive an automatically generated technical ID. Existing IDs,
+credentials, user grants and subscription tokens are preserved. Reconfiguring a
+path or editing a node changes its generated caption, not its identity. Old
+saved route labels are ignored for display; no state migration is required.
 
 ## Allowed routes
 

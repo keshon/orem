@@ -31,7 +31,9 @@ provide a QR code and copy controls.
 
 Subscription profile names use `Protocol--RELAY-EXIT`, including every relay
 in order. For example, `Naive--HCH-ABS-GER`. Direct profiles use the exit
-code only. Individual share links and route names keep their existing format.
+code only. Without a code, the node display name or address is used. Individual
+share-link captions also follow the generated path. Changing a caption does not
+change credentials, route IDs or the subscription URL.
 
 ## Desktop
 

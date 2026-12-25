@@ -44,6 +44,7 @@ type exitPolicies struct {
 	recovering        map[string]bool
 	policyRecovery    map[string]bool
 	seen              map[string]time.Time
+	portReports       map[string][]uint16
 	retiring          map[string]bool
 }
 
@@ -630,6 +631,15 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 		p.seen = make(map[string]time.Time)
 	}
 	p.seen[id] = time.Now()
+	if p.portReports == nil {
+		p.portReports = make(map[string][]uint16)
+	}
+	delete(p.portReports, id)
+	if record.Node != nil {
+		if ports, err := parseOccupiedPorts(r.Header.Get("X-OREM-Occupied-Ports")); err == nil {
+			p.portReports[id] = ports
+		}
+	}
 	if record.Applied == version {
 		p.scheduleRetirements(record, snapshot)
 	}

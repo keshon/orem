@@ -48,7 +48,6 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Action string   `json:"action"`
 		ID     string   `json:"id"`
-		Label  string   `json:"label"`
 		Hops   []string `json:"hops"`
 		ExitID string   `json:"exitId"`
 		Host   string   `json:"host"`
@@ -73,11 +72,9 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	label := strings.TrimSpace(input.Label)
-	validAction := input.Action == "exit" || input.Action == "create" || input.Action == "edit" || input.Action == "rename"
-	validLabel := label != "" && len(label) <= 192 && strings.IndexFunc(label, unicode.IsControl) == -1
-	if !validAction || !validLabel || !routeID.MatchString(input.ID) || len(input.Hops) > 8 {
-		http.Error(w, "Invalid route action, ID, name or hop count.", http.StatusBadRequest)
+	validAction := input.Action == "exit" || input.Action == "create" || input.Action == "edit"
+	if !validAction || !routeID.MatchString(input.ID) || len(input.Hops) > 8 {
+		http.Error(w, "Invalid route action, ID or hop count.", http.StatusBadRequest)
 		return
 	}
 
@@ -109,7 +106,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		p.writeRoute(w, []string{"route", "exit", input.ID, label, input.ExitID, host, strings.Join(record.Logins, ",")})
+		p.writeRoute(w, []string{"route", "exit", input.ID, input.ExitID, host, strings.Join(record.Logins, ",")})
 		return
 	}
 
@@ -140,7 +137,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Use Reconnect to prepare and verify a change to an enrolled route.", http.StatusConflict)
 			return
 		}
-		p.writeRoute(w, []string{"route", "rename", input.ID, label})
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
@@ -164,7 +161,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 		input.ExitID = assignment
 	}
 	if input.ExitID != "" && input.ExitID != "local" {
-		p.saveManagedRelay(w, ctx, input.Action, input.ID, label, input.ExitID, input.Hops)
+		p.saveManagedRelay(w, ctx, input.Action, input.ID, input.ExitID, input.Hops)
 		return
 	}
 
@@ -180,7 +177,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	args := append([]string{"route", input.Action, input.ID, label}, input.Hops...)
+	args := append([]string{"route", input.Action, input.ID}, input.Hops...)
 	p.writeRoute(w, args)
 }
 
@@ -259,7 +256,7 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, action, id, label, exitID string, hops []string) {
+func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, action, id, exitID string, hops []string) {
 	if p.enrollment == nil || (action != "create" && action != "edit") || len(hops) == 0 || action == "create" && id == "relay" {
 		http.Error(w, "Choose an enrolled relay route and a managed exit.", http.StatusBadRequest)
 		return
@@ -274,9 +271,9 @@ func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, act
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	args := []string{"route", action, id, label}
+	args := []string{"route", action, id}
 	if action == "create" {
-		args = []string{"route", "create-to", id, label, exitID}
+		args = []string{"route", "create-to", id, exitID}
 	}
 	p.writeRoute(w, append(args, hops...))
 }
@@ -295,7 +292,7 @@ func (p *panel) renameNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Enter a valid node name.", http.StatusBadRequest)
 		return
 	}
-	args := []string{"route", "node-label", input.ID, label}
+	args := []string{"route", "node-label", input.ID}
 	if input.Code != nil {
 		args = append(args, strings.ToUpper(strings.TrimSpace(*input.Code)))
 	}
