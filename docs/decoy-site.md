@@ -51,6 +51,10 @@ has a watched file-provider directory, as described in
    the loopback origin URL. Run the generated command on the exit in a
    maintenance window. The installer publishes a Traefik TCP passthrough
    router for that hostname so Caddy can handle the site and proxy on TCP 443.
+   Caddy issues its certificate using TLS-ALPN-01 on that passthrough connection;
+   Traefik keeps HTTP-01 for the other sites. The hostname must reach the server
+   directly, without a CDN terminating TLS. See the TLS challenge prerequisite in
+   [Existing Traefik](exit-nodes.md#existing-traefik).
 4. Verify the public site, then add and test a route in Setup. If switching fails,
    stop the new node service and move only its `orem-<id>.toml` file out of
    Traefik's watched directory. Verify that the previous router serves the site

@@ -88,6 +88,13 @@ func TestManagedExitACMEConfig(t *testing.T) {
 		if !strings.Contains(string(caddy), "header_up X-Forwarded-Proto https") || !strings.Contains(string(caddy), `header_up X-Forwarded-Host "exit.example.com"`) {
 			t.Fatal("the site must see the external HTTPS origin through cleartext fallback")
 		}
+		if entry.Bridge != "" {
+			if strings.Count(string(caddy), "disable_http_challenge") != 3 || strings.Count(string(caddy), "alt_tlsalpn_port 28443") != 3 {
+				t.Fatal("all automatic TLS listeners behind Traefik must use TLS-ALPN on the public passthrough listener")
+			}
+		} else if strings.Contains(string(caddy), "disable_http_challenge") {
+			t.Fatal("dedicated exits must retain the default ACME challenges")
+		}
 		validate(t)
 	}
 	runtime.registration.WebUpstream = "http://127.0.0.1:13000"
@@ -107,5 +114,17 @@ func TestManagedExitACMEConfig(t *testing.T) {
 		t.Fatal("local HTTP origin must share the website handler, keep the public host and omit outbound TLS")
 	}
 	validate(t)
+	runtime.registration.TLSDir = filepath.Join(dir, "external-tls")
+	err = runtime.writeConfigs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caddy, err = os.ReadFile(filepath.Join(dir, "Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(caddy), "issuer acme") || strings.Count(string(caddy), "get_certificate orem_file") != 3 {
+		t.Fatal("external certificates must not enable an ACME issuer")
+	}
 
 }

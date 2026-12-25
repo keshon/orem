@@ -120,6 +120,9 @@ func (c container) ingress() (Config, error) {
 	}
 	for _, arg := range c.Config.Cmd {
 		key, value, ok := strings.Cut(strings.TrimPrefix(arg, "--"), "=")
+		if !ok && strings.HasPrefix(arg, "--") {
+			value, ok = "true", true
+		}
 		if ok {
 			settings[strings.ToLower(key)] = value
 		}
@@ -159,6 +162,15 @@ func (c container) ingress() (Config, error) {
 		}
 	} else if network, ok := c.NetworkSettings.Networks["proxy"]; ok {
 		config.Bridge = network.Gateway
+	}
+	// Traefik's TLS-ALPN handler otherwise runs before user TCP routers.
+	for key, value := range settings {
+		if strings.HasPrefix(key, "certificatesresolvers.") && strings.HasSuffix(key, ".acme.tlschallenge") && strings.EqualFold(value, "true") {
+			bypass := settings["entrypoints."+config.HTTPSEntry+".allowacmebypass"]
+			if !strings.EqualFold(bypass, "true") {
+				return config, fmt.Errorf("Traefik TLS-ALPN challenge intercepts exit certificates: enable entryPoints.%s.allowACMEByPass and recreate Traefik before installing", config.HTTPSEntry)
+			}
+		}
 	}
 	return config, config.validate()
 }

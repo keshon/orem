@@ -34,6 +34,11 @@ jobs:
         run: |
           go test ./...
           go vet ./...
+      - name: Check Traefik ACME coexistence
+        run: |
+          docker run --rm --entrypoint cat traefik:v3.7.17 /usr/local/bin/traefik > "$RUNNER_TEMP/traefik"
+          chmod +x "$RUNNER_TEMP/traefik"
+          OREM_TEST_TRAEFIK="$RUNNER_TEMP/traefik" go -C apps test ./internal/ingress -run TestTraefikACMEPassthrough -count=1
       - name: Check generated panel preview
         run: |
           python3 docs/uikit/sync-panel-preview.py

@@ -275,6 +275,10 @@ func (m *Managed) writeConfigs(dir string) error {
 		publicPort = ingress.HTTPSPort
 		options = fmt.Sprintf("http_port %d\n https_port %d\n default_bind %s", ingress.HTTPPort, ingress.HTTPSPort, m.entry.Bridge)
 		httpSite = fmt.Sprintf("http://%s:%d {\n bind %s\n redir https://%s{uri}\n}\n", r.ExitHost, ingress.HTTPPort, m.entry.Bridge, r.ExitHost)
+		if r.TLSDir == "" {
+			// Traefik may own HTTP-01; TLS-ALPN follows the exit's SNI passthrough.
+			tlsConfig = fmt.Sprintf("tls {\n  issuer acme {\n   disable_http_challenge\n   alt_tlsalpn_port %d\n  }\n }", ingress.HTTPSPort)
+		}
 	}
 	if r.TLSDir == "" {
 		options += "\n renewal_window_ratio {$OREM_TLS_RENEWAL_WINDOW:0.3333333333}\n renew_interval {$OREM_TLS_RENEW_INTERVAL:10m}"
