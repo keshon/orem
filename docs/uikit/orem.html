@@ -10,7 +10,7 @@
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=responsive-users">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=install-command">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=shared-scrollbars">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
@@ -18,7 +18,7 @@
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=node-ids-and-updates" defer></script>
 <script src="../../apps/internal/panel/web/scripts/qrcode.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=responsive-users" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=install-command" defer></script>
 </head>
 <body>
 
@@ -308,7 +308,7 @@
     </div>
     <div id="unified-node-install" class="route-review" hidden>
       <p>Run as root on the node. Allow the selected UDP port between nodes and the selected public entry ports.</p>
-      <pre id="unified-node-command" tabindex="0"></pre>
+      <pre id="unified-node-command" class="bm-scroll" tabindex="0" aria-label="Node installation command"></pre>
       <button class="btn primary" id="unified-node-copy" type="button">Copy install command</button>
       <p id="unified-node-copy-status" role="status" class="setup-status"></p>
     </div>
