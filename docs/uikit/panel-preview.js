@@ -79,7 +79,14 @@
   }
   const reconnectPlans = new Map();
   const listenerPlans = new Map();
+  const registrationTimes = new Map();
   function setup() {
+    if (params.get('node-state') === 'ready') {
+      for (const [id, started] of registrationTimes) {
+        if (Date.now() - started < 4500) continue;
+        for (const record of [...exits, ...relays].filter(record => record.id === id)) Object.assign(record, {pending: false, online: true, applied: 1, published: 1});
+      }
+    }
     const nodes = new Map([
       ['device', { id: 'device', name: 'Device', role: 'client' }],
       ['exit:local', { id: 'exit:local', name: 'Stack exit', role: 'exit', address: topology.exit + ':443' }],
@@ -104,6 +111,10 @@
     for (const policy of relays) {
       const route = routes.find(route => route.id === policy.relay.route);
       const node = nodes.get('relay:' + route?.hops[0]);
+      if (!node && registrationTimes.has(policy.id)) {
+        const address = policy.relay.address + ':29443';
+        nodes.set('relay:' + address, {id: 'relay:' + address, role: 'relay', name: policy.id, address, policy});
+      }
       if (node) {
         node.policy = policy;
         if (node === east && eastAlternate) eastAlternate.policy = policy;
@@ -171,6 +182,12 @@
       topology.disabledProtocols = inputData.disabled;
       return empty();
     }
+    if (post && path === 'setup/routes' && inputData.action === 'exit') {
+      if (routes.some(route => route.id === inputData.id)) return new Response('Route already exists.', {status: 409});
+      routes.push({id: inputData.id, exitId: inputData.exitId, host: inputData.host, hops: []});
+      topology.labels[inputData.id] = inputData.label;
+      return empty();
+    }
     if (post && path === 'setup/routes' && inputData.action === 'create') {
       const { id, label, hops, exitId } = inputData;
       if (routes.some(route => route.id === id)) return new Response('Route already exists.', { status: 409 });
@@ -208,8 +225,9 @@
     if (post && path.startsWith('setup/nodes/')) {
       const id = path.split('/').at(-1);
       if (relays.some(node => node.id === id) || exits.some(node => node.id === id)) return new Response('Node already registered.', { status: 409 });
-      if (inputData.firstPort) relays.push({ id, relay: { route: id, address: inputData.address }, online: false, pending: true });
-      if (inputData.gatewayPort) exits.push({ id, exitHost: inputData.exitHost, applied: 0, published: 0 });
+      registrationTimes.set(id, Date.now());
+      if (inputData.firstPort) relays.push({ id, relay: { route: id, address: inputData.address }, online: false, pending: true, published: 1, applied: 0 });
+      if (inputData.gatewayPort) exits.push({ id, exitHost: inputData.exitHost, pending: true, online: false, applied: 0, published: 1 });
       return reply({ id, command: 'orem-node install < registration.json' }, 201);
     }
     if (post && path.startsWith('setup/relays/')) {
@@ -222,14 +240,14 @@
         return empty();
       }
       if (record) return new Response('Node already registered.', { status: 409 });
-      relays.push({ id, relay: inputData, online: false, pending: true });
+      relays.push({ id, relay: inputData, online: false, pending: true, published: 1, applied: 0 });
       return reply({ id, policyURL: 'https://proxy.example.com/exit-policy/' + id,
         token: '0'.repeat(64), publicKey: '1'.repeat(64) }, 201);
     }
     if (post && path.startsWith('setup/exits/')) {
       const id = path.split('/').at(-1);
       if (exits.some(exit => exit.id === id)) return new Response('Exit already registered.', { status: 409 });
-      exits.push({ id, exitHost: inputData.exitHost, applied: 0, published: 0 });
+      exits.push({ id, exitHost: inputData.exitHost, pending: true, online: false, applied: 0, published: 1 });
       return reply({ id, policyURL: 'https://proxy.example.com/exit-policy/' + id,
         token: '0'.repeat(64), publicKey: '1'.repeat(64) }, 201);
     }

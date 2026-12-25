@@ -9,13 +9,14 @@
 
 <link rel="stylesheet" href="./panel.css?v=install-command">
 <link rel="stylesheet" href="./grouped-dropdown.css">
+<link rel="stylesheet" href="./dialogs.css?v=dialog-redesign-3">
 <link rel="stylesheet" href="./topology.css?v=shared-scrollbars">
 <script src="./relay-command.js" defer></script>
 <script src="./topology-camera.js?v=graph-curvature" defer></script>
-<script src="./topology.js?v=node-ids-and-updates" defer></script>
+<script src="./topology.js?v=dialog-redesign-3" defer></script>
 <script src="./qrcode.js" defer></script>
 <script src="./grouped-dropdown.js" defer></script>
-<script src="./panel.js?v=install-command" defer></script>
+<script src="./panel.js?v=dialog-redesign-3" defer></script>
 </head>
 <body>
 
@@ -204,335 +205,271 @@
   </nav>
 </div></footer>
 
-<dialog id="upgrade-dialog" aria-labelledby="upgrade-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="upgrade-form">
-    <h2 id="upgrade-title">Update nodes</h2>
-    <p id="upgrade-progress" role="status"></p>
-    <div class="route-form-fields">
-      <label>Release<select id="upgrade-version" required><option value="">Loading releases…</option></select></label>
-      <label>Image digest<input id="upgrade-digest" readonly spellcheck="false" placeholder="Resolved from registry"></label>
-      <p class="heading-note upgrade-note">Updates run in the background. You can close this dialog at any time.</p>
-      <fieldset class="route-next"><legend>Nodes (updated sequentially)</legend><div class="route-next-options bm-scroll bm-scroll-fade" id="upgrade-nodes"></div></fieldset>
-    </div>
-    <p class="err" id="upgrade-error" role="alert"></p>
-    <div class="dlg-foot">
-      <button class="btn" type="button" id="upgrade-close">Close</button>
-      <button class="btn primary" type="submit" id="upgrade-submit">Start update</button>
-    </div>
-  </form>
-</div></dialog>
+<dialog aria-labelledby="upgrade-title" class="modal-dialog dialog-shell" id="upgrade-dialog"><form class="modal-layout" id="upgrade-form"><header class="modal-head"><div class="modal-heading"><div><h2 id="upgrade-title">Update nodes</h2><p id="upgrade-description">Choose a published release and the servers to update.</p><p id="upgrade-progress" role="status"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+<div class="route-form-fields" id="upgrade-selection">
+<label>Release<select id="upgrade-version" required=""><option value="">Loading releases…</option></select></label><details class="modal-details"><summary>Release details</summary><label>Image digest<input id="upgrade-digest" placeholder="Resolved from registry" readonly="" spellcheck="false"/></label></details>
 
-<dialog id="node-edit-dialog" aria-labelledby="node-edit-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="node-edit-form" novalidate>
-    <h2 id="node-edit-title">Edit node</h2>
-    <div class="route-form-fields node-edit-fields">
-      <label for="node-edit-name">Display name
-        <input id="node-edit-name" maxlength="48" autocomplete="off" required>
-      </label>
-      <label for="node-edit-code">Route code
-        <input id="node-edit-code" placeholder="Optional" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="node-edit-hint node-edit-error">
-      </label>
-    </div>
-    <p class="node-edit-hint" id="node-edit-hint">2–12 letters or digits</p>
-    <p class="err" id="node-edit-error" role="alert"></p>
-    <div class="dlg-foot">
-      <button class="btn" type="button" id="node-edit-cancel">Cancel</button>
-      <button class="btn primary" type="submit" id="node-edit-save">Save</button>
-    </div>
-  </form>
-</div></dialog>
-<dialog id="dlg" aria-labelledby="dlgTitle"><div class="bm-dialog-scroll bm-scroll"><form method="dialog" id="dlgForm" novalidate>
-  <h2 id="dlgTitle"></h2><p id="dlgDesc"></p>
-  <div id="dlgField"><label for="dlgInput" id="dlgLabel">Username</label>
-    <input id="dlgInput" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></div>
-  <div class="err" id="dlgErr" role="alert"></div>
-  <div class="dlg-foot">
-    <button class="btn" type="button" id="dlgCancel">Cancel</button>
-    <button class="btn primary" type="submit" id="dlgOk"></button>
-  </div>
-</form></div></dialog>
-<dialog id="exit-route-dialog" aria-labelledby="exit-route-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="exit-route-form">
-    <h2 id="exit-route-title">Add direct route</h2>
-    <div class="route-form-fields">
-      <label for="exit-route-node">Exit <select id="exit-route-node" required></select></label>
-      <label for="exit-route-host">Public hostname <input id="exit-route-host" placeholder="exit.example.com" required></label>
-      <label for="exit-route-name">Route name <input id="exit-route-name" maxlength="96" required></label>
-    </div>
-    <p id="exit-route-error" class="err" role="alert"></p>
-    <div class="dlg-foot">
-      <button id="exit-route-cancel" class="btn" type="button">Cancel</button>
-      <button class="btn primary" type="submit">Add route</button>
-    </div>
-  </form>
-</div></dialog>
-<dialog id="unified-node-dialog" aria-labelledby="unified-node-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="unified-node-form" novalidate>
-    <h2 id="unified-node-title">Add node</h2>
-    <div id="unified-node-fields" class="route-form-fields node-registration">
-      <section class="route-form-fields" aria-labelledby="node-host-heading">
-        <h3 id="node-host-heading">Node</h3>
-        <label>Role<select id="unified-node-role"><option value="relay">Relay</option><option value="exit">Exit</option><option value="both">Relay and exit</option></select></label>
-        <div class="node-field-pair route-form-fields">
-          <label>Registration ID<input id="unified-node-id" required maxlength="32" placeholder="netcup-exit" autocomplete="off"><span class="heading-note">Used by the installer and node service.</span></label>
-          <label>Public IPv4 address<input id="unified-node-address" required placeholder="192.0.2.10" autocomplete="off"></label>
-        </div>
-      </section>
-      <section id="unified-exit-fields" class="route-form-fields" aria-labelledby="node-exit-heading" hidden>
-        <h3 id="node-exit-heading">Public website and proxy</h3>
-        <label>Exit hostname<input id="unified-exit-host" placeholder="exit.example.com" autocomplete="off">
-          <span class="heading-note">Point this hostname to the VPS. Clients use it to connect.</span></label>
-        <label>Ingress<select id="unified-exit-ingress" aria-describedby="unified-ingress-hint"><option value="">Dedicated Caddy</option><option value="traefik">Existing Traefik</option></select>
-          <span class="heading-note" id="unified-ingress-hint"></span></label>
-        <label>Website origin<input id="unified-web-upstream" type="url" placeholder="http://127.0.0.1:13000" autocomplete="off" aria-describedby="unified-web-hint">
-          <span class="heading-note" id="unified-web-hint"></span></label>
-        <div id="unified-master-fields" class="route-form-fields" hidden>
-          <label>Existing controller directory<input id="unified-legacy-root" placeholder="/opt/orem/controller" autocomplete="off"></label>
-        </div>
-        <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="unified-exit-users" tabindex="-1"></div></fieldset>
-      </section>
-      <details class="node-network" id="unified-node-network">
-        <summary>Network ports</summary>
-        <div class="route-form-fields">
-          <label>Private link UDP port<input id="unified-link-port" type="number" min="1024" max="65535" value="29546" required></label>
-          <div id="unified-relay-fields" class="node-field-pair route-form-fields">
-            <label>First relay TCP port<input id="unified-first-port" type="number" min="1024" max="65535" value="29443" required></label>
-            <label>Last relay TCP port<input id="unified-last-port" type="number" min="1024" max="65535" value="29450" required></label>
-          </div>
-          <label id="unified-gateway-field">Private exit gateway TCP port<input id="unified-gateway-port" type="number" min="1024" max="65535" value="17442"></label>
-        </div>
-      </details>
-    </div>
-    <div id="unified-node-install" class="route-review" hidden>
-      <p>Run as root on the node. Allow the selected UDP port between nodes and the selected public entry ports.</p>
-      <pre id="unified-node-command" class="bm-scroll" tabindex="0" aria-label="Node installation command"></pre>
-      <button class="btn primary" id="unified-node-copy" type="button">Copy install command</button>
-      <p id="unified-node-copy-status" role="status" class="setup-status"></p>
-    </div>
-    <p id="unified-node-error" class="err" role="alert"></p>
-    <div class="dlg-foot">
-      <button class="btn" id="unified-node-close" type="button">Close</button>
-      <button class="btn primary" id="unified-node-register" type="submit">Register node</button>
-    </div>
-  </form>
-</div></dialog>
-<dialog id="add-node-dialog" aria-labelledby="add-node-title"><div class="bm-dialog-scroll bm-scroll">
-  <form method="dialog">
-    <h2 id="add-node-title">Add node</h2>
-    <div class="node-choices">
-      <button class="btn profile-option" type="button" id="add-managed-relay">
-        <span><strong>Managed relay</strong><small>Install one agent for multiple routes.</small></span>
-      </button>
-      <button class="btn profile-option" type="button" data-route-action="add">
-        <span><strong>Relay for a new route</strong><small>Connect a relay to an exit.</small></span>
-      </button>
-      <button class="btn profile-option" type="button" data-route-action="extend">
-        <span><strong>Relay for an existing route</strong><small>Put a relay in front of an existing chain.</small></span>
-      </button>
-      <button class="btn profile-option" type="button" id="add-exit" hidden>
-        <span><strong>Exit</strong><small>Register a server to receive access policies.</small></span>
-      </button>
-    </div>
-    <div class="dlg-foot"><button class="btn">Cancel</button></div>
-  </form>
-</div></dialog>
-<dialog id="exit-dialog" aria-labelledby="exit-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="exit-form">
-    <h2 id="exit-title">Add exit</h2>
-    <p id="exit-description">Choose which users can connect through this exit.</p>
-    <div id="exit-fields" class="route-form-fields">
-      <label for="exit-id">Exit ID
-        <input id="exit-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*">
-      </label>
-      <fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="exit-users"></div></fieldset>
-    </div>
-    <div id="exit-credentials" class="route-review" hidden>
-      <section>
-        <div class="exit-file-heading">
-          <h3>Install on the exit server</h3>
-          <button class="btn primary" type="button" data-copy-exit="exit-bootstrap">Copy install command</button>
-        </div>
-        <p>Run from the checkout on the exit server. The TLS directory must contain cert.pem and key.pem.</p>
-        <pre id="exit-bootstrap" tabindex="0"></pre>
-      </section>
-      <details class="exit-manual"><summary>Manual setup files</summary>
-      <section>
-        <div class="exit-file-heading">
-          <h3>.env.node</h3>
-          <button class="btn" type="button" data-copy-exit="exit-settings">Copy settings</button>
-        </div>
-        <pre id="exit-settings" tabindex="0"></pre>
-      </section>
-      <section>
-        <div class="exit-file-heading">
-          <h3>data/node-policy/public.key</h3>
-          <button class="btn" type="button" data-copy-exit="exit-public-key">Copy public key</button>
-        </div>
-        <pre id="exit-public-key" tabindex="0"></pre>
-      </section>
-      </details>
-      <p id="exit-copy-status" role="status" class="setup-status"></p>
-    </div>
-    <p id="exit-error" class="err" role="alert"></p>
-    <div class="dlg-foot">
-      <button class="btn" type="button" id="exit-close">Close</button>
-      <button class="btn primary" type="submit" id="exit-register">Register exit</button>
-    </div>
-  </form>
-</div></dialog>
-<dialog id="relay-node-dialog" aria-labelledby="relay-node-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="relay-node-form">
-    <h2 id="relay-node-title">Register relay</h2>
-    <p id="relay-node-route"></p>
-    <div id="relay-node-fields" class="route-form-fields">
-      <label>Registration ID<input id="relay-node-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*"></label>
-      <label>Current upstream<input id="relay-node-upstream" required placeholder="exit.example.com:17442" autocomplete="off"></label>
-      <div id="managed-relay-fields" class="route-form-fields" hidden>
-        <label>Public IPv4 address<input id="managed-relay-address" autocomplete="off" placeholder="192.0.2.10"></label>
-        <label>First TCP port<input id="managed-relay-first-port" type="number" min="1024" max="65535" value="29443"></label>
-        <label>Last TCP port<input id="managed-relay-last-port" type="number" min="1024" max="65535" value="29450"></label>
-      </div>
-    </div>
-    <div id="relay-node-install" class="route-review" hidden>
-      <section>
-        <p id="relay-node-install-help">The token is shown once.</p>
-        <pre id="relay-node-settings" tabindex="0"></pre>
-        <button class="btn" type="button" id="relay-node-copy">Copy settings</button>
-      </section>
-    </div>
-    <p id="relay-node-error" class="err" role="alert"></p>
-    <div class="dlg-foot">
-      <button class="btn" type="button" id="relay-node-close">Close</button>
-      <button class="btn primary" type="submit" id="relay-node-register">Register relay</button>
-    </div>
-  </form>
-</div></dialog>
-<dialog id="reconnect-dialog" aria-labelledby="reconnect-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="reconnect-form" method="dialog">
-    <h2 id="reconnect-title">Reconnect relay</h2>
-    <p id="reconnect-description"></p>
-    <div class="route-form-fields">
-      <label>Exit node
-        <select id="reconnect-exit" required></select>
-      </label>
-      <label id="reconnect-port-field" hidden>Transit TCP port
-        <input id="reconnect-port" type="number" min="1" max="65535" value="24443" inputmode="numeric">
-        <small>Use a free port on the intermediate relay hosts.</small>
-      </label>
-    </div>
-    <div id="reconnect-review" class="route-review" hidden></div>
-    <div class="toast" data-relay-toast popover="manual" role="status"></div>
-    <p id="reconnect-error" class="form-error" role="alert"></p>
-    <div class="dlg-foot">
-      <button id="reconnect-cancel" class="btn" type="button">Cancel</button>
-      <button id="reconnect-submit" class="btn primary" type="submit">Review</button>
-    </div>
-  </form>
-</div></dialog>
+<fieldset class="route-next"><legend>Nodes (updated sequentially)</legend><div class="route-next-options bm-scroll bm-scroll-fade" id="upgrade-nodes"></div></fieldset>
+<p class="modal-callout upgrade-note">Registration, keys and routes are preserved. A failed activation attempts to restore the previous release.</p></div><section hidden="" id="upgrade-execution"><progress aria-label="Nodes updated" class="modal-progress" id="upgrade-meter" max="1" value="0"></progress><div aria-live="polite" id="upgrade-results"></div><p class="modal-callout" id="upgrade-running-note"></p><details class="modal-details"><summary>Update details</summary><dl class="modal-review" id="upgrade-summary"></dl></details></section>
+<p class="err" id="upgrade-error" role="alert"></p>
+</div><div class="dlg-foot modal-foot"><span class="foot-left" hidden="" id="upgrade-background">Background task</span>
+<button class="btn" id="upgrade-close" type="button">Close</button>
+<button class="btn primary" id="upgrade-submit" type="submit">Start update</button>
+<button class="btn primary" hidden="" id="upgrade-retry" type="button">Review retry</button></div></form></dialog>
 
-<dialog id="route-dialog" aria-labelledby="route-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="route-form" novalidate>
-    <h2 id="route-title"></h2>
-    <p id="route-description"></p>
-    <div class="route-form-fields" id="route-fields">
-      <label class="bm-field">
-        <span>Route name</span>
-        <input id="route-name" maxlength="48" autocomplete="off" placeholder="e.g. Backup entry">
-      </label>
-      <label id="route-endpoint-field">
-        <span>Entry relay address</span>
-        <input class="mono" id="route-endpoint" autocomplete="off" placeholder="192.0.2.40:443" spellcheck="false">
-        <small>IPv4 address. The port defaults to 443.</small>
-      </label>
-      <label id="route-exit-field" hidden>
+<dialog aria-labelledby="node-edit-title" class="modal-dialog dialog-shell small" id="node-edit-dialog"><form class="modal-layout" id="node-edit-form" novalidate=""><header class="modal-head"><div class="modal-heading"><div><h2 id="node-edit-title">Edit node</h2><p>Names and codes appear in the graph and subscription labels.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+<div class="route-form-fields node-edit-fields">
+<label class="modal-field" for="node-edit-name">Display name
+        <input autocomplete="off" id="node-edit-name" maxlength="48" required=""/>
+</label>
+
+<div class="modal-pair"><label class="modal-field" for="node-edit-code">Route code
+        <input aria-describedby="node-edit-hint node-edit-error" autocapitalize="characters" autocomplete="off" id="node-edit-code" maxlength="12" placeholder="Optional" spellcheck="false"/>
+<p class="node-edit-hint" id="node-edit-hint">2–12 letters or digits</p></label><label class="modal-field">Node ID<input id="node-edit-registration" readonly=""/><span class="heading-note">Fixed at registration.</span></label></div></div>
+
+<p class="err" id="node-edit-error" role="alert"></p>
+</div><div class="dlg-foot modal-foot">
+<button class="btn" id="node-edit-cancel" type="button">Cancel</button>
+<button class="btn primary" id="node-edit-save" type="submit">Save</button>
+</div></form></dialog>
+<dialog aria-labelledby="dlgTitle" class="modal-dialog dialog-shell small" id="dlg"><form class="modal-layout" id="dlgForm" method="dialog" novalidate=""><header class="modal-head"><div class="modal-heading"><div><h2 id="dlgTitle"></h2><p id="dlgDesc"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+
+<div id="dlgField" class="modal-field"><label for="dlgInput" id="dlgLabel">Username</label>
+<input autocapitalize="off" autocomplete="off" id="dlgInput" maxlength="32" spellcheck="false"/></div>
+<div class="err" id="dlgErr" role="alert"></div>
+
+</div><div class="dlg-foot modal-foot">
+<button class="btn" id="dlgCancel" type="button">Cancel</button>
+<button class="btn primary" id="dlgOk" type="submit"></button>
+</div></form></dialog>
+<dialog aria-labelledby="unified-node-title" class="modal-dialog dialog-shell" id="unified-node-dialog"><form class="modal-layout" id="unified-node-form" novalidate=""><header class="modal-head"><div class="modal-heading"><div><h2 id="unified-node-title">Add node</h2><p class="err" id="unified-node-description" role="alert"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div><ol aria-label="Registration progress" class="modal-steps" id="unified-node-steps"><li data-node-step="0"><span>1</span>Server</li><li data-node-step="1"><span>2</span>Access</li><li data-node-step="2"><span>3</span>Install</li><li data-node-step="3"><span>4</span>Connect</li></ol></header><div class="modal-body bm-scroll">
+<div class="route-form-fields node-registration" id="unified-node-fields">
+<section aria-labelledby="node-host-heading" class="route-form-fields modal-section">
+<h3 id="node-host-heading">Server</h3>
+<label class="modal-field">Role<select id="unified-node-role"><option value="relay">Relay</option><option selected="" value="exit">Exit</option><option value="both">Relay and exit</option></select></label>
+<div class="node-field-pair route-form-fields modal-pair">
+<label class="modal-field">Node ID<input autocomplete="off" id="unified-node-id" maxlength="32" placeholder="netcup-exit" required=""/><span class="heading-note">Used by the installer and node service.</span></label>
+<label class="modal-field">Public IPv4 address<input autocomplete="off" id="unified-node-address" placeholder="192.0.2.10" required=""/><span class="heading-note">The address of this server.</span></label>
+</div>
+</section>
+<section aria-labelledby="node-exit-heading" class="route-form-fields modal-section" hidden="" id="unified-exit-fields">
+<h3 id="node-exit-heading">Website and ingress</h3>
+<label class="modal-field">Public hostname<input autocomplete="off" id="unified-exit-host" placeholder="exit.example.com"/>
+<span class="heading-note">Point this hostname to the VPS. Clients use it to connect.</span></label>
+<label class="modal-field">Ingress<select aria-describedby="unified-ingress-hint" id="unified-exit-ingress"><option value="">Dedicated Caddy</option><option value="traefik">Existing Traefik</option></select>
+<span class="heading-note" id="unified-ingress-hint"></span></label>
+<label class="modal-field">Website origin<input aria-describedby="unified-web-hint" autocomplete="off" id="unified-web-upstream" placeholder="http://127.0.0.1:13000" type="url"/>
+<span class="heading-note" id="unified-web-hint"></span></label>
+<div class="route-form-fields" hidden="" id="unified-master-fields">
+<label class="modal-field">Existing controller directory<input autocomplete="off" id="unified-legacy-root" placeholder="/opt/orem/controller"/></label>
+</div>
+</section>
+<details class="node-network modal-details" id="unified-node-network">
+<summary>Network ports</summary>
+<div class="route-form-fields">
+<label class="modal-field">Private link UDP port<input id="unified-link-port" max="65535" min="1024" required="" type="number" value="29546"/></label>
+<div class="node-field-pair route-form-fields modal-pair" id="unified-relay-fields">
+<label class="modal-field">First relay TCP port<input id="unified-first-port" max="65535" min="1024" required="" type="number" value="29443"/></label>
+<label class="modal-field">Last relay TCP port<input id="unified-last-port" max="65535" min="1024" required="" type="number" value="29450"/></label>
+</div>
+<label class="modal-field" id="unified-gateway-field">Private exit gateway TCP port<input id="unified-gateway-port" max="65535" min="1024" type="number" value="17442"/></label>
+</div>
+</details>
+</div><section class="modal-section" hidden="" id="unified-node-access"><h3>Allowed users</h3><fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="unified-exit-users" tabindex="-1"></div></fieldset><p class="modal-callout">Adding a server does not create a route. Choose the connection path after installation.</p></section>
+<div class="route-review" hidden="" id="unified-node-install"><dl class="modal-review" id="unified-node-summary"></dl>
+
+<div class="modal-command"><div><span>Install command</span><span>Run as root</span></div><pre aria-label="Node installation command" class="bm-scroll" id="unified-node-command" tabindex="0"></pre></div>
+
+<p class="setup-status" id="unified-node-copy-status" role="status"></p>
+<div class="modal-callout"><div><strong>Waiting for this server</strong>Keep this dialog open to see the connection status, or return to Setup later.</div></div></div><section hidden="" id="unified-node-connection"><ul aria-live="polite" class="modal-checks" id="unified-node-checks"></ul><div class="modal-callout" id="unified-node-attention" role="status"></div></section>
+<p class="err" id="unified-node-error" role="alert"></p></div><div class="dlg-foot modal-foot"><button class="btn" hidden="" id="unified-node-back" type="button">Back</button>
+<button class="btn" id="unified-node-close" type="button">Close</button>
+<button class="btn primary" id="unified-node-register" type="submit">Register node</button>
+<button class="btn primary" id="unified-node-next" type="button">Continue</button><button class="btn primary" hidden="" id="unified-node-route" type="button">Add route</button><button class="btn primary" hidden="" id="unified-node-copy" type="button">Copy command</button></div></form></dialog>
+<dialog aria-labelledby="add-node-title" class="modal-dialog dialog-shell" id="add-node-dialog"><form class="modal-layout" method="dialog"><header class="modal-head"><div class="modal-heading"><div><h2 id="add-node-title">Add node</h2><p>Choose the type of connection to add.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+
+<div class="node-choices">
+<button class="btn profile-option" id="add-managed-relay" type="button">
+<span><strong>Managed relay</strong><small>Install one agent for multiple routes.</small></span>
+</button>
+<button class="btn profile-option" data-route-action="add" type="button">
+<span><strong>Relay for a new route</strong><small>Connect a relay to an exit.</small></span>
+</button>
+<button class="btn profile-option" data-route-action="extend" type="button">
+<span><strong>Relay for an existing route</strong><small>Put a relay in front of an existing chain.</small></span>
+</button>
+<button class="btn profile-option" hidden="" id="add-exit" type="button">
+<span><strong>Exit</strong><small>Register a server to receive access policies.</small></span>
+</button>
+</div>
+
+</div><div class="dlg-foot modal-foot"><button class="btn">Cancel</button></div></form></dialog>
+<dialog aria-labelledby="exit-title" class="modal-dialog dialog-shell" id="exit-dialog"><form class="modal-layout" id="exit-form"><header class="modal-head"><div class="modal-heading"><div><h2 id="exit-title">Add exit</h2><p id="exit-description">Choose which users can connect through this exit.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+
+
+<div class="route-form-fields" id="exit-fields">
+<label for="exit-id">Node ID
+        <input autocomplete="off" id="exit-id" maxlength="63" pattern="[a-z][a-z0-9-]*" required=""/>
+</label>
+<fieldset class="route-next"><legend>Allowed users</legend><div class="route-next-options bm-scroll" id="exit-users"></div></fieldset>
+</div>
+<div class="route-review" hidden="" id="exit-credentials">
+<section>
+<div class="exit-file-heading">
+<h3>Install on the exit server</h3>
+<button class="btn primary" data-copy-exit="exit-bootstrap" type="button">Copy install command</button>
+</div>
+<p>Run from the checkout on the exit server. The TLS directory must contain cert.pem and key.pem.</p>
+<pre id="exit-bootstrap" tabindex="0"></pre>
+</section>
+<details class="exit-manual"><summary>Manual setup files</summary>
+<section>
+<div class="exit-file-heading">
+<h3>.env.node</h3>
+<button class="btn" data-copy-exit="exit-settings" type="button">Copy settings</button>
+</div>
+<pre id="exit-settings" tabindex="0"></pre>
+</section>
+<section>
+<div class="exit-file-heading">
+<h3>data/node-policy/public.key</h3>
+<button class="btn" data-copy-exit="exit-public-key" type="button">Copy public key</button>
+</div>
+<pre id="exit-public-key" tabindex="0"></pre>
+</section>
+</details>
+<p class="setup-status" id="exit-copy-status" role="status"></p>
+</div>
+<p class="err" id="exit-error" role="alert"></p>
+
+</div><div class="dlg-foot modal-foot">
+<button class="btn" id="exit-close" type="button">Close</button>
+<button class="btn primary" id="exit-register" type="submit">Register exit</button>
+</div></form></dialog>
+<dialog aria-labelledby="relay-node-title" class="modal-dialog dialog-shell" id="relay-node-dialog"><form class="modal-layout" id="relay-node-form"><header class="modal-head"><div class="modal-heading"><div><h2 id="relay-node-title">Register relay</h2><p id="relay-node-route"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+<div class="route-form-fields" id="relay-node-fields">
+<label class="modal-field">Node ID<input autocomplete="off" id="relay-node-id" maxlength="63" pattern="[a-z][a-z0-9-]*" required=""/></label>
+<label class="modal-field">Current upstream<input autocomplete="off" id="relay-node-upstream" placeholder="exit.example.com:17442" required=""/></label>
+<div class="route-form-fields" hidden="" id="managed-relay-fields">
+<label class="modal-field">Public IPv4 address<input autocomplete="off" id="managed-relay-address" placeholder="192.0.2.10"/></label>
+<label class="modal-field">First TCP port<input id="managed-relay-first-port" max="65535" min="1024" type="number" value="29443"/></label>
+<label class="modal-field">Last TCP port<input id="managed-relay-last-port" max="65535" min="1024" type="number" value="29450"/></label>
+</div>
+</div>
+<div class="route-review" hidden="" id="relay-node-install">
+<section>
+<p id="relay-node-install-help">The token is shown once.</p>
+<pre id="relay-node-settings" tabindex="0"></pre>
+<button class="btn" id="relay-node-copy" type="button">Copy settings</button>
+</section>
+</div>
+<p class="err" id="relay-node-error" role="alert"></p>
+</div><div class="dlg-foot modal-foot">
+<button class="btn" id="relay-node-close" type="button">Close</button>
+<button class="btn primary" id="relay-node-register" type="submit">Register relay</button>
+</div></form></dialog>
+<dialog aria-labelledby="reconnect-title" class="modal-dialog dialog-shell" id="reconnect-dialog"><form class="modal-layout" id="reconnect-form" method="dialog"><header class="modal-head"><div class="modal-heading"><div><h2 id="reconnect-title">Reconnect relay</h2><p id="reconnect-description"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+<section class="modal-section" id="reconnect-current"><h3>Current destination</h3><dl class="modal-review" id="reconnect-current-facts"></dl></section><div class="route-form-fields" id="reconnect-fields">
+<label class="modal-field">Exit node
+        <select id="reconnect-exit" required=""></select>
+</label>
+<label class="modal-field" hidden="" id="reconnect-port-field">Transit TCP port
+        <input id="reconnect-port" inputmode="numeric" max="65535" min="1" type="number" value="24443"/>
+<small>Use a free port on the intermediate relay hosts.</small>
+</label>
+</div>
+<div class="route-review" hidden="" id="reconnect-review"></div>
+<div class="toast" data-relay-toast="" popover="manual" role="status"></div>
+<p class="form-error" id="reconnect-error" role="alert"></p>
+</div><div class="dlg-foot modal-foot"><button class="btn" hidden="" id="reconnect-back" type="button">Back</button>
+<button class="btn" id="reconnect-cancel" type="button">Cancel</button>
+<button class="btn primary" id="reconnect-submit" type="submit">Review</button>
+</div></form></dialog>
+
+<dialog aria-labelledby="route-title" class="modal-dialog dialog-shell" id="route-dialog"><form class="modal-layout" id="route-form" novalidate=""><header class="modal-head"><div class="modal-heading"><div><h2 id="route-title"></h2><p id="route-description"></p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+<div class="route-form-fields" id="route-fields">
+<label class="bm-field modal-field">
+<span>Route name</span>
+<input autocomplete="off" id="route-name" maxlength="48" placeholder="e.g. Backup entry"/>
+</label>
+<label class="modal-field" id="route-endpoint-field">
+<span>Entry relay address</span>
+<input autocomplete="off" class="mono" id="route-endpoint" placeholder="192.0.2.40:443" spellcheck="false"/>
+<small>IPv4 address. The port defaults to 443.</small>
+</label>
+<label class="modal-field" hidden="" id="route-exit-field">
         Exit node
         <select id="route-exit"></select>
-      </label>
-      <fieldset class="route-next" id="route-hops-field" hidden>
-        <legend>Relays in connection order</legend>
-        <div id="route-hops"></div>
-        <button class="btn sm" type="button" id="route-add-hop">Add relay</button>
-      </fieldset>
-      <fieldset class="route-next" id="route-base-field" hidden>
-        <legend>Next node</legend>
-        <div class="route-next-options bm-scroll" id="route-base"></div>
-      </fieldset>
-    </div>
-    <div class="route-review" id="route-review" hidden></div>
-    <p id="route-error" role="alert"></p>
-    <div class="dlg-foot">
-      <button class="btn" type="button" id="route-cancel">Cancel</button>
-      <button class="btn" type="button" id="route-back" hidden>Back</button>
-      <button class="btn primary" type="submit" id="route-submit">Review route</button>
-    </div>
-  </form>
-  <div class="toast show" popover="manual" role="status" data-relay-toast></div>
-</div></dialog>
+</label>
+<label class="modal-field" hidden="" id="route-public-host-field">Public hostname<input autocomplete="off" id="route-public-host" placeholder="exit.example.com"/></label><fieldset aria-labelledby="route-relays-title" class="route-next" hidden="" id="route-hops-field"><div class="modal-split-heading"><h3 id="route-relays-title">Relays</h3><button class="btn sm ghost" id="route-add-hop" type="button">＋ Add relay</button></div>
 
-<dialog id="share-dialog" class="bm-scroll" aria-labelledby="share-title"><div class="bm-dialog-scroll bm-scroll">
-  <div class="share-panel">
-    <header class="share-head">
-      <div class="who">
-        <span class="av" id="share-avatar" aria-hidden="true"></span>
-        <div><h2 id="share-title"></h2><p id="share-context">Scan with a compatible client to import</p></div>
-      </div>
-      <button class="icon-btn" type="button" id="share-close" aria-label="Close"></button>
-    </header>
-    <div class="seg share-mode" role="group" aria-label="Link type">
-      <button type="button" data-share-mode="subscription" aria-pressed="true">Subscription</button>
-      <button type="button" data-share-mode="profile" aria-pressed="false">Profile</button>
-    </div>
-    <p id="share-summary" class="share-summary" hidden></p>
-    <p id="share-status" class="share-status" role="status" hidden></p>
-    <button id="share-create" class="btn primary share-create" type="button" hidden>Create subscription</button>
-    <div class="share-content" id="share-content" hidden>
-      <div class="share-qr"><canvas id="share-qr" role="img" aria-label="QR code for the selected private link"></canvas></div>
-      <div class="grouped-dropdown" id="share-selectors" hidden>
-        <button type="button" class="btn grouped-dropdown-trigger" id="share-profile" aria-label="Connection profile" aria-haspopup="listbox" aria-controls="share-profile-options" aria-expanded="false">
-          <span class="grouped-dropdown-value"></span>
-          <svg class="i dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <div class="grouped-dropdown-popover" hidden>
-          <div class="grouped-dropdown-options bm-scroll bm-scroll-fade" role="listbox" id="share-profile-options" aria-label="Connection profile" tabindex="-1"></div>
-        </div>
-      </div>
-      <div class="share-codebox">
-        <code id="share-link"></code>
-        <button class="btn sm" type="button" id="share-copy">Copy</button>
-      </div>
-      <textarea id="share-manual" aria-label="Private link" rows="3" readonly hidden></textarea>
-      <div class="share-warning"><span id="share-lock" aria-hidden="true"></span><div><strong id="share-warning-title">Private link</strong><span>Share this QR code and link privately.</span></div></div>
-    </div>
-    <div class="dlg-foot share-actions">
-      <button class="btn" type="button" id="share-download" disabled>Download PNG</button>
-      <button class="btn primary" type="button" id="share-done">Done</button>
-    </div>
-  </div>
-</div></dialog>
-<dialog id="link-dialog" aria-labelledby="link-title"><div class="bm-dialog-scroll bm-scroll"><form method="dialog">
-  <h2 id="link-title">Copy this link</h2>
-  <p>Automatic copying is unavailable. Copy the selected link.</p>
-  <textarea id="link-value" aria-label="Profile link" rows="4" readonly></textarea>
-  <div class="dlg-foot"><button class="btn">Done</button></div>
-</form></div></dialog>
+<div id="route-hops"></div>
+
+<p class="modal-muted" id="route-direct-hint">Direct connection. No relays in this path.</p></fieldset>
+<fieldset class="route-next" hidden="" id="route-base-field">
+<legend>Next node</legend>
+<div class="route-next-options bm-scroll" id="route-base"></div>
+</fieldset>
+</div><div hidden="" id="route-path-preview"></div>
+<div class="route-review" hidden="" id="route-review"></div>
+<p id="route-error" role="alert"></p>
+</div><div class="dlg-foot modal-foot">
+<button class="btn" id="route-cancel" type="button">Cancel</button>
+<button class="btn" hidden="" id="route-back" type="button">Back</button>
+<button class="btn primary" id="route-submit" type="submit">Review route</button>
+</div></form></dialog>
+
+<dialog aria-labelledby="share-title" class="modal-dialog dialog-shell small" id="share-dialog"><div class="share-panel modal-layout"><header class="modal-head"><div class="modal-heading"><div><h2 id="share-title"></h2><p id="share-context">Scan with a compatible client to import</p><span aria-hidden="true" class="av" hidden="" id="share-avatar"></span></div><button aria-label="Close" class="icon-btn" id="share-close" type="button"></button></div></header><div class="modal-body bm-scroll"><p class="share-summary" hidden="" id="share-summary"></p>
+<div class="modal-share-mode"><div aria-label="Link type" class="seg share-mode" role="group">
+<button aria-pressed="true" data-share-mode="subscription" type="button">Subscription</button>
+<button aria-pressed="false" data-share-mode="profile" type="button">Profile</button>
+</div></div>
+<p class="share-status" hidden="" id="share-status" role="status"></p>
+<button class="btn primary share-create" hidden="" id="share-create" type="button">Create subscription</button>
+<div class="share-content" hidden="" id="share-content">
+<div class="share-qr"><canvas aria-label="QR code for the selected private link" id="share-qr" role="img"></canvas></div>
+<div class="grouped-dropdown" hidden="" id="share-selectors">
+<button aria-controls="share-profile-options" aria-expanded="false" aria-haspopup="listbox" aria-label="Connection profile" class="btn grouped-dropdown-trigger" id="share-profile" type="button">
+<span class="grouped-dropdown-value"></span>
+<svg aria-hidden="true" class="i dropdown-chevron" viewbox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></svg>
+</button>
+<div class="grouped-dropdown-popover" hidden="">
+<div aria-label="Connection profile" class="grouped-dropdown-options bm-scroll bm-scroll-fade" id="share-profile-options" role="listbox" tabindex="-1"></div>
+</div>
+</div>
+<div class="share-codebox">
+<code id="share-link"></code>
+<button class="btn sm" id="share-copy" type="button">Copy</button>
+</div>
+<textarea aria-label="Private link" hidden="" id="share-manual" readonly="" rows="3"></textarea>
+<div class="share-warning"><span aria-hidden="true" id="share-lock"></span><div><strong id="share-warning-title">Private link</strong><span>Share this QR code and link privately.</span></div></div>
+</div>
+</div><div class="dlg-foot share-actions modal-foot">
+<button class="btn" disabled="" id="share-download" type="button">Download PNG</button>
+<button class="btn primary" id="share-done" type="button">Done</button>
+</div></div></dialog>
+<dialog aria-labelledby="link-title" class="modal-dialog dialog-shell small" id="link-dialog"><form class="modal-layout" method="dialog"><header class="modal-head"><div class="modal-heading"><div><h2 id="link-title">Copy this link</h2><p>Automatic copying is unavailable. Copy the selected link.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+
+
+<textarea aria-label="Profile link" id="link-value" readonly="" rows="4"></textarea>
+
+</div><div class="dlg-foot modal-foot"><button class="btn">Done</button></div></form></dialog>
 <div class="toast" id="toast" role="status"></div>
-<dialog id="user-routes-dialog" aria-labelledby="user-routes-title"><div class="bm-dialog-scroll bm-scroll">
-  <form id="user-routes-form">
-    <h2 id="user-routes-title">Allowed routes</h2>
-    <p>Changes apply to new connections and to the next subscription refresh.</p>
-    <label class="route-next-option"><input type="checkbox" id="user-routes-all"><span>Allow all configured routes, including future routes</span></label>
-    <fieldset id="user-routes-options" class="route-next">
-      <legend>Selected routes</legend>
-      <p class="route-next-hint" id="user-routes-lock-hint" hidden>Turn off “Allow all configured routes” to select individual routes.</p>
-      <div id="user-routes-list" class="route-next-options bm-scroll bm-scroll-fade"></div>
-    </fieldset>
-    <p id="user-routes-error" role="alert"></p>
-    <div class="dlg-foot">
-      <button class="btn" type="button" id="user-routes-cancel">Cancel</button>
-      <button class="btn primary" type="submit" id="user-routes-save">Save routes</button>
-    </div>
-  </form>
-</div></dialog>
+<dialog aria-labelledby="user-routes-title" class="modal-dialog dialog-shell" id="user-routes-dialog"><form class="modal-layout" id="user-routes-form"><header class="modal-head"><div class="modal-heading"><div><h2 id="user-routes-title">Allowed routes</h2><p>Changes apply to new connections and to the next subscription refresh.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
+
+
+<label class="route-next-option"><input id="user-routes-all" type="checkbox"/><span>Allow all configured routes, including future routes</span></label>
+<fieldset class="route-next" id="user-routes-options">
+<legend>Selected routes</legend>
+<p class="route-next-hint" hidden="" id="user-routes-lock-hint">Turn off “Allow all configured routes” to select individual routes.</p>
+<div class="route-next-options bm-scroll bm-scroll-fade" id="user-routes-list"></div>
+</fieldset>
+<p id="user-routes-error" role="alert"></p>
+
+</div><div class="dlg-foot modal-foot">
+<button class="btn" id="user-routes-cancel" type="button">Cancel</button>
+<button class="btn primary" id="user-routes-save" type="submit">Save routes</button>
+</div></form></dialog>
 
 
 </body>

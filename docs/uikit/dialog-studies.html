@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OREM — Dialog studies</title>
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="patterns.css">
+  <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
+  <link rel="stylesheet" href="../../apps/internal/panel/web/styles/interaction.css">
+  <link rel="stylesheet" href="../../apps/internal/panel/web/styles/dialogs.css">
+  <link rel="stylesheet" href="dialog-studies.css">
+</head>
+<body>
+  <header class="study-topbar">
+    <a class="study-brand" href="./index.html#/dialog-studies"><img src="../../apps/internal/panel/web/orem.svg" alt="">OREM <span>Dialog studies</span></a>
+    <div class="study-tools">
+      <div class="bm-seg" aria-label="Preview width">
+        <button type="button" data-width="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" data-width="mobile" aria-pressed="false">Mobile</button>
+      </div>
+      <button class="bm-icon-btn" type="button" data-bm-theme-toggle aria-label="Toggle theme"></button>
+    </div>
+  </header>
+  <div class="study-layout">
+    <nav class="study-nav bm-scroll" aria-label="Dialog studies" id="study-nav"></nav>
+    <main class="study-main">
+      <div class="study-caption"><div><h1 id="study-title"></h1><p id="study-description"></p></div><span class="study-preview-label">Interactive mockup</span></div>
+      <div class="study-states" id="study-states" aria-label="Example states"></div>
+      <div class="study-stage bm-dot-grid" id="study-stage">
+        <section class="modal-dialog" role="dialog" aria-modal="false" aria-labelledby="dialog-title" id="modal-dialog"></section>
+      </div>
+      <p class="study-note" id="study-note">Sample data only. Actions stay in this preview.</p>
+    </main>
+  </div>
+  <script src="kit.js"></script>
+  <script src="../../apps/internal/panel/web/scripts/qrcode.js"></script>
+  <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js"></script>
+  <script src="dialog-studies.js"></script>
+</body>
+</html>

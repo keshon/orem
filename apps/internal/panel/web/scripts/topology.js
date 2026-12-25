@@ -452,7 +452,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
         <span class="node-head">
           <span class="node-icon">${icon(glyphs[node.type])}</span>
           <span class="graph-node-heading"><strong title="${escape(name)}">${escape(name)}</strong></span>
-          ${node.code && !display.private() ? `<span class="node-id-chip" title="Node ID: ${escape(node.code)}">${escape(node.code)}</span>` : ''}
+          ${node.code && !display.private() ? `<span class="node-id-chip" title="Route code: ${escape(node.code)}">${escape(node.code)}</span>` : ''}
         </span>
       </button>
         ${node.id === 'device' && graphUsers.length ? graphUsers.map(user => `<button type="button" class="node-endpoint-row graph-user-row"
@@ -559,11 +559,12 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const code = $('#graph-node-code');
     code.hidden = !node.code || display.private();
     code.textContent = code.hidden ? '' : node.code;
-    code.title = code.hidden ? '' : 'Node ID: ' + node.code;
+    code.title = code.hidden ? '' : 'Route code: ' + node.code;
     $('#graph-node-type').textContent = node.exitKey ? 'Relay / Exit' : node.name === node.type ? '' : node.type;
     $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
     const status = policyStatus(node.status);
     const facts = [
+      ['Node ID', node.status?.id ? (display.private() ? 'Hidden' : node.status.id) : ''],
       ['Managed port', node.managedEndpoint && policyStatus(node.managedEndpoint.status)],
       ['Policy', status],
       ['Software version', node.status ? (node.status.softwareVersion?.slice(0, 7) || 'Unknown') : ''],

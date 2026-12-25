@@ -39,6 +39,9 @@ shows registered exits with no route and their policy status.
 On native managed nodes, use **Add → Add node** to register a host and copy its
 installation command. Choose a role first, then configure the public hostname
 and website origin for exits. Expand **Network ports** to change defaults.
+Continue to access selection, register the node, then copy and run the install
+command. The dialog shows the applied policy when the agent connects. Closing
+the dialog leaves the registration intact.
 See [reusing a website on the exit hostname](decoy-site.md#reuse-the-sites-public-hostname-with-traefik).
 Use **Add → Add route** to choose an ordered set of relays and
 the destination exit. Select all protocols to publish Naive Proxy, VLESS with
@@ -87,27 +90,33 @@ The graph shows saved configuration. Managed exits accept direct routes.
 Relay paths terminate at the stack exit.
 
 
-### Short node IDs and route codes
+### Node IDs, display names and route codes
 
-Registration ID identifies the installed node and its service. To change how a
-node appears in the panel, open it in Setup and choose **Edit node → Display name**. The optional **Route code**
-accepts 2–12 letters or digits and must be unique. A relay uses the same ID for
-all its listener ports at one IP. Setup shows the ID beside the node name on
-the canvas and in the details drawer.
+These labels refer to three different values:
 
-Once every node in a route has a short ID, the graph uses those IDs in hop
-order and exported profiles use a hyphenated name such as `B2B-HC-ARC`.
-Subscription entries prepend the protocol, for example `Naive--B2B-HC-ARC`
-or `VLESS--B2B-HC-ARC`. Individual copied links retain their existing naming.
-Where chains differ only in ports, OREM adds the first distinguishing port.
-The full path remains available in the route drawer. Clearing an ID restores
-the saved display names for routes through that node. Route identifiers,
-credentials and subscription URLs stay the same. Refresh the existing
-subscription to pick up new profile names.
+| Label | Purpose | Example |
+| --- | --- | --- |
+| **Node ID** | Permanent registration identity, also used in the agent service name. | `archive-exit` |
+| **Display name** | Editable name shown in Setup and the graph. | `Archive exit` |
+| **Route code** | Optional short code shown on the graph and used in profile labels. | `ARC` |
 
-The CLI accepts the same optional field with
-`sh ctl route node-label NODE "Node name" CODE`. Omit `CODE` to keep the current
-ID, or pass an empty argument to clear it.
+Register a server with its **Node ID**. In **Edit node**, change its display
+name or route code; the Node ID is read-only. Route codes accept 2–12 letters
+or digits and must be unique. A relay uses one route code for all its listener
+ports at the same IP address.
+
+Once every node in a route has a code, the graph uses those codes in hop
+order. Subscription entries prepend the protocol, for example
+`Naive--B2B-HC-ARC` or `VLESS--B2B-HC-ARC`. Individual copied links retain their
+existing naming. Where chains differ only in ports, OREM adds the first
+distinguishing port. The full path remains available in the route drawer.
+Clearing a route code restores the saved display names for routes through that
+node. Node IDs, route identifiers, credentials and subscription URLs stay the
+same. Refresh the existing subscription to pick up new profile names.
+
+The CLI accepts the same values with
+`sh ctl route node-label NODE "Display name" CODE`. Omit `CODE` to keep the
+current route code, or pass an empty argument to clear it.
 
 ## Allowed routes
 
@@ -177,10 +186,10 @@ and interactive previews of the panel. From the repository root, run
 
 The [Users preview](uikit/orem.html?view=users) and
 [Setup preview](uikit/orem.html?view=setup) use sample accounts and nodes.
-Add `&layout=parallel` for parallel entries or `&naming=three-hop` for node ID
+Add `&layout=parallel` for parallel entries or `&naming=three-hop` for route code
 examples. The catalog also has separate reconnection, large graph and two-exit
-studies. Most changes reset on refresh; the node ID example keeps its sample
-IDs in session storage.
+studies. Most changes reset on refresh; the route code example keeps its sample
+codes in session storage.
 
 ## Subscription protocols
 

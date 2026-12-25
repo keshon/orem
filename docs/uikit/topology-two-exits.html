@@ -117,7 +117,7 @@ document.querySelector('#mobile').innerHTML = routes.map(route => {
 document.querySelector('.topology').addEventListener('click', async event => {
   const button = event.target.closest('[data-rename-node]');
   if (!button) return;
-  const label = await BM.ask({ title: 'Rename node', field: 'Node name', value: button.textContent, ok: 'Save',
+  const label = await BM.ask({ title: 'Rename node', field: 'Display name', value: button.textContent, ok: 'Save',
     validate: value => value ? '' : 'Enter a node name.' });
   if (!label) return;
   const key = CSS.escape(button.dataset.renameNode);

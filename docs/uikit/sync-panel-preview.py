@@ -6,7 +6,7 @@ from pathlib import Path
 kit = Path(__file__).resolve().parent
 panel = kit.parent.parent / "apps" / "internal" / "panel" / "web"
 page = (panel / "index.html").read_text(encoding="utf-8")
-page = page.replace("<head>", '<head>\n<script src="./panel-preview.js?v=share-profile" defer></script>', 1)
+page = page.replace("<head>", '<head>\n<script src="./panel-preview.js?v=dialog-redesign" defer></script>', 1)
 def preview_asset(match):
     attribute, filename, query = match.groups()
     if filename == "panel-preview.js":

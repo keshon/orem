@@ -126,6 +126,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /{$}", serveAsset("web/index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /orem.svg", serveAsset("web/orem.svg", "image/svg+xml"))
 	mux.HandleFunc("GET /panel.css", serveAsset("web/styles/panel.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /dialogs.css", serveAsset("web/styles/dialogs.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /interaction.css", serveAsset("web/styles/interaction.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /grouped-dropdown.css", serveAsset("web/styles/grouped-dropdown.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /grouped-dropdown.js", serveAsset("web/scripts/grouped-dropdown.js", "text/javascript; charset=utf-8"))

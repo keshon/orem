@@ -82,6 +82,8 @@ const api = {
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const P = {
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  alert: '<path d="M12 3 2 21h20L12 3z"/><path d="M12 9v5m0 3h.01"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h3M21 17v4"/>',
   download: '<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>',
@@ -112,6 +114,39 @@ const P = {
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
+for (const button of document.querySelectorAll('[data-dialog-close]')) {
+  button.innerHTML = icon('close');
+  button.addEventListener('click', () => {
+    const dialog = button.closest('dialog');
+    const event = new Event('cancel', { cancelable: true });
+    if (dialog.dispatchEvent(event)) dialog.close();
+  });
+}
+
+let nativeFieldError;
+document.addEventListener('invalid', event => {
+  const field = event.target;
+  if (!field.closest('dialog')) return;
+  event.preventDefault();
+  if (nativeFieldError) {
+    nativeFieldError.field.removeAttribute('aria-invalid');
+    nativeFieldError.message.remove();
+  }
+  const message = document.createElement('span');
+  message.className = 'route-field-error';
+  message.textContent = field.validationMessage;
+  message.setAttribute('role', 'alert');
+  field.closest('label, .modal-field')?.append(message);
+  field.setAttribute('aria-invalid', 'true');
+  nativeFieldError = {field, message};
+  field.focus();
+}, true);
+document.addEventListener('input', event => {
+  if (nativeFieldError?.field !== event.target) return;
+  nativeFieldError.field.removeAttribute('aria-invalid');
+  nativeFieldError.message.remove();
+  nativeFieldError = null;
+});
 const displayAliases = new Map();
 const exampleNames = ['Alex Morgan', 'Jamie Jordan', 'Taylor Reed', 'Sam Parker', 'Casey Brooks', 'Robin Ellis', 'Morgan Blake', 'Avery Quinn'];
 const exampleSites = ['Cedar', 'Maple', 'Birch', 'Willow', 'Hazel', 'Juniper', 'Aspen', 'Alder'];
@@ -189,12 +224,9 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#share-dialog', '#route-dialog', '#reconnect-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog', '#relay-node-dialog']) {
-      const dialog = $(id);
-      if (dialog.open) {
-        if (id === '#dlg') $('#dlgCancel').click();
-        else dialog.close();
-      }
+    for (const dialog of document.querySelectorAll('dialog[open]')) {
+      if (dialog.id === 'dlg') $('#dlgCancel').click();
+      else dialog.close();
     }
     $('#link-value').value = '';
     clearExitCredentials();
@@ -400,6 +432,106 @@ setInterval(async () => {
 }, 30000);
 const addNodeDialog = $('#add-node-dialog');
 const unifiedNodeDialog = $('#unified-node-dialog');
+let nodeRegistrationSession;
+function showNodeStep(step) {
+  const session = nodeRegistrationSession;
+  if (!session) return;
+  session.step = step;
+  $('#unified-node-fields').hidden = step !== 0;
+  $('#unified-node-access').hidden = step !== 1;
+  $('#unified-node-install').hidden = step !== 2;
+  $('#unified-node-connection').hidden = step !== 3;
+  $('#unified-node-register').hidden = step !== 1;
+  $('#unified-node-back').hidden = step !== 1;
+  $('#unified-node-next').hidden = step === 1 || step === 2 || (step === 3 && session.ready);
+  $('#unified-node-next').disabled = step === 3;
+  $('#unified-node-copy').hidden = step !== 2;
+  $('#unified-node-close').hidden = step === 1;
+  $('#unified-node-close').textContent = step === 0 ? 'Cancel' : 'Close';
+  $('#unified-node-next').textContent = step === 0 ? 'Continue' : 'Checking…';
+  $('#unified-node-route').hidden = step !== 3 || !session.ready;
+  const titles = ['Add node', 'Who can use this exit?', 'Install the agent', session.ready ? 'Node connected' : 'Connecting node'];
+  const descriptions = ['Connect a server to OREM. Its role determines the settings below.', 'Select the users whose access policies will be sent to this server.', 'Registration is ready. Run the install command as root on the server.', session.ready ? 'The server is ready. Add a route to make it available to users.' : 'The agent is checking the connection and applying its first policy.'];
+  $('#unified-node-title').textContent = titles[step];
+  $('#unified-node-description').textContent = descriptions[step];
+  for (const item of $('#unified-node-steps').children) {
+    const index = Number(item.dataset.nodeStep);
+    item.classList.toggle('complete', index < step);
+    if (index === step) item.setAttribute('aria-current', 'step');
+    else item.removeAttribute('aria-current');
+  }
+  $('#unified-node-error').textContent = '';
+  unifiedNodeDialog.querySelector('.modal-body').scrollTop = 0;
+}
+function readNodeForm() {
+  const role = $('#unified-node-role').value;
+  const relay = role !== 'exit', exit = role !== 'relay';
+  return { id: $('#unified-node-id').value.trim(), relay, exit, payload: {
+    address: $('#unified-node-address').value.trim(), linkPort: Number($('#unified-link-port').value),
+    firstPort: relay ? Number($('#unified-first-port').value) : 0,
+    lastPort: relay ? Number($('#unified-last-port').value) : 0,
+    gatewayPort: exit ? Number($('#unified-gateway-port').value) : 0,
+    exitHost: exit ? $('#unified-exit-host').value.trim().toLowerCase() : '',
+    ingress: exit ? $('#unified-exit-ingress').value : '',
+    webUpstream: exit ? $('#unified-web-upstream').value.trim() : '',
+    legacyRoot: !$('#unified-master-fields').hidden ? $('#unified-legacy-root').value.trim() : '',
+    users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
+  }};
+}
+function nodeFormIssue(issue) {
+  if (issue[0] !== 'exit-users') showNodeStep(0);
+  showNodeFieldIssue($('#unified-' + (['id', 'address'].includes(issue[0]) ? 'node-' : '') + issue[0]), issue[1]);
+}
+function advanceNodeStep() {
+  if (nodeRegistrationSession?.id) { showNodeStep(3); void refreshNodes().then(renderNodeConnection); return; }
+  const {id, payload, relay, exit} = readNodeForm();
+  const issue = validateNodeForm(id, payload, relay, exit, false);
+  if (issue) { nodeFormIssue(issue); return; }
+  if (exit) showNodeStep(1);
+  else $('#unified-node-form').requestSubmit($('#unified-node-register'));
+}
+function renderNodeConnection() {
+  const session = nodeRegistrationSession;
+  if (!session?.id || !unifiedNodeDialog.open) return;
+  const node = setupConfig?.nodes.find(node => node.policy?.id === session.id);
+  const policy = node?.policy;
+  session.ready = Boolean(policy?.online && !policy.pending && policy.applied > 0 && policy.applied >= policy.published);
+  if (policy?.pending) session.awaitingEnrollment = true;
+  const connected = policy && !policy.pending && (session.awaitingEnrollment || policy.online || policy.applied > 0);
+  if (session.step === 2 && connected) showNodeStep(3);
+  if (session.step !== 3) return;
+  const rows = [
+    ['Registration accepted', true, 'Identity saved'],
+    ['Policy applied', Boolean(policy?.applied > 0 && policy.applied >= policy.published), policy?.applied ? 'Version ' + policy.applied : 'Waiting'],
+    [session.payload.exitHost ? 'HTTPS entry verified by agent' : 'Relay agent', session.ready, session.ready ? 'Ready' : 'Waiting for acknowledgement'],
+  ];
+  $('#unified-node-checks').innerHTML = rows.map(([name, ok, detail]) => `<li class="${ok ? '' : 'pending'}">${icon(ok ? 'check' : 'refresh')}<span>${name}</span><small>${esc(detail)}</small></li>`).join('');
+  $('#unified-node-attention').textContent = session.ready
+    ? 'Registration, keys and policy are stored on the node.'
+    : 'You can close this dialog. The server continues connecting in the background. If installation reports an error, keep the registration and check the agent journal.';
+  $('#unified-node-title').textContent = session.ready ? 'Node connected' : 'Connecting node';
+  $('#unified-node-description').textContent = session.ready ? 'The server is ready. Add a route to make it available to users.' : 'Waiting for the agent to acknowledge its policy and listeners.';
+  $('#unified-node-route').hidden = !session.ready;
+  $('#unified-node-next').hidden = session.ready;
+  const delayed = !session.ready && Date.now() - session.registeredAt > 90000;
+  $('#unified-node-next').disabled = !delayed;
+  $('#unified-node-next').textContent = delayed ? 'Check again' : 'Checking…';
+  if (delayed) $('#unified-node-attention').textContent = 'The agent has not confirmed readiness yet. Check the install output and its systemd journal. The registration is saved; do not delete the node to retry.';
+}
+$('#unified-node-next').addEventListener('click', advanceNodeStep);
+$('#unified-node-back').addEventListener('click', () => showNodeStep(0));
+$('#unified-node-route').addEventListener('click', () => {
+  const session = nodeRegistrationSession;
+  if (!session?.ready) return;
+  unifiedNodeDialog.close();
+  if (session.payload.exitHost) openExitRoute(session.id);
+  else openRouteEditor('compose', undefined, [session.payload.address + ':' + session.payload.firstPort]);
+});
+setInterval(async () => {
+  if (!signedIn || !unifiedNodeDialog.open || !nodeRegistrationSession?.id) return;
+  await refreshNodes();
+  renderNodeConnection();
+}, 3000);
 function syncNodeCapabilities() {
   const role = $('#unified-node-role').value;
   const relay = role !== 'exit', exit = role !== 'relay';
@@ -447,7 +579,7 @@ function showNodeFieldIssue(field, text) {
   if (details) details.open = true;
   field.focus();
 }
-function validateNodeForm(id, payload, relay, exit) {
+function validateNodeForm(id, payload, relay, exit, checkUsers = true) {
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || ['local', 'direct'].includes(id)) {
     return ['id', 'Start with a lowercase letter. Use up to 32 lowercase letters, digits or hyphens. Local and direct are reserved.'];
   }
@@ -475,9 +607,10 @@ function validateNodeForm(id, payload, relay, exit) {
     }
   }
   if ($('#unified-legacy-root').required && !payload.legacyRoot.startsWith('/')) return ['legacy-root', 'Enter the absolute path to the existing controller checkout.'];
-  if (!payload.users.length) return ['exit-users', 'Select at least one user.'];
+  if (checkUsers && !payload.users.length) return ['exit-users', 'Select at least one user.'];
 }
 function openUnifiedNode() {
+  nodeRegistrationSession = {step: 0};
   clearNodeFieldIssue();
   $('#unified-node-form').reset();
   $('#unified-node-network').open = false;
@@ -500,7 +633,9 @@ function openUnifiedNode() {
   $('#unified-node-error').textContent = '';
   $('#unified-node-copy-status').textContent = '';
   syncNodeCapabilities();
+  showNodeStep(0);
   unifiedNodeDialog.showModal();
+  $('#unified-node-role').focus();
 }
 $('#add-node').addEventListener('click', () => {
   if (setupConfig?.nodeRegistration && setupConfig?.enrollment) openUnifiedNode();
@@ -516,49 +651,41 @@ $('#unified-node-fields').addEventListener('input', event => {
 $('#unified-exit-host').addEventListener('input', syncNodeCapabilities);
 $('#unified-node-close').addEventListener('click', () => unifiedNodeDialog.close());
 unifiedNodeDialog.addEventListener('close', () => { $('#unified-node-command').textContent = ''; });
+unifiedNodeDialog.addEventListener('cancel', event => { if ($('#unified-node-register').disabled) event.preventDefault(); });
 $('#unified-node-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#unified-node-command').textContent); $('#unified-node-copy-status').textContent = 'Copied.'; }
   catch { $('#unified-node-copy-status').textContent = 'Select and copy the command.'; }
 });
 $('#unified-node-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const role = $('#unified-node-role').value;
-  const relay = role !== 'exit', exit = role !== 'relay';
+  if (nodeRegistrationSession?.id) return;
+  const {id, payload, relay, exit} = readNodeForm();
+  if (nodeRegistrationSession.step === 0 && exit) { advanceNodeStep(); return; }
   const button = $('#unified-node-register');
   const error = $('#unified-node-error');
-  const payload = {
-    address: $('#unified-node-address').value.trim(), linkPort: Number($('#unified-link-port').value),
-    firstPort: relay ? Number($('#unified-first-port').value) : 0,
-    lastPort: relay ? Number($('#unified-last-port').value) : 0,
-    gatewayPort: exit ? Number($('#unified-gateway-port').value) : 0,
-    exitHost: exit ? $('#unified-exit-host').value.trim().toLowerCase() : '',
-    ingress: exit ? $('#unified-exit-ingress').value : '',
-    webUpstream: exit ? $('#unified-web-upstream').value.trim() : '',
-    legacyRoot: !$('#unified-master-fields').hidden ? $('#unified-legacy-root').value.trim() : '',
-    users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
-  };
   error.textContent = '';
   clearNodeFieldIssue();
-  const id = $('#unified-node-id').value.trim();
   const issue = validateNodeForm(id, payload, relay, exit);
   if (issue) {
-    showNodeFieldIssue($('#unified-' + (['id', 'address'].includes(issue[0]) ? 'node-' : '') + issue[0]), issue[1]);
+    nodeFormIssue(issue);
     return;
   }
   button.disabled = true;
+  const session = nodeRegistrationSession;
   try {
     const result = await api.registerNode(id, payload);
-    if (!unifiedNodeDialog.open) return;
+    if (!unifiedNodeDialog.open || nodeRegistrationSession !== session) return;
     $('#unified-node-command').textContent = result.command;
-    $('#unified-node-title').textContent = 'Node registered';
-    $('#unified-node-fields').hidden = true;
-    $('#unified-node-install').hidden = false;
-    button.hidden = true;
+    nodeRegistrationSession.id = id;
+    nodeRegistrationSession.payload = payload;
+    nodeRegistrationSession.registeredAt = Date.now();
+    $('#unified-node-summary').innerHTML = `<dt>Node</dt><dd>${esc(id)}</dd><dt>Address</dt><dd><code>${esc(payload.address)}</code></dd><dt>Ingress</dt><dd>${payload.exitHost ? payload.ingress === 'traefik' ? 'Existing Traefik' : 'Dedicated OREM' : 'Relay'}</dd>`;
+    showNodeStep(2);
     void refreshNodes();
   } catch (failure) {
     const field = ['id', 'address'].includes(failure.field) ? 'node-' + failure.field : failure.field;
     const input = field && document.getElementById('unified-' + field);
-    if (input) showNodeFieldIssue(input, failure.message);
+    if (input) { showNodeStep(field === 'exit-users' ? 1 : 0); showNodeFieldIssue(input, failure.message); }
     else error.textContent = failure.message;
   }
   finally { button.disabled = false; }
@@ -665,6 +792,7 @@ let editedNode;
 
 function renameNode(key, name) {
   editedNode = key;
+  $('#node-edit-registration').value = setupConfig?.nodes.find(node => node.id === key)?.policy?.id || 'Not registered';
   nodeEditName.value = name;
   nodeEditCode.value = setupConfig?.nodeIDs?.[nodeCodeKey(key)] ?? '';
   nodeEditName.removeAttribute('aria-invalid');
@@ -683,12 +811,13 @@ $('#node-edit-form').addEventListener('submit', async event => {
   const code = nodeEditCode.value.trim().toUpperCase();
   const duplicate = code && Object.entries(setupConfig?.nodeIDs ?? {}).some(([id, value]) => id !== nodeCodeKey(key) && value === code);
   const error = !label ? 'Enter a node name.' : code && !/^[A-Z0-9]{2,12}$/.test(code)
-    ? 'Use 2–12 letters or digits for the ID.' : duplicate ? 'This node ID is already in use.' : '';
+    ? 'Use 2–12 letters or digits for the route code.' : duplicate ? 'This route code is already in use.' : '';
   nodeEditName.removeAttribute('aria-invalid');
   nodeEditCode.removeAttribute('aria-invalid');
   nodeEditError.textContent = error;
   if (error) {
     const field = label ? nodeEditCode : nodeEditName;
+    field.closest('label').append(nodeEditError);
     field.setAttribute('aria-invalid', 'true');
     field.focus();
     return;
@@ -708,44 +837,11 @@ $('#node-edit-form').addEventListener('submit', async event => {
   }
 });
 
-const exitRouteDialog = $('#exit-route-dialog');
 function openExitRoute(id) {
   if (!setupConfig || !availableExits.length) return;
-  $('#exit-route-node').replaceChildren(...availableExits.map(exit =>
-    new Option(nodeLabel(setupConfig, 'exit:' + exit.id, exit.id), exit.id)));
-  if (availableExits.some(exit => exit.id === id)) $('#exit-route-node').value = id;
-  syncExitRouteHost();
-  $('#exit-route-name').value = '';
-  $('#exit-route-error').textContent = '';
-  exitRouteDialog.showModal();
+  openRouteEditor('direct', undefined, [], id);
 }
-function syncExitRouteHost() {
-  const node = availableExits.find(exit => exit.id === $('#exit-route-node').value);
-  $('#exit-route-host').value = node?.exitHost ?? '';
-  $('#exit-route-host').readOnly = Boolean(node?.exitHost);
-}
-$('#exit-route-node').addEventListener('change', syncExitRouteHost);
 $('#add-exit-route').addEventListener('click', () => openExitRoute());
-$('#exit-route-cancel').addEventListener('click', () => exitRouteDialog.close());
-$('#exit-route-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const button = event.submitter;
-  const label = $('#exit-route-name').value.trim();
-  const id = routeID(label);
-  const error = $('#exit-route-error');
-  button.disabled = true;
-  error.textContent = '';
-  try {
-    await api.saveRoute({ action: 'exit', id, label, exitId: $('#exit-route-node').value, host: $('#exit-route-host').value.trim() });
-    exitRouteDialog.close();
-    await showView('setup');
-    toast('Route added');
-  } catch (failure) {
-    error.textContent = failure.message;
-  } finally {
-    button.disabled = false;
-  }
-});
 
 function renderTopology(config) {
   const routes = configuredRoutes(config);
@@ -879,6 +975,9 @@ function resetReconnect() {
   reconnectRequest++;
   reconnectPlan = null;
   $('#reconnect-exit').disabled = false;
+  $('#reconnect-fields').hidden = false;
+  $('#reconnect-current').hidden = false;
+  $('#reconnect-back').hidden = true;
   $('#reconnect-submit').disabled = !$('#reconnect-exit').options.length;
   $('#reconnect-review').replaceChildren();
   $('#reconnect-review').hidden = true;
@@ -891,7 +990,9 @@ function openReconnect(hop) {
   const current = new Set(routes.filter(route => route.hops.includes(hop)).map(route => route.exitId));
   const exits = relayExitChoices(routes).filter(route => route.host && !current.has(route.exitId));
   reconnectHop = hop;
-  $('#reconnect-description').textContent = nodeLabel(setupConfig, 'relay:' + hop, hop);
+  $('#reconnect-title').textContent = 'Reconnect ' + nodeLabel(setupConfig, 'relay:' + hop, hop);
+  $('#reconnect-description').textContent = 'Choose the exit for routes that use this relay.';
+  $('#reconnect-current-facts').innerHTML = `<dt>Exit</dt><dd>${[...current].map(id => esc(nodeLabel(setupConfig, 'exit:' + id, id))).join(', ')}</dd><dt>Affected routes</dt><dd>${routes.filter(route => route.hops.includes(hop)).map(route => esc(route.label)).join(', ')}</dd>`;
   $('#reconnect-exit').replaceChildren(...exits.map(exit =>
     new Option(nodeLabel(setupConfig, 'exit:' + exit.exitId, exit.exitId), exit.exitId)));
   $('#reconnect-port-field').hidden = !routes.some(route => route.hops.indexOf(hop) > 0);
@@ -903,7 +1004,7 @@ function openReconnect(hop) {
 }
 
 function reviewPath(nodes, label) {
-  return `<ol class="route-path" aria-label="${esc(label)}">${nodes.map(node => `<li><span>${esc(node)}</span></li>`).join('')}</ol>`;
+  return `<div class="modal-path" aria-label="${esc(label)}">${nodes.map((node, index) => `<div class="modal-path-row">${icon(index === 0 ? 'device' : index === nodes.length - 1 ? 'server' : 'relay')}<div><strong>${esc(index === 0 ? 'Users' : node)}</strong></div></div>`).join('')}</div>`;
 }
 
 function renderReconnect(plan, draft) {
@@ -911,10 +1012,8 @@ function renderReconnect(plan, draft) {
   const cards = plan.routes.map(route => `
     <section>
       <h3>${esc(route.label || routeLabel(route.id))}</h3>
-      <div class="review-paths">
-        <div><h4>Current path</h4>${reviewPath(['Device', ...route.before], 'Current path')}</div>
-        <div><h4>After applying</h4>${reviewPath(['Device', ...route.after], 'After applying')}</div>
-      </div>
+      ${reviewPath(['Users', ...route.after], 'Proposed connection')}
+      <dl class="modal-review"><dt>Current exit</dt><dd>${esc(route.before.at(-1))}</dd><dt>New exit</dt><dd>${esc(route.after.at(-1))}</dd><dt>Preserved</dt><dd>Route IDs, users and subscription URLs</dd></dl>
       ${!plan.ready && setupConfig.nodes.some(node => node.policy?.online && node.policy?.relay?.route === route.id)
         ? `<button class="btn sm" type="button" data-prepare-identity="${esc(route.id)}">Prepare identity on relay</button>
            <p data-prepare-status role="status"></p>` : ''}
@@ -928,6 +1027,10 @@ function renderReconnect(plan, draft) {
         <details><summary>Deployment commands</summary><div data-reconnect-commands></div></details>
       </section>`}`;
   review.hidden = false;
+  $('#reconnect-fields').hidden = true;
+  $('#reconnect-current').hidden = true;
+  $('#reconnect-back').hidden = false;
+  $('#reconnect-title').textContent = 'Review reconnection';
   for (const button of review.querySelectorAll('[data-prepare-identity]')) {
     button.addEventListener('click', async () => {
       button.disabled = true;
@@ -972,10 +1075,12 @@ $('#reconnect-form').addEventListener('submit', async event => {
       if (!reconnectDialog.open || request !== reconnectRequest) return;
       renderReconnect(plan, draft);
       reconnectPlan = { ...draft, revision: plan.revision };
-      button.textContent = 'Apply';
+      button.textContent = 'Check and reconnect';
       return;
     }
     reconnectApplying = true;
+    $('#reconnect-back').disabled = true;
+    $('#reconnect-title').textContent = 'Checking the new destination';
     $('#reconnect-cancel').disabled = true;
     port.disabled = true;
     button.textContent = 'Waiting for exit…';
@@ -989,11 +1094,12 @@ $('#reconnect-form').addEventListener('submit', async event => {
   } finally {
     if (reconnectApplying) {
       reconnectApplying = false;
+      $('#reconnect-back').disabled = false;
       $('#reconnect-cancel').disabled = false;
       port.disabled = $('#reconnect-port-field').hidden;
     }
     if (request === reconnectRequest) {
-      if (reconnectPlan) button.textContent = 'Apply';
+      if (reconnectPlan) button.textContent = 'Check and reconnect';
       button.disabled = false;
       exit.disabled = false;
     }
@@ -1001,6 +1107,7 @@ $('#reconnect-form').addEventListener('submit', async event => {
 });
 $('#reconnect-exit').addEventListener('change', resetReconnect);
 $('#reconnect-port').addEventListener('input', resetReconnect);
+$('#reconnect-back').addEventListener('click', resetReconnect);
 $('#reconnect-cancel').addEventListener('click', () => reconnectDialog.close());
 reconnectDialog.addEventListener('cancel', event => {
   if (reconnectApplying) event.preventDefault();
@@ -1021,6 +1128,15 @@ function relayExitChoices(routes) {
 
 $('#compose-route').addEventListener('click', () => topology.startDraft());
 
+function updateRoutePathPreview() {
+  const compose = routeEditor?.mode === 'compose';
+  $('#route-path-preview').hidden = !compose || $('#route-fields').hidden;
+  $('#route-direct-hint').hidden = $('#route-hops').children.length > 0;
+  if (!compose) return;
+  const hops = [...$('#route-hops').querySelectorAll('select')].map(select => select.selectedOptions[0]?.textContent || 'Choose a relay');
+  const exit = $('#route-exit').selectedOptions[0]?.textContent || 'Choose an exit';
+  $('#route-path-preview').innerHTML = reviewPath(['Users', ...hops, exit], 'Connection path');
+}
 function addRouteHop(address = '') {
   const list = $('#route-hops');
   const row = document.createElement('div');
@@ -1045,10 +1161,13 @@ function addRouteHop(address = '') {
   row.querySelector('button').addEventListener('click', () => {
     clearRouteFieldError();
     row.remove();
+    updateRoutePathPreview();
     $('#route-add-hop').disabled = false;
     $('#route-add-hop').focus();
   });
   list.append(row);
+  select.addEventListener('change', updateRoutePathPreview);
+  updateRoutePathPreview();
   $('#route-add-hop').disabled = list.children.length >= 8;
   return select;
 }
@@ -1063,8 +1182,9 @@ function openRouteEditor(mode, route, hops = [], exitId) {
   const routes = configuredRoutes(setupConfig);
   routeEditor = { mode, route, replace: mode === 'compose' && Boolean(route?.hops.length) };
   routeDraft = null;
-  const title = { compose: 'Add route', add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename route' };
+  const title = { direct: 'Add route', compose: 'Add route', add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename route' };
   const description = {
+    direct: 'Choose an exit for a direct connection.',
     compose: 'Choose an exit and add relays in connection order.',
     add: 'Add a relay that forwards straight to the exit.',
     extend: 'Enter the new relay and choose the next node.',
@@ -1086,17 +1206,19 @@ function openRouteEditor(mode, route, hops = [], exitId) {
   const selectedId = selected?.id ?? choices[0]?.id;
   $('#route-base').replaceChildren(...choices.map(choice => nextNodeOption(choice, selectedId)));
   $('#route-base-field').hidden = mode !== 'extend' && mode !== 'edit';
-  const exitChoices = relayExitChoices(routes).filter(item => !routeEditor.replace || setupConfig.nodes.some(node => node.policy?.id === item.exitId && node.policy?.protocols && node.policy?.exitHost));
+  const exitChoices = (mode === 'direct' ? availableExits.map(exit => ({exitId: exit.id, host: exit.exitHost})) : relayExitChoices(routes)).filter(item => !routeEditor.replace || setupConfig.nodes.some(node => node.policy?.id === item.exitId && node.policy?.protocols && node.policy?.exitHost));
   $('#route-exit').replaceChildren(...exitChoices.map(item => new Option(
     nodeLabel(setupConfig, 'exit:' + item.exitId, item.host ? item.exitId : 'Stack exit'), item.exitId)));
-  $('#route-exit-field').hidden = mode !== 'compose' && (mode !== 'add' || exitChoices.length < 2);
-  $('#route-endpoint-field').hidden = mode === 'rename' || mode === 'compose';
+  $('#route-exit-field').hidden = mode !== 'direct' && mode !== 'compose' && (mode !== 'add' || exitChoices.length < 2);
+  $('#route-endpoint-field').hidden = mode === 'direct' || mode === 'rename' || mode === 'compose';
   $('#route-hops-field').hidden = mode !== 'compose';
   $('#route-hops').replaceChildren();
   if (mode === 'compose') {
     if (exitId) $('#route-exit').value = exitId;
-    for (const address of hops.length ? hops : ['']) addRouteHop(address);
+    for (const address of hops) addRouteHop(address);
   }
+  if (mode === 'direct' && exitId) $('#route-exit').value = exitId;
+  syncDirectRouteHost();
   $('#route-name').value = route?.label ?? '';
   $('#route-endpoint').value = route?.hops[0] ?? '';
   $('#route-fields').hidden = false;
@@ -1104,9 +1226,11 @@ function openRouteEditor(mode, route, hops = [], exitId) {
   $('#route-back').hidden = true;
   $('#route-back').disabled = false;
   $('#route-cancel').disabled = false;
+  $('#route-cancel').hidden = false;
   clearRouteFieldError();
   $('#route-error').textContent = '';
   $('#route-submit').textContent = mode === 'rename' ? 'Review name' : 'Review route';
+  updateRoutePathPreview();
   routeDialog.showModal();
   (mode === 'extend' ? $('#route-base input:checked') : $('#route-name'))?.focus();
 }
@@ -1203,12 +1327,39 @@ function routeConflict(draft, current) {
   return null;
 }
 
+function syncDirectRouteHost() {
+  const direct = routeEditor?.mode === 'direct';
+  const exit = availableExits.find(exit => exit.id === $('#route-exit').value);
+  $('#route-public-host-field').hidden = !direct || Boolean(exit?.exitHost);
+  $('#route-public-host').value = exit?.exitHost ?? '';
+}
+$('#route-exit').addEventListener('change', () => { syncDirectRouteHost(); updateRoutePathPreview(); });
+function reviewDirectRoute(label) {
+  const exitId = $('#route-exit').value;
+  const exit = availableExits.find(exit => exit.id === exitId) || registeredExits.find(exit => exit.id === exitId);
+  if (!exit || exitId === 'local') return routeFieldError($('#route-exit'), 'Choose a registered exit without an existing direct route.');
+  const host = exit.exitHost || $('#route-public-host').value.trim();
+  if (!host) return routeFieldError($('#route-public-host'), 'Enter the public hostname.');
+  routeDraft = { action: 'exit', id: routeID(label), label, exitId, host };
+  $('#route-review').innerHTML = reviewPath(['Users', nodeLabel(setupConfig, 'exit:' + exitId, host)], 'Connection path') +
+    `<dl class="modal-review"><dt>Route name</dt><dd>${esc(label)}</dd><dt>Public hostname</dt><dd>${esc(host)}</dd></dl>`;
+  $('#route-fields').hidden = true;
+  $('#route-path-preview').hidden = true;
+  $('#route-review').hidden = false;
+  $('#route-description').hidden = true;
+  $('#route-title').textContent = 'Review route';
+  $('#route-back').hidden = false;
+  $('#route-cancel').hidden = true;
+  $('#route-submit').textContent = 'Check and add route';
+  return '';
+}
 function reviewRoute() {
   const { mode, route, replace } = routeEditor;
   const routes = configuredRoutes(setupConfig);
   const label = $('#route-name').value.trim();
   if (!label) return routeFieldError($('#route-name'), 'Enter a route name.');
   if (routes.some(item => item.id !== route?.id && item.label.toLowerCase() === label.toLowerCase())) return routeFieldError($('#route-name'), 'This route name is already in use.');
+  if (mode === 'direct' || (mode === 'compose' && !$('#route-hops').children.length)) return reviewDirectRoute(label);
   let hops = route?.hops ?? [];
   let exitId = route?.exitId ?? 'local';
   let exitHost = route?.host ?? setupConfig.exit;
@@ -1297,6 +1448,7 @@ function reviewRoute() {
   const exitName = nodeLabel(setupConfig, 'exit:' + exitId, exitHost);
   const path = ['Device', ...hops, exitName];
   $('#route-description').hidden = true;
+  $('#route-title').textContent = mode === 'rename' ? 'Rename route' : 'Review route';
   $('#route-review').innerHTML = mode === 'rename'
     ? `<p>New route name <strong>${esc(label)}</strong></p><p>Existing subscription URLs will keep working.</p>`
     : `<section class="review-route-path"><h3>${esc(label)}</h3>${replace ? `<p>Current path</p>${reviewPath(['Device', ...route.hops, nodeLabel(setupConfig, 'exit:' + route.exitId, route.host)], 'Current path')}<p>Replacement path</p>` : ''}${reviewPath(path, 'Full hop order')}</section>
@@ -1320,8 +1472,10 @@ function reviewRoute() {
   const action = creating ? 'create' : mode;
   routeDraft = { action, ...draft, exitId: action === 'rename' ? '' : exitId, hops: action === 'rename' ? [] : draft.hops };
   $('#route-fields').hidden = true;
+  $('#route-path-preview').hidden = true;
   $('#route-review').hidden = false;
   $('#route-back').hidden = false;
+  $('#route-cancel').hidden = true;
   if (managedEntry) {
     const transits = managedNodes.slice(1).map((node, index) => ({ node: node.policy.id, hop: hops[index + 1] }));
     routeDraft.managed = { node: managedEntry.policy.id, transits, prepared: false, allProtocols: false };
@@ -1423,13 +1577,16 @@ routeDialog.addEventListener('close', () => {
 $('#route-fields').addEventListener('input', clearRouteFieldError);
 $('#route-back').addEventListener('click', () => {
   routeDraft = null;
+  $('#route-title').textContent = routeEditor.mode === 'rename' ? 'Rename route' : 'Add route';
   $('#route-review').replaceChildren();
   $('#route-fields').hidden = false;
   $('#route-description').hidden = false;
   $('#route-review').hidden = true;
   $('#route-back').hidden = true;
+  $('#route-cancel').hidden = false;
   $('#route-error').textContent = '';
   $('#route-submit').textContent = routeEditor.mode === 'rename' ? 'Review name' : 'Review route';
+  updateRoutePathPreview();
   $('#route-name').focus();
 });
 for (const button of document.querySelectorAll('[data-route-action]')) {
@@ -1438,7 +1595,7 @@ for (const button of document.querySelectorAll('[data-route-action]')) {
     openRouteEditor(button.dataset.routeAction);
   });
 }
-$('#topology').addEventListener('click', event => {
+$('#topology').addEventListener('click', async event => {
   if (!setupConfig) return;
   const compose = event.target.closest('[data-compose-hop]');
   if (compose) {
@@ -1462,7 +1619,7 @@ $('#topology').addEventListener('click', event => {
   }
   const adoption = event.target.closest('[data-adopt-master]');
   if (adoption) {
-    if (!window.confirm('Verify the native master ingress and preserve existing route IDs and subscriptions?')) return;
+    if (!await ask({ title: 'Verify master ingress?', desc: 'Check the native master before switching its public ingress. Route IDs, users and subscription URLs are preserved.', ok: 'Verify ingress' })) return;
     adoption.disabled = true;
     api.saveRoute({ action: 'adopt-master', exitId: adoption.dataset.adoptMaster })
       .then(() => refreshNodes())
@@ -1793,7 +1950,7 @@ function renderShare(session) {
   const profile = session.profiles[session.profileIndex];
   const summary = $('#share-summary');
   summary.textContent = `${session.profiles.length} ${session.profiles.length === 1 ? 'profile' : 'profiles'} · ${routes.size} ${routes.size === 1 ? 'route' : 'routes'}`;
-  summary.hidden = !subscription || !session.profiles.length;
+  summary.hidden = true;
   const link = session.profiles.length ? (subscription ? session.subscription : profile?.link) : '';
   session.link = link || '';
   $('#share-content').hidden = !link;
@@ -1832,7 +1989,8 @@ async function openShare(user) {
   const session = { user, mode: 'subscription', profiles: [], subscription: '', loading: true, creating: false };
   shareSession = session;
   $('#share-avatar').textContent = user.name[0];
-  $('#share-title').textContent = user.name;
+  $('#share-title').textContent = 'Share connection';
+  $('#share-context').textContent = user.name + ' · Scan with a compatible client to import';
   renderShare(session);
   shareDialog.showModal();
   try {
@@ -2071,6 +2229,8 @@ let upgradeBusy = false;
 let upgradeActive = false;
 let releaseLoading = false;
 let releaseRequest = 0;
+let upgradeSelecting = false;
+let upgradeQueueSnapshot;
 
 function updateUpgradeControls() {
   const active = upgradeActive || upgradeBusy;
@@ -2117,8 +2277,44 @@ async function loadPublishedReleases() {
 }
 $('#upgrade-version').addEventListener('change', () => { $('#upgrade-error').textContent = ''; void selectRelease(); });
 
+function renderUpgradeExecution(queue) {
+  const total = queue.nodes?.length ?? 0;
+  const execution = total > 0 && !upgradeSelecting;
+  $('#upgrade-selection').hidden = execution;
+  $('#upgrade-execution').hidden = !execution;
+  $('#upgrade-submit').hidden = execution;
+  $('#upgrade-background').hidden = !execution || !upgradeActive;
+  $('#upgrade-retry').hidden = !execution || upgradeActive;
+  $('#upgrade-retry').textContent = queue.failed ? 'Review retry' : 'New update';
+  $('#upgrade-title').textContent = !execution ? 'Update nodes' : queue.failed ? 'Update stopped' : upgradeActive ? 'Updating nodes' : 'All selected nodes are up to date';
+  $('#upgrade-description').textContent = !execution ? 'Choose a published release and the servers to update.' : `${queue.completed} of ${total} updated · Release ${queue.target.version.slice(0, 12)}`;
+  $('#upgrade-progress').hidden = true;
+  if (!execution) return;
+  $('#upgrade-meter').max = total;
+  $('#upgrade-meter').value = queue.completed;
+  const resultRows = queue.nodes.map((id, index) => {
+    const input = [...$('#upgrade-nodes').querySelectorAll('input')].find(input => input.value === id);
+    const done = index < queue.completed;
+    const failed = queue.failed && index === queue.completed;
+    const current = !queue.failed && index === queue.completed;
+    const label = done ? 'Updated' : failed ? 'Failed — check node status' : current ? 'Updating' : queue.failed ? 'Skipped' : 'Queued';
+    const version = done ? queue.target.version : input?.dataset.version;
+    return `<div class="modal-update-row ${failed ? 'failed' : current ? 'pending' : done ? '' : 'queued'}">${icon(done ? 'check' : failed ? 'alert' : 'refresh')}<div><strong>${esc(input?.dataset.name || id)}</strong><small>${label}</small></div><code title="${esc(version || '')}">${esc(version?.slice(0, 12) || 'Unknown')}</code></div>`;
+  });
+  $('#upgrade-results').innerHTML = resultRows.join('');
+  $('#upgrade-running-note').textContent = queue.failed
+    ? 'The queue stopped after an unsuccessful update. Check the affected node before retrying; the installer attempts to restore its previous release.'
+    : upgradeActive ? 'Updates run on the server. Closing this dialog or the browser does not interrupt them.' : 'Each updated node acknowledged the new version and applied its policy.';
+  $('#upgrade-summary').innerHTML = `<dt>Release</dt><dd><code>${esc(queue.target.version.slice(0, 12))}</code></dd><dt>Image digest</dt><dd><code>${esc(queue.target.digest)}</code></dd>`;
+}
+$('#upgrade-retry').addEventListener('click', () => {
+  upgradeSelecting = true;
+  renderUpgradeExecution(upgradeQueueSnapshot);
+  void loadPublishedReleases();
+});
 async function refreshUpgradeQueue() {
   const queue = await api.upgrades();
+  upgradeQueueSnapshot = queue;
   const active = !queue.failed && queue.completed < (queue.nodes?.length ?? 0);
   const progress = $('#upgrade-progress');
   const total = queue.nodes?.length ?? 0;
@@ -2143,18 +2339,20 @@ async function refreshUpgradeQueue() {
     const state = index < queue.completed ? 'Updated' : index === queue.completed ? (queue.failed ? 'Failed' : 'Updating') : (queue.failed ? 'Skipped' : 'Queued');
     const text = input.nextElementSibling;
     const versionLabel = text.querySelector('.mono');
-    versionLabel.textContent = version?.slice(0, 7) || 'Unknown';
+    versionLabel.textContent = version?.slice(0, 12) || 'Unknown';
     versionLabel.title = version || '';
     const status = text.querySelector('small');
     status.textContent = state;
     status.hidden = false;
   }
+  renderUpgradeExecution(queue);
   updateUpgradeFade();
   return active;
 }
 
 $('#manage-upgrades').addEventListener('click', async () => {
   if (!setupConfig) return;
+  upgradeSelecting = false;
   const options = $('#upgrade-nodes');
   options.replaceChildren();
   const seen = new Set();
@@ -2178,7 +2376,7 @@ $('#manage-upgrades').addEventListener('click', async () => {
     name.textContent = node.name;
     const version = document.createElement('span');
     version.className = 'mono';
-    version.textContent = policy.softwareVersion?.slice(0, 7) || 'Unknown';
+    version.textContent = policy.softwareVersion?.slice(0, 12) || 'Unknown';
     version.title = policy.softwareVersion || '';
     const status = document.createElement('small');
     status.textContent = 'Unavailable';
@@ -2204,6 +2402,7 @@ $('#upgrade-form').addEventListener('submit', async event => {
   $('#upgrade-submit').disabled = true;
   $('#upgrade-error').textContent = '';
   try {
+    upgradeSelecting = false;
     await api.startUpgrades({ version: $('#upgrade-version').value.trim(), digest: $('#upgrade-digest').value.trim(), nodes });
   } catch (error) { $('#upgrade-error').textContent = error.message; }
   finally {
