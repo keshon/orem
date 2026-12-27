@@ -150,7 +150,7 @@ func User(root, action, name string, args []string) (string, error) {
 
 func (t *transaction) user(action, name string, args []string, receipt *Receipt) (string, error) {
 	if action == "list" || action == "details" || action == "available-routes" || action == "link" || action == "routes" && len(args) == 0 {
-		return readUser(t.current, action, name, args)
+		return readUser(t.root, t.current, action, name, args)
 	}
 	accounts, err := stackstate.ChangeAccounts(t.current.Accounts, t.current.Catalog, action, name, args, t.current.Catalog.RouteAccess)
 	if err != nil {
@@ -222,7 +222,7 @@ func Route(root, action string, args []string) (string, error) {
 	return "", t.publish("routes.conf", raw, next, action != "node-label" || len(args) != 2)
 }
 
-func readUser(stack stackstate.Stack, action, name string, args []string) (string, error) {
+func readUser(root string, stack stackstate.Stack, action, name string, args []string) (string, error) {
 	var output strings.Builder
 	switch action {
 	case "list":
@@ -275,6 +275,15 @@ func readUser(stack stackstate.Stack, action, name string, args []string) (strin
 		links, err := profiles.ForAccount(stack.Catalog, account, id)
 		if err != nil {
 			return "", err
+		}
+		if action == "link" {
+			appearance, err := profiles.ReadAppearance(root)
+			if err != nil {
+				return "", err
+			}
+			if appearance.Format != "" {
+				appearance.Apply(stack.Catalog, links)
+			}
 		}
 		for _, link := range links {
 			if action == "link" {

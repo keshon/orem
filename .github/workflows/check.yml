@@ -30,6 +30,7 @@ jobs:
           node tests/relay_installer.cjs
           node tests/topology-routing.cjs
           node tests/route-names.cjs
+          node tests/subscription-appearance.cjs
       - name: Check Go commands
         working-directory: apps
         run: |

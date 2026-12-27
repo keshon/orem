@@ -56,6 +56,11 @@ func subscriptionFeed(root string) error {
 	if err != nil {
 		return err
 	}
+	appearance, err := profiles.ReadAppearance(root)
+	if err != nil {
+		return err
+	}
+	appearance.Apply(stack.Catalog, links)
 	fmt.Print(profiles.Links(links))
 	return nil
 }

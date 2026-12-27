@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
@@ -111,11 +112,22 @@ func (p *panel) subscriptionFeed(w http.ResponseWriter, r *http.Request, slots c
 		links = slices.DeleteFunc(links, func(profile profiles.Profile) bool { return slices.Contains(disabled, string(profile.Protocol)) })
 		break
 	}
+	appearance, err := profiles.ReadAppearance(p.root)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	appearance.Apply(stack.Catalog, links)
+	appearance = appearance.Effective()
 	payload := base64.StdEncoding.EncodeToString([]byte(profiles.Links(links)))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Profile-Title", "OREM")
-	w.Header().Set("Content-Disposition", `attachment; filename="OREM"`)
+	title := appearance.Title
+	if title != profiles.DefaultTitle {
+		title = "base64:" + base64.StdEncoding.EncodeToString([]byte(title))
+	}
+	w.Header().Set("Profile-Title", title)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": appearance.Title}))
 	io.WriteString(w, payload)
 }
 

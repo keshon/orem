@@ -91,23 +91,8 @@ func Feed(c stackstate.Catalog, accounts []stackstate.Account, token string) ([]
 			if err != nil {
 				return nil, err
 			}
-			for i := range profiles {
-				profile := &profiles[i]
-				route, _ := c.Route(profile.Route)
-				name := subscriptionPath(c, route)
-				protocol := "Naive"
-				switch profile.Protocol {
-				case stackstate.VLESS:
-					protocol = "VLESS"
-				case stackstate.Trojan:
-					protocol = "Trojan"
-				case stackstate.Hysteria2:
-					protocol = "Hysteria2"
-				}
-				link, _, _ := strings.Cut(profile.Link, "#")
-				fragment := url.URL{Fragment: protocol + "--" + name}
-				profile.Link = link + "#" + fragment.EscapedFragment()
-			}
+			appearance := Appearance{}
+			appearance.Apply(c, profiles)
 			return profiles, nil
 		}
 	}
@@ -133,14 +118,23 @@ func subscriptionPath(c stackstate.Catalog, route stackstate.Route) string {
 		}
 		parts = append(parts, part)
 	}
-	destination := codes["exit:"+route.ExitID]
-	if destination == "" && c.Master.ID != "" && route.ExitID == c.Master.ExitID {
-		destination = codes["exit:local"]
+	return strings.Join(append(parts, subscriptionExit(c, route)), "-")
+}
+
+func subscriptionExit(c stackstate.Catalog, route stackstate.Route) string {
+	destination := ""
+	for _, code := range c.NodeCodes {
+		if code.Key == "exit:"+route.ExitID || destination == "" && code.Key == "exit:local" && c.Master.ID != "" && route.ExitID == c.Master.ExitID {
+			destination = code.Value
+		}
+	}
+	if destination == "" {
+		destination = route.Host
 	}
 	if destination == "" {
 		destination = route.ExitID
 	}
-	return strings.Join(append(parts, destination), "-")
+	return destination
 }
 
 func Links(profiles []Profile) string {

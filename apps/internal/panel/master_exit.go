@@ -100,6 +100,11 @@ func (p *panel) verifyMasterSubscription(ctx context.Context, catalog stackstate
 		if err != nil {
 			return err
 		}
+		appearance, err := profiles.ReadAppearance(p.root)
+		if err != nil {
+			return err
+		}
+		appearance.Apply(catalog, expected)
 		endpoint := netip.AddrPortFrom(address, 443)
 		transport, err := p.enrollment.routeProbeTransport(endpoint.String())
 		if err != nil {

@@ -131,6 +131,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /grouped-dropdown.css", serveAsset("web/styles/grouped-dropdown.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /grouped-dropdown.js", serveAsset("web/scripts/grouped-dropdown.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /panel.js", serveAsset("web/scripts/panel.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /subscription-appearance.js", serveAsset("web/scripts/subscription-appearance.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /qrcode.js", serveAsset("web/scripts/qrcode.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /relay-command.js", serveAsset("web/scripts/relay-command.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /topology.css", serveAsset("web/styles/topology.css", "text/css; charset=utf-8"))
@@ -142,6 +143,8 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("POST /users/{name}/subscription-protocol", p.subscriptionProtocol)
 	mux.HandleFunc("GET /setup", p.setup)
+	mux.HandleFunc("GET /setup/subscription-appearance", p.subscriptionAppearance)
+	mux.HandleFunc("POST /setup/subscription-appearance", p.subscriptionAppearance)
 	mux.HandleFunc("GET /setup/health", p.healthStatus)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
 	mux.HandleFunc("POST /setup/protocols", p.saveProtocolSwitches)
@@ -483,7 +486,16 @@ func (p *panel) userProfiles(name, route string) ([]profiles.Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	return profiles.ForAccount(stack.Catalog, account, route)
+	links, err := profiles.ForAccount(stack.Catalog, account, route)
+	if err != nil {
+		return nil, err
+	}
+	appearance, err := profiles.ReadAppearance(p.root)
+	if err != nil {
+		return nil, err
+	}
+	appearance.Apply(stack.Catalog, links)
+	return links, nil
 }
 
 func (p *panel) command(args ...string) (string, error) {

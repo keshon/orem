@@ -35,6 +35,31 @@ code only. Without a code, the node display name or address is used. Individual
 share-link captions also follow the generated path. Changing a caption does not
 change credentials, route IDs or the subscription URL.
 
+### Subscription appearance
+
+Open **Setup → Subscriptions** to set the global subscription title and profile
+name format. The defaults are `OREM` and `{protocol}--{path}`. The live preview
+uses existing routes; identical names produce a warning but can be saved.
+
+| Variable | Value |
+| --- | --- |
+| `{protocol}` | `Naive`, `VLESS`, `Trojan` or `Hysteria2` |
+| `{path}` | Relay codes in order followed by the exit, such as `HCH-ABS-GER`; just the exit for direct profiles |
+| `{exit}` | Exit code, falling back to its hostname |
+
+For example, `{path} · {protocol}` produces `HCH-ABS-GER · VLESS`.
+Only these three substitutions are supported; unknown or unmatched braces are
+rejected. Other text is literal. Reset fills
+both fields with defaults; **Save changes** applies them. Cancel leaves the
+saved settings unchanged.
+
+Clients receive new names on their next subscription refresh. Share links and
+QR profiles use the same format. Subscription title support varies by client;
+Unicode titles are sent as base64-encoded `Profile-Title` metadata. The settings
+are stored in `.state/subscription-appearance.json`, included in controller
+backups. They do not change route IDs, credentials, connection parameters or
+subscription URLs. Existing generated files under `clients/` are not rewritten.
+
 ## Desktop
 
 Use [v2rayN releases](https://github.com/2dust/v2rayN/releases), which supports the

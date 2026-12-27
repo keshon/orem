@@ -3,6 +3,7 @@
 (() => {
   const params = new URLSearchParams(location.search);
   let signedIn = params.get('state') !== 'signed-out';
+  let appearance = { title: 'OREM', format: '{protocol}--{path}' };
   const state = params.get('state');
   const host = 'exit.example.com';
   const relay = '192.0.2.10:443';
@@ -133,6 +134,12 @@
     config.labels = Object.fromEntries(paths.map(route => [route.id, config.codedRoutes?.[route.id]?.caption || automaticRouteName(config, route, paths)]));
     return config;
   }
+  function appearanceExample(route, protocol) {
+    const exit = topology.nodeIDs?.['exit:' + (route.exitId || 'local')] || route.host || topology.exit;
+    const codes = route.hops.map(hop => topology.nodeIDs?.['relay:' + hop] || hop.replace(/:\d+$/, ''));
+    const path = topology.codedRoutes?.[route.id]?.profile?.replace(/^Direct-/, '') || [...codes, exit].join('-');
+    return { protocol: { 'naive+https': 'Naive', vless: 'VLESS', trojan: 'Trojan', hysteria2: 'Hysteria2' }[protocol], path, exit };
+  }
   const reply = (value, status = 200) => Response.json(value, { status });
   const empty = () => new Response(null, { status: 204 });
   const profile = id => {
@@ -167,6 +174,12 @@
  }
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
+    if (path === 'setup/subscription-appearance') {
+      if (post) { appearance = inputData; return empty(); }
+      const examples = [{ id: 'direct', hops: [], host: topology.exit }, ...routes].flatMap(route =>
+        ['naive+https', ...(route.protocols ? ['vless', 'trojan', 'hysteria2'].filter(protocol => !topology.disabledProtocols.includes(protocol)) : [])].map(protocol => appearanceExample(route, protocol)));
+      return reply({ settings: appearance, examples });
+    }
     if (path === 'setup/health') return reply({});
     if (path === 'setup/releases') return reply(['b'.repeat(40), 'a'.repeat(40)]);
     if (path.startsWith('setup/releases/')) return reply({digest: 'sha256:' + 'c'.repeat(64)});
@@ -295,7 +308,7 @@
             const address = endpoint.replace(/:\d+$/, ':' + port);
             profiles.push({ route: route.id, protocol, endpoint: address, link: protocol + '://preview@' + address + '#' + route.id });
           }
-          return profiles;
+          return profiles.map(profile => ({ ...profile, link: profile.link.split('#')[0] + '#' + encodeURIComponent(subscriptionAppearance.name(appearance.format, appearanceExample(route, profile.protocol))) }));
         }));
     }
     if (/^users\/[^/]+\/link\//.test(path)) return reply(profile(path.split('/').at(-1)));

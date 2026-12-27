@@ -17,6 +17,7 @@
 <script src="./qrcode.js" defer></script>
 <script src="./grouped-dropdown.js" defer></script>
 <script src="./panel.js?v=automatic-route-paths-1" defer></script>
+<script src="./subscription-appearance.js" defer></script>
 </head>
 <body>
 
@@ -123,6 +124,7 @@
           </form>
         </details>
         <button class="btn" type="button" id="manage-upgrades" aria-haspopup="dialog" disabled>Updates</button>
+        <button class="btn" type="button" id="subscription-appearance" aria-haspopup="dialog">Subscriptions</button>
         <div class="graph-draft" id="graph-draft" hidden>
           <div class="graph-draft-path">
             <ol class="route-path" id="graph-draft-hops" aria-label="Draft path"></ol>
@@ -451,6 +453,21 @@
 <textarea aria-label="Profile link" id="link-value" readonly="" rows="4"></textarea>
 
 </div><div class="dlg-foot modal-foot"><button class="btn">Done</button></div></form></dialog>
+<dialog aria-labelledby="appearance-title" class="modal-dialog dialog-shell" id="appearance-dialog">
+<form class="modal-layout" id="appearance-form" novalidate>
+<header class="modal-head"><div class="modal-heading"><div><h2 id="appearance-title">Subscription appearance</h2><p>Choose how subscriptions and profiles appear in clients.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close type="button"></button></div></header>
+<div class="modal-body bm-scroll">
+<section class="modal-section"><div class="modal-fields">
+<div class="modal-field"><label for="appearance-name">Subscription title</label><input id="appearance-name" name="title" maxlength="64" aria-describedby="appearance-name-hint appearance-title-error" required><small id="appearance-name-hint">Shown by clients that support subscription titles.</small><small class="field-error" id="appearance-title-error" role="alert" hidden></small></div>
+<div class="modal-field"><label for="appearance-format">Profile name format</label><input id="appearance-format" name="format" maxlength="128" spellcheck="false" autocomplete="off" aria-describedby="appearance-format-hint appearance-format-error" required><small id="appearance-format-hint">Use plain text and any of these variables.</small><small class="field-error" id="appearance-format-error" role="alert" hidden></small></div>
+<dl class="appearance-variables"><dt><code>{protocol}</code></dt><dd>Protocol name</dd><dt><code>{path}</code></dt><dd>Relay and exit codes, joined with a hyphen</dd><dt><code>{exit}</code></dt><dd>Exit code</dd></dl>
+</div></section>
+<section class="modal-section"><h3>Live preview</h3><div class="appearance-preview"><strong id="appearance-preview-title"></strong><ul id="appearance-examples" aria-label="Profile name preview"></ul></div><p class="appearance-warning" id="appearance-duplicates" role="status" hidden>Some profiles have the same name. Include {path} and {protocol} to distinguish them.</p><p class="modal-muted" id="appearance-empty" hidden>Add a route to preview its profile names.</p></section>
+<p class="modal-muted appearance-note">Changes appear on the next subscription refresh. Route IDs, credentials and subscription URLs stay the same.</p>
+<p class="field-error" id="appearance-error" role="alert" hidden></p>
+</div>
+<footer class="modal-foot"><button class="btn" id="appearance-reset" type="button">Reset</button><div class="foot-actions"><button class="btn" id="appearance-cancel" type="button">Cancel</button><button class="btn primary" id="appearance-save" type="submit">Save changes</button></div></footer>
+</form></dialog>
 <div class="toast" id="toast" role="status"></div>
 <dialog aria-labelledby="user-routes-title" class="modal-dialog dialog-shell" id="user-routes-dialog"><form class="modal-layout" id="user-routes-form"><header class="modal-head"><div class="modal-heading"><div><h2 id="user-routes-title">Allowed routes</h2><p>Changes apply to new connections and to the next subscription refresh.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
 
