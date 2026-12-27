@@ -83,10 +83,35 @@ func TestStreamServicesThroughTransitWithoutUDP(t *testing.T) {
 	entryTarget.Store(&transit)
 	clientRoots := x509.NewCertPool()
 	clientRoots.AddCert(origin.Certificate())
+	entries := &relayListeners{ports: make(map[uint16]bool), current: map[uint16]*managedEntry{0: {plan: nodepolicy.RelayListenerPlan{Route: "new-route"}, path: path}}, slots: make(chan struct{}, 16)}
+	runtime := &nodeRuntime{relay: relayRuntime{entries: entries}}
+	t.Cleanup(func() {
+		for _, socket := range runtime.forwards {
+			socket.close()
+		}
+	})
+	forwardPolicy := nodepolicy.Snapshot{Streams: true, Relay: &nodepolicy.RelayConfig{Address: "127.0.0.1", Listener: &nodepolicy.RelayListenerPlan{Route: "new-route", Streams: true, Identity: plan}}}
 	var clients []*tls.Conn
 	for _, service := range []nodepolicy.StreamService{nodepolicy.StreamNaive, nodepolicy.StreamReality, nodepolicy.StreamTrojan} {
 		entry := tcpRelay{route: "new-route", upstream: entryTarget, tls: path.tls, service: service}
-		address := streamTestListener(t, entry.forward)
+		address := ""
+		if service == nodepolicy.StreamNaive {
+			address = streamTestListener(t, entry.forward)
+		} else {
+			listener, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			endpoint := listener.Addr().(*net.TCPAddr).AddrPort()
+			listener.Close()
+			entries.ports[endpoint.Port()] = true
+			forwardPolicy.Forwards = append(forwardPolicy.Forwards, nodepolicy.Forward{Route: "new-route", Bind: endpoint, Target: netip.MustParseAddrPort(transit), Service: service})
+			err = runtime.reconcileForwards(t.Context(), forwardPolicy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			address = endpoint.String()
+		}
 		client, err := tls.Dial("tcp", address, &tls.Config{RootCAs: clientRoots, ServerName: "example.com", MinVersion: tls.VersionTLS12})
 		if err != nil {
 			t.Fatalf("service %d: %v", service, err)

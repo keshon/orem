@@ -17,13 +17,18 @@ import (
 )
 
 type forwardSocket struct {
-	tcp     net.Listener
-	udp     *net.UDPConn
-	cancel  context.CancelFunc
-	done    chan struct{}
-	target  atomic.Pointer[netip.AddrPort]
-	stream  atomic.Pointer[tcpRelay]
-	service atomic.Uint32
+	tcp         net.Listener
+	udp         *net.UDPConn
+	cancel      context.CancelFunc
+	done        chan struct{}
+	target      atomic.Pointer[netip.AddrPort]
+	destination atomic.Pointer[tcpDestination]
+}
+
+type tcpDestination struct {
+	target  netip.AddrPort
+	service nodepolicy.StreamService
+	relay   *tcpRelay
 }
 
 type forwardKey struct {
@@ -134,20 +139,16 @@ func (r *nodeRuntime) activateForwards(ctx context.Context, stage forwardStage) 
 	for key, socket := range stage.sockets {
 		plan := stage.plans[key]
 		socket.target.Store(&plan.Target)
-		socket.service.Store(uint32(plan.Service))
+		destination := &tcpDestination{target: plan.Target, service: plan.Service}
 		if plan.Service != 0 {
 			entry := r.relay.entries.currentRoute(plan.Route)
-			if entry == nil || entry.path == nil || entry.path.upstream != plan.Target.String() {
-				// Fail closed until this route's authenticated path is restored.
-				socket.stream.Store(nil)
-			} else {
+			if entry != nil && entry.path != nil && entry.path.upstream == plan.Target.String() {
 				target := new(atomic.Pointer[string])
 				target.Store(&entry.path.upstream)
-				socket.stream.Store(&tcpRelay{route: plan.Route, upstream: target, tls: entry.path.tls, service: plan.Service})
+				destination.relay = &tcpRelay{route: plan.Route, upstream: target, tls: entry.path.tls, service: plan.Service}
 			}
-		} else {
-			socket.stream.Store(nil)
 		}
+		socket.destination.Store(destination)
 		if r.forwards[key] != nil {
 			continue
 		}
@@ -166,14 +167,14 @@ func (r *nodeRuntime) activateForwards(ctx context.Context, stage forwardStage) 
 			go func() {
 				defer close(socket.done)
 				err := transport.ServeTCP(socket.tcp, r.relay.entries.slots, func(front net.Conn) {
-					if stream := socket.stream.Load(); stream != nil {
-						stream.forward(front)
+					destination := socket.destination.Load()
+					if destination.service != 0 {
+						if destination.relay != nil {
+							destination.relay.forward(front)
+						}
 						return
 					}
-					if socket.service.Load() != 0 {
-						return
-					}
-					transport.ForwardTCP(front, socket.target.Load().String(), connectTimeout)
+					transport.ForwardTCP(front, destination.target.String(), connectTimeout)
 				})
 				if err != nil && !errors.Is(err, net.ErrClosed) {
 					log.Printf("route %s TCP forward: %v", plan.Route, err)

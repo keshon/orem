@@ -31,6 +31,7 @@ type Source struct {
 	UpgradeStatus     func() string
 	ScheduleUpgrade   func(context.Context, Upgrade) error
 	OccupiedPorts     func() (string, error)
+	StreamReady       func() bool
 }
 
 // Candidate is a verified policy received from the controller.
@@ -100,7 +101,9 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 		}
 		request.Header.Set("X-OREM-Node", "1")
 		request.Header.Set("X-OREM-Protocols", "1")
-		request.Header.Set("X-OREM-Streams", "1")
+		if s.StreamReady == nil || s.StreamReady() {
+			request.Header.Set("X-OREM-Streams", "1")
+		}
 		request.Header.Set("X-OREM-Protocol-Switches", "1")
 		request.Header.Set("X-OREM-Link-Key", s.LinkKey)
 		if s.ScheduleUpgrade != nil {

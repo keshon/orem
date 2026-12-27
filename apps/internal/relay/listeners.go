@@ -146,7 +146,8 @@ func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConf
 		if plan.ForwardTo != "" {
 			target = plan.ForwardTo
 		}
-		conn, err := net.DialTimeout("tcp", target, connectTimeout)
+		dialer := net.Dialer{Timeout: connectTimeout}
+		conn, err := dialer.DialContext(ctx, "tcp", target)
 		if err != nil {
 			return nil, fmt.Errorf("stream downstream %s: %w", target, err)
 		}

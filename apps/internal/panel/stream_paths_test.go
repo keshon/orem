@@ -27,7 +27,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	private := []string{"10.247.1.2", "10.247.1.3", "10.247.1.4"}
 	key := "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	for i, id := range ids {
-		record := registeredExit{Applied: 1, Published: 1, Streams: true, Node: &registeredNode{Address: netip.MustParseAddr(public[i]), PrivateAddress: netip.MustParseAddr(private[i]), LinkPort: 29546, GatewayPort: 17442, PublicKey: key}}
+		record := registeredExit{Applied: 1, Published: 1, Streams: true, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}, Node: &registeredNode{Address: netip.MustParseAddr(public[i]), PrivateAddress: netip.MustParseAddr(private[i]), LinkPort: 29546, GatewayPort: 17442, PublicKey: key}}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
@@ -38,8 +38,21 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		}
 	}
 	for _, id := range ids[:2] {
-		_, _, err = nodepolicy.UpdateSnapshot(filepath.Join(dir, id+".policy"), nodepolicy.Snapshot{Node: id, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Streams: true}}}}, keyPair)
+		_, _, err = nodepolicy.UpdateSnapshot(filepath.Join(dir, id+".policy"), nodepolicy.Snapshot{Node: id, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Streams: true, Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}}, keyPair)
 		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range ids[:2] {
+		r, err := p.load(id)
+		if err != nil || !p.acknowledgeStreams(id, &r, 1) {
+			t.Fatalf("acknowledgement for %s: %v", id, err)
+		}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = nodepolicy.WritePrivate(p.registration(id), raw); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -110,6 +123,16 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	after, err := os.ReadFile(filepath.Join(dir, "protocol-paths.json"))
 	if err != nil || string(after) != string(before) {
 		t.Fatal("reading the new transport rewrote saved reservations")
+	}
+	// An unrelated policy revision must not revert an acknowledged TCP path.
+	record.Published++
+	rawRevision, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = nodepolicy.WritePrivate(p.registration("middle"), rawRevision)
+	if err != nil || !p.streamPath("path", ids) {
+		t.Fatal("ordinary policy update reverted the stream path", err)
 	}
 	// A mixed-version path stays on the established transport.
 	record.Streams = false

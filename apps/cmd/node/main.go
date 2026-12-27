@@ -116,6 +116,18 @@ func runNode(args []string) error {
 	endpoint, _ := url.Parse(registration.PolicyURL)
 	key, _ := hex.DecodeString(registration.PublicKey)
 	source := nodepolicy.Source{URL: endpoint, Token: registration.Token, Node: registration.ID, Dir: registration.StateDir, Key: ed25519.PublicKey(key), RelayPort: registration.GatewayPort}
+	// Do not migrate transport while the first capable release can still roll back.
+	source.StreamReady = func() bool {
+		_, err := os.Stat(filepath.Join(filepath.Dir(*path), "release-pending.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		saved, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+		return err == nil && saved.Streams
+	}
 	source.SoftwareVersion = version
 	source.UpgradeRepository = registration.UpgradeRepository
 	source.UpgradeStatus = func() string { return nodeinstall.UpgradeStatus(registration) }

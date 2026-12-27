@@ -39,23 +39,42 @@ func (p *exitPolicies) streamPath(route string, path []string) bool {
 }
 
 func (p *exitPolicies) streamApplied(id, route string) bool {
-	if len(p.key) != ed25519.PrivateKeySize {
-		return false
-	}
 	record, err := p.load(id)
-	if err != nil || record.Applied == 0 || record.Applied != record.Published {
+	if err != nil || record.Relay == nil {
 		return false
 	}
-	policy, err := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
-	if err != nil || policy.Version != record.Applied || policy.Relay == nil {
+	generation := record.StreamRoutes[route]
+	if generation == "" {
 		return false
 	}
-	for _, listener := range policy.Relay.ListenerPlans() {
+	for _, listener := range record.Relay.ListenerPlans() {
 		if listener.Route == route {
-			return listener.Streams
+			return listener.Identity.ID == generation
 		}
 	}
 	return false
+}
+
+func (p *exitPolicies) acknowledgeStreams(id string, record *registeredExit, ack uint64) bool {
+	if ack == 0 || ack != record.Published || len(p.key) != ed25519.PrivateKeySize {
+		return false
+	}
+	policy, err := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
+	if err != nil || policy.Version != ack || policy.Relay == nil {
+		return false
+	}
+	changed := false
+	for _, listener := range policy.Relay.ListenerPlans() {
+		if !listener.Streams || listener.Identity.ID == "" || record.StreamRoutes[listener.Route] == listener.Identity.ID {
+			continue
+		}
+		if record.StreamRoutes == nil {
+			record.StreamRoutes = make(map[string]string)
+		}
+		record.StreamRoutes[listener.Route] = listener.Identity.ID
+		changed = true
+	}
+	return changed
 }
 
 // streamRelay derives TCP endpoints without rewriting the saved reservations,

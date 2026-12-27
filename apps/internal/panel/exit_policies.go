@@ -79,12 +79,13 @@ type registeredExit struct {
 	ListenerExit         string
 	PublishedListener    string
 	MultiListener        bool
-	Protocols            bool   `json:"protocols,omitempty"`
-	Streams              bool   `json:"streams,omitempty"`
-	ProtocolSwitches     bool   `json:"protocolSwitches,omitempty"`
-	SoftwareVersion      string `json:"softwareVersion,omitempty"`
-	UpgradeCapable       bool   `json:"upgradeCapable,omitempty"`
-	UpgradeRepository    string `json:"upgradeRepository,omitempty"`
+	Protocols            bool              `json:"protocols,omitempty"`
+	StreamRoutes         map[string]string `json:"streamRoutes,omitempty"`
+	Streams              bool              `json:"streams,omitempty"`
+	ProtocolSwitches     bool              `json:"protocolSwitches,omitempty"`
+	SoftwareVersion      string            `json:"softwareVersion,omitempty"`
+	UpgradeCapable       bool              `json:"upgradeCapable,omitempty"`
+	UpgradeRepository    string            `json:"upgradeRepository,omitempty"`
 	ListenerExits        map[uint16]string
 	PublishedListeners   map[uint16]string
 }
@@ -387,7 +388,9 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		protocols := r.Header.Get("X-OREM-Protocols") == "1"
 		switches := r.Header.Get("X-OREM-Protocol-Switches") == "1"
 		streams := r.Header.Get("X-OREM-Streams") == "1"
-		protocolChanged = record.Protocols != protocols || record.ProtocolSwitches != switches || record.Streams != streams
+		ack, _ := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
+		acknowledged := p.acknowledgeStreams(id, &record, ack)
+		protocolChanged = acknowledged || record.Protocols != protocols || record.ProtocolSwitches != switches || record.Streams != streams
 		record.Streams = streams
 		if protocolChanged {
 			raw, saveErr := json.Marshal(record)

@@ -429,6 +429,9 @@ func (r *registeredExit) addListener(plan nodepolicy.RelayListenerPlan, exitID s
 }
 
 func (r *registeredExit) clearListener(port uint16) {
+	if listener, _ := r.listenerAt(port); listener != nil {
+		delete(r.StreamRoutes, listener.Route)
+	}
 	if primary := r.Relay.Listener; primary != nil && primary.Port == port {
 		r.Relay.Listener, r.ListenerExit = nil, ""
 		return
