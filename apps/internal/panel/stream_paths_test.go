@@ -107,6 +107,34 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if !plan.Streams || plan.Bind != "" || plan.ForwardTo != public[2]+":17442" || plan.Peer.String() != public[0] || plan.Identity.ID != "same-generation" || config.Listener.Bind != private[1] {
 		t.Fatal("transit conversion changed identity or retained a private TCP dependency")
 	}
+	// An entry's extra TCP listeners cannot precede its mTLS identity assignment.
+	entryRecord, err := p.load("entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedRelay := entryRecord.Relay
+	entryRecord.Relay = nil
+	entryRaw, err := json.Marshal(entryRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = nodepolicy.WritePrivate(p.registration("entry"), entryRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, _, err := p.protocolPolicy("entry")
+	if err != nil || len(pending) != 1 || !pending[0].UDP {
+		t.Fatal("premature TCP service publication", pending, err)
+	}
+	entryRecord.Relay = savedRelay
+	entryRaw, err = json.Marshal(entryRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = nodepolicy.WritePrivate(p.registration("entry"), entryRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Hysteria disabled: both paths are now TCP-only and need no WireGuard peers.
 	err = os.WriteFile(filepath.Join(dir, "routes.conf"), []byte("# disabled-protocols hysteria2\n"), 0600)
 	if err != nil {

@@ -166,6 +166,17 @@ func (p *exitPolicies) waitProtocols(ctx context.Context, path controller.Protoc
 	for {
 		pending := ""
 		p.mu.Lock()
+		paths, err := p.protocolPaths()
+		if err != nil {
+			p.mu.Unlock()
+			return err
+		}
+		current, exists := paths[path.Route]
+		if !exists {
+			p.mu.Unlock()
+			return errors.New("protocol reservation was removed")
+		}
+		path = current
 		disabled, err := stackstate.ReadProtocolSwitches(filepath.Join(filepath.Dir(p.registry), "routes.conf"))
 		if err != nil {
 			p.mu.Unlock()
