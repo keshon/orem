@@ -146,8 +146,25 @@ func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConf
 		if plan.ForwardTo != "" {
 			target = plan.ForwardTo
 		}
-		dialer := net.Dialer{Timeout: connectTimeout}
-		conn, err := dialer.DialContext(ctx, "tcp", target)
+		var conn net.Conn
+		var err error
+		if plan.ForwardTo == "" {
+			if enrollIdentity {
+				err = prepareRelayIdentity(ctx, plan.Route, plan.Identity, dir, httpsCA)
+			}
+			if err != nil {
+				return nil, err
+			}
+			path, pathErr := preparedRelayPath(ctx, plan.Route, plan.Identity, dir, httpsCA)
+			if pathErr != nil {
+				return nil, pathErr
+			}
+			conn, err = dialStream(ctx, target, path.tls.Load(), plan.Route, nodepolicy.StreamNaive)
+			path.cancel()
+		} else {
+			dialer := net.Dialer{Timeout: connectTimeout}
+			conn, err = dialer.DialContext(ctx, "tcp", target)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("stream downstream %s: %w", target, err)
 		}

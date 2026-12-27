@@ -170,6 +170,25 @@ func TestStreamServicesThroughTransitWithoutUDP(t *testing.T) {
 	if _, err := server.streamTarget("new-route", nodepolicy.StreamTrojan); err == nil {
 		t.Fatal("disabled service accepted")
 	}
+	conn, err := dialStream(t.Context(), gateway, path.tls.Load(), "new-route", nodepolicy.StreamTrojan)
+	if err == nil {
+		conn.Close()
+		t.Fatal("disabled service accepted on the wire")
+	}
+	conn, err = dialStream(t.Context(), gateway, path.tls.Load(), "other-route", nodepolicy.StreamReality)
+	if err == nil {
+		conn.Close()
+		t.Fatal("certificate authorized a different route")
+	}
+	anonymous := path.tls.Load().Clone()
+	anonymous.Certificates = nil
+	anonymous.GetClientCertificate = nil
+	conn, err = dialStream(t.Context(), gateway, anonymous, "new-route", nodepolicy.StreamReality)
+	if err == nil {
+		conn.Close()
+		t.Fatal("anonymous peer reached gateway service")
+	}
+
 }
 
 func streamTestListener(t *testing.T, forward func(net.Conn)) string {
@@ -214,5 +233,60 @@ func TestStreamTransitRejectsForeignSource(t *testing.T) {
 	var value [1]byte
 	if _, err := conn.Read(value[:]); err == nil {
 		t.Fatal("foreign source reached transit backend")
+	}
+}
+
+func TestStreamMigrationFailureKeepsOldListener(t *testing.T) {
+	backend := streamTestListener(t, func(conn net.Conn) { conn.Write([]byte("old")) })
+	reserved, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := reserved.Addr().(*net.TCPAddr).Port
+	reserved.Close()
+	entries, err := managedListeners(strconv.Itoa(port), make(chan struct{}, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entries.close()
+	previous := &nodepolicy.RelayConfig{Route: "node", Address: "127.0.0.1", Listener: &nodepolicy.RelayListenerPlan{Route: "path", Port: uint16(port), ForwardTo: backend, Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}
+	err = entries.restore(t.Context(), previous, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unavailable, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := unavailable.Addr().String()
+	unavailable.Close()
+	candidate := *previous
+	listener := *previous.Listener
+	listener.Streams, listener.ForwardTo, listener.Peer = true, target, netip.MustParseAddr("127.0.0.1")
+	candidate.Listener = &listener
+	_, err = entries.stage(t.Context(), &candidate, t.TempDir(), "", true)
+	if err == nil {
+		t.Fatal("unreachable downstream was activated")
+	}
+	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(time.Second))
+	body, err := io.ReadAll(conn)
+	if err != nil || string(body) != "old" {
+		t.Fatalf("old listener lost during failed preparation: %q %v", body, err)
+	}
+}
+
+func TestTCPRestoreDoesNotDependOnFailedUDPResources(t *testing.T) {
+	before := nodepolicy.Snapshot{Registry: "same-grants", Streams: true, Forwards: []nodepolicy.Forward{{Route: "path", Service: nodepolicy.StreamReality}, {Route: "path", UDP: true}}, Engines: []nodepolicy.Engine{{Route: "path", StreamTCP: true, RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, {Route: "direct", Bind: netip.MustParseAddr("192.0.2.1"), HysteriaPort: 31000}}}
+	tcp := tcpResources(before)
+	if len(tcp.Forwards) != 1 || tcp.Forwards[0].Service != nodepolicy.StreamReality || tcp.Engines[0].HysteriaPort != 0 || tcp.Engines[0].RealityPort != 30000 || tcp.Engines[0].TrojanPort != 30001 || tcp.Registry != before.Registry || tcp.Engines[1] != before.Engines[1] {
+		t.Fatal("UDP repair changed independent TCP or public direct resources")
+	}
+	if before.Engines[0].HysteriaPort != 30000 || len(before.Forwards) != 2 {
+		t.Fatal("UDP repair modified the authoritative policy")
 	}
 }

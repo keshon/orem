@@ -33,3 +33,21 @@ func TestSourceReportsHostPortsOnAuthenticatedPolicyRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamCapabilityWaitsForReleaseReadiness(t *testing.T) {
+	for _, ready := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if (r.Header.Get("X-OREM-Streams") == "1") != ready {
+				t.Error("premature stream capability")
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		endpoint, err := url.Parse(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := Source{URL: endpoint, Token: "test", Unified: true, Dir: t.TempDir(), StreamReady: func() bool { return ready }}
+		source.Fetch(t.Context(), server.Client(), 0)
+		server.Close()
+	}
+}

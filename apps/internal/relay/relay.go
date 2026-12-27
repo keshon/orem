@@ -284,11 +284,9 @@ func (r tcpRelay) forward(front net.Conn) {
 	var err error
 	if r.exit {
 		upstream, err = dialer.DialContext(ctx, "tcp", target)
+	} else if service != 0 {
+		upstream, err = dialStream(ctx, target, config, r.route, service)
 	} else {
-		if service != 0 {
-			config = config.Clone()
-			config.NextProtos = []string{streamALPN}
-		}
 		tlsDialer := tls.Dialer{NetDialer: &dialer, Config: config}
 		upstream, err = tlsDialer.DialContext(ctx, "tcp", target)
 	}
@@ -296,22 +294,16 @@ func (r tcpRelay) forward(front net.Conn) {
 		return
 	}
 	defer upstream.Close()
-	if !r.exit && service != 0 {
-		conn := upstream.(*tls.Conn)
-		if conn.ConnectionState().NegotiatedProtocol != streamALPN {
-			return
-		}
-	}
 	if service != 0 && r.exit && service != nodepolicy.StreamNaive {
 		route = ""
 	}
-	if !prepareStream(upstream, r.route, route) {
+	if (r.exit || service == 0) && !prepareStream(upstream, r.route, route) {
 		return
 	}
-	if !r.exit && service != 0 {
-		upstream.SetWriteDeadline(time.Now().Add(connectTimeout))
-		_, err = upstream.Write([]byte{byte(service)})
-		upstream.SetWriteDeadline(time.Time{})
+	if r.exit && service != 0 {
+		front.SetWriteDeadline(time.Now().Add(connectTimeout))
+		_, err = front.Write([]byte{0})
+		front.SetWriteDeadline(time.Time{})
 		if err != nil {
 			return
 		}
@@ -398,4 +390,44 @@ func (r tcpRelay) streamTarget(route string, service nodepolicy.StreamService) (
 		return netip.AddrPortFrom(address, port).String(), nil
 	}
 	return "", errors.New("stream service is not assigned to this route")
+}
+
+// dialStream completes route/service authorization before exposing the stream.
+func dialStream(ctx context.Context, target string, config *tls.Config, route string, service nodepolicy.StreamService) (net.Conn, error) {
+	if !enrollment.ValidRoute(route) || !service.Valid() {
+		return nil, errors.New("invalid stream request")
+	}
+	config = config.Clone()
+	config.NextProtos = []string{streamALPN}
+	dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: connectTimeout}, Config: config}
+	raw, err := dialer.DialContext(ctx, "tcp", target)
+	if err != nil {
+		return nil, err
+	}
+	conn := raw.(*tls.Conn)
+	ready := false
+	defer func() {
+		if !ready {
+			conn.Close()
+		}
+	}()
+	if conn.ConnectionState().NegotiatedProtocol != streamALPN {
+		return nil, errors.New("gateway does not support stream services")
+	}
+	conn.SetDeadline(time.Now().Add(connectTimeout))
+	if !prepareStream(conn, route, "") {
+		return nil, errors.New("write stream route")
+	}
+	_, err = conn.Write([]byte{byte(service)})
+	if err != nil {
+		return nil, err
+	}
+	var ack [1]byte
+	_, err = io.ReadFull(conn, ack[:])
+	if err != nil || ack[0] != 0 {
+		return nil, errors.New("gateway rejected stream service")
+	}
+	conn.SetDeadline(time.Time{})
+	ready = true
+	return conn, nil
 }
