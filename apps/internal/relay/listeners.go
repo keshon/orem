@@ -128,15 +128,39 @@ func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConf
 		}
 		ports[plan.Port], routes[plan.Route] = true, true
 		if current := l.current[plan.Port]; current != nil && current.plan != plan {
-			return nil, fmt.Errorf("remove the old listener on port %d before reusing it", plan.Port)
+			if !plan.Streams || current.plan.Route != plan.Route || current.plan.Identity.ID != plan.Identity.ID {
+				return nil, fmt.Errorf("remove the old listener on port %d before reusing it", plan.Port)
+			}
 		}
 	}
 
+	// Verify public downstream reachability before replacing any active listener.
+	for _, plan := range plans {
+		if !plan.Streams {
+			continue
+		}
+		if current := l.current[plan.Port]; current != nil && current.plan == plan {
+			continue
+		}
+		target := plan.Identity.Gateway
+		if plan.ForwardTo != "" {
+			target = plan.ForwardTo
+		}
+		conn, err := net.DialTimeout("tcp", target, connectTimeout)
+		if err != nil {
+			return nil, fmt.Errorf("stream downstream %s: %w", target, err)
+		}
+		conn.Close()
+	}
 	entries := make(map[uint16]*managedEntry, len(plans))
 	for _, plan := range plans {
 		if current := l.current[plan.Port]; current != nil {
-			entries[plan.Port] = current
-			continue
+			if current.plan == plan {
+				entries[plan.Port] = current
+				continue
+			}
+			current.close()
+			delete(l.current, plan.Port)
 		}
 		entry, err := l.open(ctx, config, plan, dir, httpsCA, enrollIdentity)
 		if err != nil {
@@ -164,6 +188,9 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 		return nil, errors.New("managed listener requires a different route ID")
 	}
 	if plan.ForwardTo != "" {
+		if plan.Streams && (!plan.Peer.Is4() || plan.Peer.IsUnspecified() || links.Pool.Contains(plan.Peer)) {
+			return nil, errors.New("stream transit requires its previous public peer")
+		}
 		if config.Address == "" || !validPolicyUpstream(plan.ForwardTo) || plan.Identity.ID == "" ||
 			plan.Identity.URL != "" || plan.Identity.Token != "" || plan.Identity.Gateway != "" || plan.Identity.ServerName != "" {
 			return nil, errors.New("invalid transit listener policy")
@@ -225,9 +252,20 @@ func (l *relayListeners) serve(entry *managedEntry) {
 		upstream := new(atomic.Pointer[string])
 		upstream.Store(&entry.path.upstream)
 		relay := tcpRelay{route: entry.plan.Route, upstream: upstream, tls: entry.path.tls}
+		if entry.plan.Streams {
+			relay.service = nodepolicy.StreamNaive
+		}
 		forward = relay.forward
 	} else {
-		forward = func(front net.Conn) { transport.ForwardTCP(front, entry.plan.ForwardTo, connectTimeout) }
+		forward = func(front net.Conn) {
+			if entry.plan.Streams {
+				remote, err := netip.ParseAddrPort(front.RemoteAddr().String())
+				if err != nil || remote.Addr().Unmap() != entry.plan.Peer && remote.Addr().Unmap() != entry.plan.PrivatePeer {
+					return
+				}
+			}
+			transport.ForwardTCP(front, entry.plan.ForwardTo, connectTimeout)
+		}
 	}
 	entry.done = make(chan struct{})
 	go func() {
@@ -261,4 +299,13 @@ func (e *managedEntry) close() {
 	if e.path != nil {
 		e.path.cancel()
 	}
+}
+
+func (l *relayListeners) currentRoute(route string) *managedEntry {
+	for _, entry := range l.current {
+		if entry.plan.Route == route {
+			return entry
+		}
+	}
+	return nil
 }

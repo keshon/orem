@@ -181,6 +181,7 @@ func sameEngineReservation(previous, next nodepolicy.Engine) bool {
 			return false
 		}
 	}
+	previous.StreamTCP = next.StreamTCP
 	previous.RealityPort, previous.TrojanPort, previous.HysteriaPort = next.RealityPort, next.TrojanPort, next.HysteriaPort
 	return previous == next
 }
@@ -224,7 +225,7 @@ func (r *routeEngine) closeHysteria() {
 }
 
 func (r *routeEngine) switchProtocols(plan nodepolicy.Engine) {
-	if r.plan.RealityPort != plan.RealityPort || r.plan.TrojanPort != plan.TrojanPort {
+	if r.plan.RealityPort != plan.RealityPort || r.plan.TrojanPort != plan.TrojanPort || r.plan.StreamTCP != plan.StreamTCP {
 		r.xrayProcess.close()
 		r.xrayProcess = nil
 	}
@@ -361,7 +362,11 @@ func (r *routeEngine) startXray(ctx context.Context) error {
 		return err
 	}
 	path := filepath.Join(r.dir, "xray.json")
-	config := xrayConfig(r.address, r.plan, api, r.config.Host, r.config.Fallback, r.config.WebFallback, r.config.Certificate, r.config.Certificate)
+	address := r.address
+	if r.plan.StreamTCP {
+		address = netip.MustParseAddr("127.0.0.1")
+	}
+	config := xrayConfig(address, r.plan, api, r.config.Host, r.config.Fallback, r.config.WebFallback, r.config.Certificate, r.config.Certificate)
 	if err = writeConfig(path, config); err != nil {
 		return err
 	}
@@ -373,7 +378,7 @@ func (r *routeEngine) startXray(ctx context.Context) error {
 	endpoints := []string{api}
 	for _, port := range []uint16{r.plan.RealityPort, r.plan.TrojanPort} {
 		if port != 0 {
-			endpoints = append(endpoints, netip.AddrPortFrom(r.address, port).String())
+			endpoints = append(endpoints, netip.AddrPortFrom(address, port).String())
 		}
 	}
 	err = waitProcess(ctx, process, endpoints...)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,7 +31,24 @@ func (p *exitPolicies) protocolPaths() (map[string]controller.ProtocolPath, erro
 	if paths == nil {
 		paths = make(map[string]controller.ProtocolPath)
 	}
-	return paths, err
+	if err != nil {
+		return nil, err
+	}
+	for route, path := range paths {
+		path.StreamGateway = netip.AddrPort{}
+		if len(path.Hops) > 0 && p.streamPath(route, path.Nodes) {
+			exit, loadErr := p.load(path.Exit)
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			path.StreamGateway = netip.AddrPortFrom(exit.Node.Address, exit.Node.GatewayPort)
+			if len(path.Hops) > 1 {
+				path.StreamGateway = path.Hops[1]
+			}
+		}
+		paths[route] = path
+	}
+	return paths, nil
 }
 
 func (p *exitPolicies) saveProtocolPaths(paths map[string]controller.ProtocolPath) error {
@@ -83,7 +101,12 @@ func (p *exitPolicies) reserveProtocols(reservation controller.ProtocolReservati
 		return controller.ProtocolPath{}, err
 	}
 	paths[route] = path
-	return path, p.saveProtocolPaths(paths)
+	err = p.saveProtocolPaths(paths)
+	if err != nil {
+		return controller.ProtocolPath{}, err
+	}
+	paths, err = p.protocolPaths()
+	return paths[route], err
 }
 
 func (p *exitPolicies) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepolicy.Engine, error) {

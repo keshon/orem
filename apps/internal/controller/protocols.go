@@ -15,14 +15,15 @@ import (
 )
 
 type ProtocolPath struct {
-	Route    string                          `json:"route"`
-	Replaces string                          `json:"replaces,omitempty"`
-	Exit     string                          `json:"exit"`
-	Nodes    []string                        `json:"nodes"`
-	Hops     []netip.AddrPort                `json:"hops"`
-	Forwards map[string][]nodepolicy.Forward `json:"forwards"`
-	Engine   nodepolicy.Engine               `json:"engine"`
-	Public   stackstate.ProtocolProfiles     `json:"public"`
+	Route         string                          `json:"route"`
+	Replaces      string                          `json:"replaces,omitempty"`
+	Exit          string                          `json:"exit"`
+	Nodes         []string                        `json:"nodes"`
+	Hops          []netip.AddrPort                `json:"hops"`
+	Forwards      map[string][]nodepolicy.Forward `json:"forwards"`
+	Engine        nodepolicy.Engine               `json:"engine"`
+	StreamGateway netip.AddrPort                  `json:"streamGateway,omitempty"`
+	Public        stackstate.ProtocolProfiles     `json:"public"`
 }
 
 type ProtocolReservation struct {
@@ -42,6 +43,7 @@ type ProtocolNode struct {
 // ActiveEngine derives the current listeners without changing the saved reservation.
 func (p ProtocolPath) ActiveEngine(disabled stackstate.DisabledProtocols) nodepolicy.Engine {
 	engine := p.Engine
+	engine.StreamTCP = p.StreamGateway.IsValid() && len(p.Hops) > 0
 	if !disabled.Enabled(stackstate.VLESS) {
 		engine.RealityPort = 0
 	}
@@ -57,7 +59,17 @@ func (p ProtocolPath) ActiveEngine(disabled stackstate.DisabledProtocols) nodepo
 func (p ProtocolPath) ActiveForwards(id string, disabled stackstate.DisabledProtocols) []nodepolicy.Forward {
 	plans := p.Forwards[id]
 	var active []nodepolicy.Forward
-	for _, plan := range plans {
+	for index, plan := range plans {
+		if p.StreamGateway.IsValid() && !plan.UDP {
+			if len(p.Nodes) == 0 || id != p.Nodes[0] {
+				continue
+			}
+			plan.Target = p.StreamGateway
+			plan.Service = nodepolicy.StreamTrojan
+			if index == 0 {
+				plan.Service = nodepolicy.StreamReality
+			}
+		}
 		protocol := stackstate.Trojan
 		if plan.UDP {
 			protocol = stackstate.Hysteria2

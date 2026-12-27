@@ -100,6 +100,7 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 		}
 		request.Header.Set("X-OREM-Node", "1")
 		request.Header.Set("X-OREM-Protocols", "1")
+		request.Header.Set("X-OREM-Streams", "1")
 		request.Header.Set("X-OREM-Protocol-Switches", "1")
 		request.Header.Set("X-OREM-Link-Key", s.LinkKey)
 		if s.ScheduleUpgrade != nil {
@@ -137,7 +138,7 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 		return Candidate{}, errors.New("policy version moved backwards")
 	}
 	if s.Unified {
-		if snapshot.Links == nil || (snapshot.Relay != nil && snapshot.Relay.Route != s.Node) {
+		if snapshot.Links == nil && !snapshot.Streams || (snapshot.Relay != nil && snapshot.Relay.Route != s.Node) {
 			return Candidate{}, errors.New("policy does not belong to this node")
 		}
 		return Candidate{Snapshot: snapshot, signed: signed}, nil

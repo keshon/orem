@@ -190,6 +190,33 @@ func (d *Device) Apply(ctx context.Context, config nodepolicy.LinkConfig) error 
 	return err
 }
 
+// Remove retires only this enrollment's interface when no UDP path needs it.
+func (d *Device) Remove(ctx context.Context) error {
+	raw, err := command(ctx, "", "ip", "-j", "link", "show")
+	if err != nil {
+		return err
+	}
+	var devices []struct {
+		Name  string `json:"ifname"`
+		Alias string `json:"ifalias"`
+	}
+	err = json.Unmarshal([]byte(raw), &devices)
+	if err != nil {
+		return err
+	}
+	for _, device := range devices {
+		if device.Name != Interface {
+			continue
+		}
+		if device.Alias != d.owner {
+			return errors.New("private link interface belongs to another installation")
+		}
+		_, err = command(ctx, "", "ip", "link", "delete", Interface)
+		return err
+	}
+	return nil
+}
+
 func command(ctx context.Context, input, executable string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Stdin = strings.NewReader(input)

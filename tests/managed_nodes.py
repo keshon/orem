@@ -281,8 +281,9 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             exit_private=snapshots[exit_id]["node"]["privateAddress"]
             entry_plan=snapshots["entry"]["Relay"]["listeners"][0]
             middle_plan=snapshots["middle"]["Relay"]["listeners"][0]
-            assert entry_plan["identity"]["gateway"]==middle_private+":29443"
-            assert middle_plan["bind"]==middle_private and middle_plan["forwardTo"]==exit_private+":17442"
+            assert entry_plan["streams"] and entry_plan["identity"]["gateway"]==HOSTS["middle"]+":29443"
+            assert middle_plan["streams"] and not middle_plan.get("bind") and middle_plan["forwardTo"]==HOSTS["exit"]+":17442"
+            assert middle_plan["peer"]==HOSTS["entry"]
             profile = run("sh",str(checkout/"ctl"),"user","link","default","pilot")
             assert HOSTS["entry"]+":29443" in profile
             subscription = run("sh",str(checkout/"ctl"),"user","subscription","default")
@@ -375,6 +376,22 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 direct_profiles=links("default","archive")
                 assert len(direct_profiles)==4
                 verify(direct_profiles)
+                # The namespace rule blocks only the inter-node WireGuard port.
+                rule=["iptables","-I","INPUT","-i","eth0","-p","udp","--dport","443","-j","DROP"]
+                run("ip","netns","exec",ns["exit"],*rule)
+                try:
+                    tcp_profiles=[link for link in profile.splitlines() if not link.startswith("hysteria2:")]
+                    verify(tcp_profiles)
+                    hy=next(link for link in profile.splitlines() if link.startswith("hysteria2:"))
+                    result=subprocess.run(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileTraffic$","-test.v"],env={**env,"OREM_TEST_PROFILE":hy},capture_output=True,timeout=35)
+                    assert result.returncode!=0,"Hysteria bypassed the failed WireGuard link"
+                    verify(tcp_profiles)
+                    assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
+                finally:
+                    rule[1]="-D"
+                    run("ip","netns","exec",ns["exit"],*rule)
+                verify(profile.splitlines())
+                print("PASS: WireGuard UDP outage preserved TCP profiles and UoT; Hysteria recovered")
                 verify_cover(profile.splitlines())
                 verify_cover(direct_profiles)
                 # Global switches keep the reservations but change actual sockets,
@@ -403,7 +420,8 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                             for protocol, forward in zip(("vless", "trojan", "hysteria2"), forwards, strict=True):
                                 port = forward["bind"].rsplit(":", 1)[-1]
                                 transport = "udp" if forward.get("udp") else "tcp"
-                                assert (port in listening[role, transport]) == (protocol not in disabled), (role, protocol, port)
+                                expected = protocol not in disabled and (transport == "udp" or role == "entry")
+                                assert (port in listening[role, transport]) == expected, (role, protocol, port)
                         engine = path["engine"]
                         for protocol, field, transport in (("vless", "realityPort", "tcp"), ("trojan", "trojanPort", "tcp"), ("hysteria2", "hysteriaPort", "udp")):
                             assert (str(engine[field]) in listening["exit", transport]) == (protocol not in disabled), ("exit", protocol)

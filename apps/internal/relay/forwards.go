@@ -17,11 +17,13 @@ import (
 )
 
 type forwardSocket struct {
-	tcp    net.Listener
-	udp    *net.UDPConn
-	cancel context.CancelFunc
-	done   chan struct{}
-	target atomic.Pointer[netip.AddrPort]
+	tcp     net.Listener
+	udp     *net.UDPConn
+	cancel  context.CancelFunc
+	done    chan struct{}
+	target  atomic.Pointer[netip.AddrPort]
+	stream  atomic.Pointer[tcpRelay]
+	service atomic.Uint32
 }
 
 type forwardKey struct {
@@ -67,9 +69,23 @@ func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage,
 	stage := forwardStage{sockets: make(map[forwardKey]*forwardSocket, len(plans)), plans: make(map[forwardKey]nodepolicy.Forward, len(plans))}
 	var failures error
 	for _, plan := range plans {
-		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !links.Pool.Contains(plan.Target.Addr()) || plan.Target.Port() == 0 || plan.Bind == plan.Target {
+		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || (!links.Pool.Contains(plan.Target.Addr()) && !plan.Service.Valid()) || plan.UDP && plan.Service != 0 || plan.Service != 0 && !plan.Service.Valid() || plan.Target.Port() == 0 || plan.Bind == plan.Target {
 			failures = errors.Join(failures, errors.New("invalid private protocol forwarding plan"))
 			continue
+		}
+		if plan.Service != 0 {
+			valid := false
+			if snapshot.Relay != nil {
+				for _, listener := range snapshot.Relay.ListenerPlans() {
+					if listener.Route == plan.Route && listener.ForwardTo == "" && listener.Streams && listener.Identity.Gateway == plan.Target.String() {
+						valid = true
+					}
+				}
+			}
+			if !valid {
+				failures = errors.Join(failures, errors.New("stream forward has no matching authenticated entry"))
+				continue
+			}
 		}
 		bind, err := forwardBind(plan.Bind, snapshot)
 		if err != nil {
@@ -118,6 +134,20 @@ func (r *nodeRuntime) activateForwards(ctx context.Context, stage forwardStage) 
 	for key, socket := range stage.sockets {
 		plan := stage.plans[key]
 		socket.target.Store(&plan.Target)
+		socket.service.Store(uint32(plan.Service))
+		if plan.Service != 0 {
+			entry := r.relay.entries.currentRoute(plan.Route)
+			if entry == nil || entry.path == nil || entry.path.upstream != plan.Target.String() {
+				// Fail closed until this route's authenticated path is restored.
+				socket.stream.Store(nil)
+			} else {
+				target := new(atomic.Pointer[string])
+				target.Store(&entry.path.upstream)
+				socket.stream.Store(&tcpRelay{route: plan.Route, upstream: target, tls: entry.path.tls, service: plan.Service})
+			}
+		} else {
+			socket.stream.Store(nil)
+		}
 		if r.forwards[key] != nil {
 			continue
 		}
@@ -135,7 +165,16 @@ func (r *nodeRuntime) activateForwards(ctx context.Context, stage forwardStage) 
 		} else {
 			go func() {
 				defer close(socket.done)
-				err := transport.ServeTCP(socket.tcp, r.relay.entries.slots, func(front net.Conn) { transport.ForwardTCP(front, socket.target.Load().String(), connectTimeout) })
+				err := transport.ServeTCP(socket.tcp, r.relay.entries.slots, func(front net.Conn) {
+					if stream := socket.stream.Load(); stream != nil {
+						stream.forward(front)
+						return
+					}
+					if socket.service.Load() != 0 {
+						return
+					}
+					transport.ForwardTCP(front, socket.target.Load().String(), connectTimeout)
+				})
 				if err != nil && !errors.Is(err, net.ErrClosed) {
 					log.Printf("route %s TCP forward: %v", plan.Route, err)
 				}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -70,29 +71,31 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if saved.Links == nil {
+	if saved.Links == nil && !saved.Streams {
 		return 0, errors.New("saved node policy has no private links")
 	}
-	err = r.links.Apply(ctx, *saved.Links)
-	if err != nil {
-		return 0, err
+	var failures error
+	failures = r.applyLinks(ctx, saved)
+	if failures == nil {
+		r.activeLinks = saved.Links
+	} else if saved.Streams {
+		// Keep the committed TCP resources available while UDP links are repaired.
+		saved = tcpResources(saved)
 	}
-	r.activeLinks = saved.Links
 	err = nodepolicy.WriteRegistry(r.source.Dir, saved)
 	if err != nil {
 		return 0, err
 	}
-	var failures error
 	if r.exit != nil {
-		failures = r.exit.Reconcile(ctx, saved.Links.Address, saved)
+		failures = errors.Join(failures, r.exit.Reconcile(ctx, linkAddress(saved.Links), saved))
 	}
-	failures = errors.Join(failures, r.reconcileForwards(ctx, saved))
 	if saved.Relay != nil {
 		_, err = r.relay.Restore(ctx)
 		failures = errors.Join(failures, err)
 	} else {
 		r.relay.entries.close()
 	}
+	failures = errors.Join(failures, r.reconcileForwards(ctx, saved))
 	if failures != nil {
 		return 0, failures
 	}
@@ -107,7 +110,7 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 	if next.Version <= applied {
 		return nil
 	}
-	if next.Links == nil {
+	if next.Links == nil && !next.Streams {
 		return errors.New("node policy has no private links")
 	}
 	// An unsuccessful candidate must not remain the running configuration.
@@ -127,7 +130,7 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		}
 	}()
 	if !nodepolicy.EqualLinks(r.activeLinks, next.Links) {
-		err = r.links.Apply(ctx, *next.Links)
+		err = r.applyLinks(ctx, next)
 		if err != nil {
 			return err
 		}
@@ -159,7 +162,7 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		}
 	}()
 	if r.exit != nil {
-		err = r.exit.Prepare(ctx, next.Links.Address, next)
+		err = r.exit.Prepare(ctx, linkAddress(next.Links), next)
 		if err != nil {
 			return err
 		}
@@ -174,4 +177,31 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		r.exit.Commit(next)
 	}
 	return nodepolicy.WriteRegistry(r.source.Dir, next)
+}
+
+func linkAddress(config *nodepolicy.LinkConfig) netip.Addr {
+	if config != nil {
+		return config.Address
+	}
+	return netip.MustParseAddr("127.0.0.1")
+}
+
+func (r *nodeRuntime) applyLinks(ctx context.Context, policy nodepolicy.Snapshot) error {
+	if policy.Streams && (policy.Links == nil || len(policy.Links.Peers) == 0) {
+		return r.links.Remove(ctx)
+	}
+	return r.links.Apply(ctx, *policy.Links)
+}
+
+func tcpResources(policy nodepolicy.Snapshot) nodepolicy.Snapshot {
+	policy.Forwards = append([]nodepolicy.Forward(nil), policy.Forwards...)
+	policy.Forwards = slices.DeleteFunc(policy.Forwards, func(plan nodepolicy.Forward) bool { return plan.UDP })
+	policy.Engines = append([]nodepolicy.Engine(nil), policy.Engines...)
+	for i := range policy.Engines {
+		if policy.Engines[i].StreamTCP {
+			policy.Engines[i].HysteriaPort = 0
+		}
+	}
+	policy.Engines = slices.DeleteFunc(policy.Engines, func(plan nodepolicy.Engine) bool { return !plan.Enabled() })
+	return policy
 }

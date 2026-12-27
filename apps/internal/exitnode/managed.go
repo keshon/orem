@@ -149,7 +149,7 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 	key := filepath.Join(pki, "gateway.key")
 	signer := filepath.Join(pki, "signer.pem")
 	active := filepath.Join(pki, "active.pem")
-	gateway := net.JoinHostPort(address.String(), strconv.Itoa(int(r.GatewayPort)))
+	gateway := net.JoinHostPort("0.0.0.0", strconv.Itoa(int(r.GatewayPort)))
 	env := append(os.Environ(), "XDG_DATA_HOME="+filepath.Join(dir, "data"), "XDG_CONFIG_HOME="+filepath.Join(dir, "config"))
 	policyArgs := []string{"-exit-policy-state", r.StateDir, "-exit-policy-node", r.ID, "-exit-policy-key", r.PublicKey, "-exit-policy-unified"}
 	processes := []struct {
@@ -160,16 +160,10 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 		{"UoT", filepath.Join(m.assets, "orem-uot"), []string{"run", "-c", filepath.Join(dir, "egress.json")}},
 		{"issuer", executable, append([]string{"-mode", "issuer", "-listen", "127.0.0.1:8082", "-state", peers, "-cert", signer, "-key", signer, "-active-signer", active, "-rotation-state", rotation}, policyArgs...)},
 		{"Caddy", filepath.Join(m.assets, "orem-caddy"), []string{"run", "--config", filepath.Join(dir, "Caddyfile"), "--adapter", "caddyfile"}},
-		{"gateway", executable, []string{"-mode", "gateway", "-listen", gateway, "-target", "127.0.0.1:9444", "-state", peers, "-cert", cert, "-key", key, "-ca", filepath.Join(pki, "ca.pem"), "-relay-observations", observations}},
+		{"gateway", executable, append([]string{"-mode", "gateway", "-listen", gateway, "-target", "127.0.0.1:9444", "-state", peers, "-cert", cert, "-key", key, "-ca", filepath.Join(pki, "ca.pem"), "-relay-observations", observations}, policyArgs...)},
 		{"certificate renewal", executable, []string{"-mode", "gateway-renewal", "-server-name", gatewayName, "-cert", cert, "-key", key, "-signer-cert", signer, "-signer-key", signer, "-active-signer", active, "-state", peers, "-relay-observations", observations, "-rotation-state", rotation}},
 	}
-	if r.PublicGateway.IsValid() {
-		public := netip.AddrPortFrom(r.PublicGateway, r.GatewayPort).String()
-		processes = append(processes, struct {
-			name, binary string
-			args         []string
-		}{"legacy public gateway", executable, []string{"-mode", "gateway", "-listen", public, "-target", "127.0.0.1:9444", "-state", peers, "-cert", cert, "-key", key, "-ca", filepath.Join(pki, "ca.pem"), "-relay-observations", observations}})
-	}
+
 	for _, process := range processes {
 		m.done.Add(1)
 		go m.supervise(ctx, process.name, process.binary, process.args, env, dir)
@@ -390,7 +384,7 @@ http://:9446 {
 func (m *Managed) ready(ctx context.Context, address netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", "127.0.0.1:9446", net.JoinHostPort(address.String(), strconv.Itoa(int(m.registration.GatewayPort)))}
+	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", "127.0.0.1:9446", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(m.registration.GatewayPort)))}
 	if m.registration.PublicGateway.IsValid() {
 		endpoints = append(endpoints, netip.AddrPortFrom(m.registration.PublicGateway, m.registration.GatewayPort).String())
 	}

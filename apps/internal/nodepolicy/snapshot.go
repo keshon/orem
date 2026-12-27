@@ -32,6 +32,7 @@ type Snapshot struct {
 	Links        *LinkConfig  `json:"links,omitempty"`
 	Forwards     []Forward    `json:"forwards,omitempty"`
 	Engines      []Engine     `json:"engines,omitempty"`
+	Streams      bool         `json:"streams,omitempty"`
 	Upgrade      *Upgrade     `json:"upgrade,omitempty"`
 }
 
@@ -55,11 +56,14 @@ func (c RelayConfig) ListenerPlans() []RelayListenerPlan {
 
 // RelayListenerPlan provisions a distinct entry and identity on an available port.
 type RelayListenerPlan struct {
-	Route     string            `json:"route"`
-	Port      uint16            `json:"port"`
-	Identity  RelayIdentityPlan `json:"identity"`
-	ForwardTo string            `json:"forwardTo,omitempty"`
-	Bind      string            `json:"bind,omitempty"`
+	Route       string            `json:"route"`
+	Port        uint16            `json:"port"`
+	Identity    RelayIdentityPlan `json:"identity"`
+	ForwardTo   string            `json:"forwardTo,omitempty"`
+	Bind        string            `json:"bind,omitempty"`
+	Streams     bool              `json:"streams,omitempty"`
+	Peer        netip.Addr        `json:"peer,omitempty"`
+	PrivatePeer netip.Addr        `json:"privatePeer,omitempty"`
 }
 
 // LinkConfig describes the private address and adjacent authenticated peers of a node.
@@ -194,7 +198,7 @@ func sign(snapshot Snapshot, key ed25519.PrivateKey) ([]byte, error) {
 
 func samePolicy(a, b Snapshot) bool {
 	sameRelay := equalRelayConfig(a.Relay, b.Relay)
-	return equalOption(a.Upgrade, b.Upgrade) && sameRelay && slices.Equal(a.Forwards, b.Forwards) && slices.Equal(a.Engines, b.Engines) && EqualLinks(a.Links, b.Links) && a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
+	return a.Streams == b.Streams && equalOption(a.Upgrade, b.Upgrade) && sameRelay && slices.Equal(a.Forwards, b.Forwards) && slices.Equal(a.Engines, b.Engines) && EqualLinks(a.Links, b.Links) && a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
 }
 
 func equalRelayConfig(a, b *RelayConfig) bool {

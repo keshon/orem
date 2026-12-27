@@ -308,8 +308,22 @@ func (p *exitPolicies) linksFor(id string, record registeredExit) (*nodepolicy.L
 	if err != nil {
 		return nil, err
 	}
+	protocols, err := p.protocolPaths()
+	if err != nil {
+		return nil, err
+	}
+	disabled, err := stackstate.ReadProtocolSwitches(filepath.Join(filepath.Dir(p.registry), "routes.conf"))
+	if err != nil {
+		return nil, err
+	}
 	peers := make(map[string]bool)
-	for _, path := range routes {
+	for route, path := range routes {
+		if p.streamPath(route, path) && p.streamApplied(path[0], route) {
+			protocol, exists := protocols[route]
+			if !exists || protocol.Engine.HysteriaPort == 0 || !disabled.Enabled(stackstate.Hysteria2) {
+				continue
+			}
+		}
 		index := slices.Index(path, id)
 		if index < 0 {
 			continue

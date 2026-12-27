@@ -14,6 +14,7 @@ import (
 	"github.com/keshon/orem/apps/internal/gateway"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -125,6 +126,9 @@ func Run(args []string) error {
 	}
 
 	active := new(atomic.Pointer[tls.Config])
+	if *mode == "gateway" {
+		config.NextProtos = []string{streamALPN}
+	}
 	active.Store(config)
 	upstream := new(atomic.Pointer[string])
 	upstream.Store(target)
@@ -152,6 +156,10 @@ func Run(args []string) error {
 	relay := tcpRelay{exit: *mode != "entry", upstream: upstream, tls: active, route: *route, prepared: prepared}
 	if *mode == "gateway" {
 		relay.store = store
+		relay.policy, err = nodepolicy.LoadInstalledPolicy(*exitPolicy, *policyNode, *policyKey, *policyKeyFile, *policyUnified)
+		if err != nil {
+			return err
+		}
 		if *observations != "" {
 			relay.observations = gateway.NewObservations(*observations)
 		}
@@ -178,6 +186,7 @@ func relayTLS(mode, certPath, keyPath, caPath, serverName, peerKey string) (*tls
 		config.RootCAs = roots
 		config.ServerName = serverName
 	case "gateway":
+		config.NextProtos = []string{streamALPN}
 		if serverName != "" || peerKey != "" {
 			return nil, errors.New("gateway uses the enrolled peer registry")
 		}
@@ -213,6 +222,8 @@ type tcpRelay struct {
 	route        string
 	store        enrollment.Store
 	observations *gateway.Observations
+	service      nodepolicy.StreamService
+	policy       nodepolicy.InstalledPolicy
 }
 
 func (r tcpRelay) serve(listener net.Listener, slots chan struct{}) error {
@@ -235,6 +246,7 @@ func (r tcpRelay) forward(front net.Conn) {
 		}
 	}
 	var route string
+	service := r.service
 	if r.exit {
 		incoming := tls.Server(front, config)
 		err := incoming.HandshakeContext(ctx)
@@ -242,9 +254,26 @@ func (r tcpRelay) forward(front net.Conn) {
 			return
 		}
 		front = incoming
+		if incoming.ConnectionState().NegotiatedProtocol == streamALPN {
+			service = nodepolicy.StreamNaive
+		}
 		if r.store != "" {
 			route = r.readRoute(incoming, config.Certificates[0].Leaf)
 			if route == "" {
+				return
+			}
+		}
+		if service != 0 {
+			var selected [1]byte
+			incoming.SetReadDeadline(time.Now().Add(connectTimeout))
+			_, err = io.ReadFull(incoming, selected[:])
+			incoming.SetReadDeadline(time.Time{})
+			if err != nil {
+				return
+			}
+			service = nodepolicy.StreamService(selected[0])
+			target, err = r.streamTarget(route, service)
+			if err != nil {
 				return
 			}
 		}
@@ -256,6 +285,10 @@ func (r tcpRelay) forward(front net.Conn) {
 	if r.exit {
 		upstream, err = dialer.DialContext(ctx, "tcp", target)
 	} else {
+		if service != 0 {
+			config = config.Clone()
+			config.NextProtos = []string{streamALPN}
+		}
 		tlsDialer := tls.Dialer{NetDialer: &dialer, Config: config}
 		upstream, err = tlsDialer.DialContext(ctx, "tcp", target)
 	}
@@ -263,8 +296,25 @@ func (r tcpRelay) forward(front net.Conn) {
 		return
 	}
 	defer upstream.Close()
+	if !r.exit && service != 0 {
+		conn := upstream.(*tls.Conn)
+		if conn.ConnectionState().NegotiatedProtocol != streamALPN {
+			return
+		}
+	}
+	if service != 0 && r.exit && service != nodepolicy.StreamNaive {
+		route = ""
+	}
 	if !prepareStream(upstream, r.route, route) {
 		return
+	}
+	if !r.exit && service != 0 {
+		upstream.SetWriteDeadline(time.Now().Add(connectTimeout))
+		_, err = upstream.Write([]byte{byte(service)})
+		upstream.SetWriteDeadline(time.Time{})
+		if err != nil {
+			return
+		}
 	}
 	cancel()
 
@@ -308,4 +358,44 @@ func prepareStream(upstream net.Conn, entryRoute, gatewayRoute string) bool {
 	default:
 		return true
 	}
+}
+
+const streamALPN = "orem-stream/1"
+
+// streamTarget accepts only locally configured services, never a remote dial address.
+func (r tcpRelay) streamTarget(route string, service nodepolicy.StreamService) (string, error) {
+	if !service.Valid() || route == "" {
+		return "", errors.New("invalid stream service")
+	}
+	if service == nodepolicy.StreamNaive {
+		return *r.upstream.Load(), nil
+	}
+	policy, err := r.policy.Read()
+	if err != nil {
+		return "", err
+	}
+	for _, engine := range policy.Engines {
+		if engine.Route != route {
+			continue
+		}
+		port := engine.RealityPort
+		if service == nodepolicy.StreamTrojan {
+			port = engine.TrojanPort
+		}
+		if port == 0 {
+			break
+		}
+		address := netip.MustParseAddr("127.0.0.1")
+		if !engine.StreamTCP {
+			address = engine.Bind
+			if !address.IsValid() && policy.Links != nil {
+				address = policy.Links.Address
+			}
+		}
+		if !address.IsValid() {
+			break
+		}
+		return netip.AddrPortFrom(address, port).String(), nil
+	}
+	return "", errors.New("stream service is not assigned to this route")
 }

@@ -219,18 +219,27 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	streams := p.exits.streamCapable(path)
 	gateway := target.gateway()
-	if private != nil {
+	if streams {
+		exit, loadErr := p.exits.load(draft.ExitID)
+		if loadErr != nil {
+			http.Error(w, "Exit unavailable.", http.StatusConflict)
+			return
+		}
+		gateway = netip.AddrPortFrom(exit.Node.Address, target.port).String()
+	}
+	if private != nil && !streams {
 		gateway = netip.AddrPortFrom(private[draft.ExitID], target.port).String()
 	}
 	nextHop := func(hop transitHop) string {
-		if private != nil {
+		if private != nil && !streams {
 			return netip.AddrPortFrom(private[hop.node], hop.endpoint.Port()).String()
 		}
 		return hop.endpoint.String()
 	}
 	bindHop := func(hop transitHop) string {
-		if private != nil {
+		if private != nil && !streams {
 			return private[hop.node].String()
 		}
 		return ""
@@ -239,7 +248,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	if len(hops) > 0 {
 		entryTarget = nextHop(hops[0])
 	}
-	if private != nil && action == "prepare" {
+	if private != nil && !streams && action == "prepare" {
 		err = p.exits.waitLinks(ctx, path)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)

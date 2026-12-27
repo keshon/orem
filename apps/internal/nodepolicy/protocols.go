@@ -2,18 +2,30 @@ package nodepolicy
 
 import "net/netip"
 
+type StreamService uint8
+
+const (
+	StreamNaive StreamService = iota + 1
+	StreamReality
+	StreamTrojan
+)
+
+func (s StreamService) Valid() bool { return s >= StreamNaive && s <= StreamTrojan }
+
 // Forward identifies one opaque protocol listener and its adjacent private peer.
 type Forward struct {
-	Route  string         `json:"route"`
-	Bind   netip.AddrPort `json:"bind"`
-	Target netip.AddrPort `json:"target"`
-	UDP    bool           `json:"udp,omitempty"`
+	Route   string         `json:"route"`
+	Bind    netip.AddrPort `json:"bind"`
+	Target  netip.AddrPort `json:"target"`
+	UDP     bool           `json:"udp,omitempty"`
+	Service StreamService  `json:"service,omitempty"`
 }
 
 // Engine identifies a route-specific set of private protocol inbounds.
 type Engine struct {
 	Route           string     `json:"route"`
 	Bind            netip.Addr `json:"bind,omitempty"`
+	StreamTCP       bool       `json:"streamTCP,omitempty"`
 	CredentialRoute string     `json:"credentialRoute,omitempty"`
 	RealityPort     uint16     `json:"realityPort"`
 	TrojanPort      uint16     `json:"trojanPort"`

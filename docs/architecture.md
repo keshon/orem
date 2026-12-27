@@ -17,15 +17,22 @@ flowchart LR
     Controller -.-> RelayB
     Controller -.-> Exit
     Client -->|Public protocol entry| RelayA
-    RelayA -->|WireGuard| RelayB
-    RelayB -->|WireGuard| Exit
+    RelayA -->|TCP/mTLS or UDP/WireGuard| RelayB
+    RelayB -->|TCP/mTLS or UDP/WireGuard| Exit
     Client -->|Direct| Exit
     Exit --> Internet
 ```
 
 Naive Proxy uses Caddy, the Go authorizer, and sing-box for UDP over TCP.
 Xray handles VLESS with REALITY and Trojan, and Hysteria handles Hysteria 2.
-Relay agents forward TCP and UDP over authenticated adjacent WireGuard peers.
+Relay agents carry Naive, VLESS and Trojan through one route-authenticated
+TCP/mTLS stream from entry to exit. Intermediate relays forward that encrypted
+stream to a fixed next hop and accept it only from the configured previous
+node's public or private address. The exit selects a signed local service;
+only the Naive adapter injects its route-specific PROXY header. Xray's relayed
+TCP listeners bind to loopback. Native Hysteria datagrams use adjacent
+WireGuard links and private UDP listeners. A WireGuard outage therefore does
+not interrupt the route's TCP profiles, including Naive UDP-over-TCP.
 Each exit receives route-specific credentials and only publishes a new route
 after the controller has verified HTTPS and UDP for every selected protocol.
 The saved signed policy allows agents to continue serving existing routes

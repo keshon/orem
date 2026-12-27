@@ -2,7 +2,7 @@
 
 ## Install a managed exit
 
-On a dedicated Debian or Ubuntu VPS with systemd, point a DNS hostname to its public IPv4 address. Allow inbound TCP 80 and 443 for the public Caddy listener and certificate issuance, and the selected WireGuard UDP port between nodes. TCP 17442 is the default private gateway port and is bound to the WireGuard address by the agent. The public HTTP ports and the loopback engine ports must be free.
+On a dedicated Debian or Ubuntu VPS with systemd, point a DNS hostname to its public IPv4 address. Allow inbound TCP 80 and 443 for the public Caddy listener and certificate issuance, and the selected WireGuard UDP port between nodes. TCP 17442 is the default mTLS gateway port. The native gateway listens on the host's IPv4 interfaces and requires an enrolled route certificate. Allow that port from the preceding relay; website ports are separate. The public HTTP ports and the loopback engine ports must be free.
 
 The private link accepts UDP 443 or a port from 1024 to 65535. UDP 443
 must be free on the host; TCP 443 for websites is a separate socket. An HTTP/3
@@ -16,13 +16,39 @@ route IDs, and verify fresh handshakes and route checks after a port change.
 2. Copy the install command and run it as root on the VPS. The command obtains the controller's node image, installs system dependencies if needed, and starts the native agent through systemd. The Go agent creates its private issuer, gateway identity, Caddy configuration, authorization and UoT engines. Caddy obtains the public TLS certificate automatically. The installation waits for a verified local TLS listener and applied policy.
 3. Use **Check → Refresh node status** in Setup and add a direct route. The hostname is filled from the registration. Use **Enable all protocols** on a native direct route to publish VLESS with REALITY, Trojan and Hysteria 2 as well as Naive Proxy. For a relay route, choose the order of the managed relays and the new exit, and select all protocols. Setup creates the adjacent private links and checks HTTPS and UDP through each public profile before publication.
 
-Allow the controller-assigned public TCP and UDP entry ports on the chosen ingress host. Multi-protocol relay routes reserve two additional ports on each relay. REALITY uses TCP and Hysteria 2 uses UDP on one port, while Trojan uses a separate TCP port. Exit engines on relay routes bind to the private WireGuard interface.
+Allow the controller-assigned public TCP and UDP entry ports on the chosen ingress host. Multi-protocol relay routes reserve two additional ports on each relay. REALITY uses TCP and Hysteria 2 uses UDP on one port, while Trojan uses a separate TCP port. On relayed routes, Xray TCP engines bind to loopback and Hysteria binds to the private WireGuard address. Intermediate TCP traffic shares the route's Naive transit port; its listener restricts connections to the preceding node. The extra TCP ports remain reserved to preserve existing profiles, but intermediate relays no longer need to listen on them.
 
 The native service is `orem-node-<id>.service`. Use `systemctl status orem-node-<id>` and `journalctl -u orem-node-<id>` to inspect it. The agent stores its registration, policy, keys and Caddy certificate state under `/opt/orem/nodes/<id>`. Executables are staged together under `releases/<digest>`, and the service executable is switched only after the complete release is present. Repeating the install command with the same registration and image is idempotent. Running it with a new image activates the new release, waits for local policy and TLS readiness, and restores the previous executable if activation fails. The registration, WireGuard identity and all route IDs are preserved. Keep the existing `registration.json` when updating an enrolled agent.
 
 The agent restores the last committed policy before contacting the controller and retries local recovery on every reconciliation interval. Unapplied signed candidates remain separate from the policy consumed by the authorizer. A failed component is restarted locally. An unavailable controller delays new policy changes and telemetry delivery, while existing routes retain their committed configuration.
 
-### Update enrolled nodes
+### TCP and UDP transport migration
+
+Agents advertise support for the shared `orem-stream/1` mTLS service selector.
+An existing route stays on its previous transport while any participant lacks
+that capability. Once all participants support it, the controller prepares
+public TCP transit endpoints from exit towards entry. Before replacing a
+listener, its agent checks that the next TCP endpoint is reachable. Keep the
+exit gateway port and each intermediate route's transit TCP port reachable
+from the preceding node; an upstream firewall must allow these connections.
+OREM does not edit the host firewall or the existing website's ingress.
+
+Route IDs, enrollment generations, client-facing ports, credentials, REALITY
+keys and subscription tokens are retained. The change is derived from existing
+reservations; do not delete and recreate routes. Listener and Xray binding
+changes can require clients to reconnect during cutover. TCP engines move to
+loopback; the old WireGuard interface is retired only when no remaining route
+needs its UDP links or the old transport. Hysteria's direct public profiles do
+not require an inter-node WireGuard link.
+
+Back up controller and node state before rollout. Update the agents and
+controller, check each applied policy, then verify every protocol through the
+public entry. A TCP-only chain must also work without `orem0`. For an isolated
+failure test, drop the exit's WireGuard UDP port, verify HTTPS and UDP-over-TCP
+through Naive and HTTPS/UDP through VLESS and Trojan, then restore the rule and
+verify Hysteria recovery. Never run this failure test on production routes.
+
+## Update enrolled nodes
 
 GitHub Actions publishes the tested Linux AMD64 images to GHCR after both the
 stack and WireGuard integration jobs succeed. The image tag is the full Git
@@ -132,7 +158,7 @@ set the repository Actions variables `OREM_PUBLISH_REGISTRY`,
 
 Choose **Existing Traefik** for a node that already has a Docker-based Traefik ingress. The installer discovers the running container, its published HTTP and HTTPS entrypoints, its Docker bridge gateway and its watched, bind-mounted file-provider directory. It supports entrypoints and file-provider settings configured by Docker environment variables or command flags.
 
-The native exit binds its Caddy ingress to the bridge on TCP 28480 and 28443. The installer adds one `orem-<id>.toml` file to Traefik's dynamic directory. Ordinary HTTP requests reach Caddy for redirects, while HTTPS and NaiveProxy CONNECT remain encrypted through TCP SNI passthrough. Caddy obtains and renews the exit certificate using TLS-ALPN-01 through public TCP 443, forwarded to TCP 28443. It disables HTTP-01 in this mode, leaving Traefik's HTTP-01 handler and the other sites' certificate issuance unchanged. The chosen private gateway and engine ports must be free. Repeating the command verifies and reuses the same dynamic file.
+The native exit binds its Caddy ingress to the bridge on TCP 28480 and 28443. The installer adds one `orem-<id>.toml` file to Traefik's dynamic directory. Ordinary HTTP requests reach Caddy for redirects, while HTTPS and NaiveProxy CONNECT remain encrypted through TCP SNI passthrough. Caddy obtains and renews the exit certificate using TLS-ALPN-01 through public TCP 443, forwarded to TCP 28443. It disables HTTP-01 in this mode, leaving Traefik's HTTP-01 handler and the other sites' certificate issuance unchanged. The chosen mTLS gateway and engine ports must be free. Repeating the command verifies and reuses the same dynamic file.
 
 No HTTP `allowACMEByPass` setting or shared challenge router is required. If Traefik itself uses an ACME TLS challenge resolver, enable `entryPoints.<https-entrypoint>.allowACMEByPass=true` in its static configuration and recreate Traefik first. For example, with an entrypoint named `https`, use `TRAEFIK_ENTRYPOINTS_HTTPS_ALLOWACMEBYPASS=true`. The installer detects an enabled TLS challenge without this setting and stops before publishing its route. Traefik configurations supplied through flags and environment variables are supported. HTTP-01-only resolvers need no change. See [Traefik ACME passthrough](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/entrypoints/#allowacmebypass) and [Caddy ACME challenge options](https://caddyserver.com/docs/caddyfile/directives/tls#acme).
 

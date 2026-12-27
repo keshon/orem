@@ -80,6 +80,7 @@ type registeredExit struct {
 	PublishedListener    string
 	MultiListener        bool
 	Protocols            bool   `json:"protocols,omitempty"`
+	Streams              bool   `json:"streams,omitempty"`
 	ProtocolSwitches     bool   `json:"protocolSwitches,omitempty"`
 	SoftwareVersion      string `json:"softwareVersion,omitempty"`
 	UpgradeCapable       bool   `json:"upgradeCapable,omitempty"`
@@ -385,7 +386,19 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		protocols := r.Header.Get("X-OREM-Protocols") == "1"
 		switches := r.Header.Get("X-OREM-Protocol-Switches") == "1"
-		protocolChanged = record.Protocols != protocols || record.ProtocolSwitches != switches
+		streams := r.Header.Get("X-OREM-Streams") == "1"
+		protocolChanged = record.Protocols != protocols || record.ProtocolSwitches != switches || record.Streams != streams
+		record.Streams = streams
+		if protocolChanged {
+			raw, saveErr := json.Marshal(record)
+			if saveErr == nil {
+				saveErr = nodepolicy.WritePrivate(p.registration(id), raw)
+			}
+			if saveErr != nil {
+				http.Error(w, "Could not save transport capability.", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		record.Protocols = protocols
 		record.ProtocolSwitches = switches
 		linkConfig, err = p.linksFor(id, record)
@@ -530,6 +543,15 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 
 func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record registeredExit, snapshot nodepolicy.Snapshot, port uint16, stage *stagedReconnect) {
 	id := snapshot.Node
+	snapshot.Streams = record.Streams
+	if record.Relay != nil && record.Streams {
+		var err error
+		snapshot.Relay, err = p.streamRelay(id, record.Relay)
+		if err != nil {
+			http.Error(w, "TCP route unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	upgradeChanged := false
 	if record.Node != nil {
 		capable := r.Header.Get("X-OREM-Upgrade") == "1"
