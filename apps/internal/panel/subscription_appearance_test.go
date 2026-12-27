@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/profiles"
 )
 
@@ -69,6 +70,19 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 		return string(body), w.Header().Get("Profile-Title")
 	}
 	before, _ := feed()
+	defaultShared, err := app.userProfiles("alice", "pilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defaultShared[0].Link != strings.Fields(before)[1] {
+		t.Fatal("default subscription and shared profile names differ")
+	}
+	if runtime.GOOS == "linux" {
+		defaultCLI, err := controller.User(root, "link", "alice", []string{"pilot"})
+		if err != nil || strings.TrimSpace(defaultCLI) != defaultShared[0].Link {
+			t.Fatal("default CLI and shared profile names differ", err)
+		}
+	}
 	save(`{"title":"Домашние маршруты","format":"{exit} / {path} · {protocol}"}`, 204, "")
 	after, title := feed()
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(title, "base64:"))
@@ -94,6 +108,12 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 	shared, err := app.userProfiles("alice", "pilot")
 	if err != nil || shared[0].Link != afterLinks[1] {
 		t.Fatal("QR profile and subscription names differ", err)
+	}
+	if runtime.GOOS == "linux" {
+		customCLI, err := controller.User(root, "link", "alice", []string{"pilot"})
+		if err != nil || strings.TrimSpace(customCLI) != shared[0].Link {
+			t.Fatal("custom CLI and shared profile names differ", err)
+		}
 	}
 	settingsFile := filepath.Join(state, profiles.AppearanceFile)
 	stored, err := os.ReadFile(settingsFile)

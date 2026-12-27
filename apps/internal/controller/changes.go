@@ -281,9 +281,7 @@ func readUser(root string, stack stackstate.Stack, action, name string, args []s
 			if err != nil {
 				return "", err
 			}
-			if appearance.Format != "" {
-				appearance.Apply(stack.Catalog, links)
-			}
+			appearance.Apply(stack.Catalog, links)
 		}
 		for _, link := range links {
 			if action == "link" {
