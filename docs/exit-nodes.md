@@ -24,11 +24,16 @@ The agent restores the last committed policy before contacting the controller an
 
 ### TCP and UDP transport migration
 
-Agents advertise support for the shared `orem-stream/1` mTLS service selector.
+Agents advertise support for the shared `orem-stream/1` mTLS service selector
+and signed TCP-peer filtering.
 An existing route stays on its previous transport while any participant lacks
 that capability. Once all participants support it, the controller prepares
 public TCP transit endpoints from exit towards entry. Before replacing a
-listener, its agent checks that the next TCP endpoint is reachable. Keep the
+listener, its agent checks that the next TCP endpoint is reachable. Transit
+relays retain the old downstream until the entry acknowledges its authenticated
+end-to-end preflight. Xray TCP forwarding switches only after that acknowledgement.
+The exit's signed policy admits the preceding relays' public and private IPs
+before allocating gateway connection slots or starting TLS. Keep the
 exit gateway port and each intermediate route's transit TCP port reachable
 from the preceding node; an upstream firewall must allow these connections.
 OREM does not edit the host firewall or the existing website's ingress.
@@ -41,9 +46,38 @@ loopback; the old WireGuard interface is retired only when no remaining route
 needs its UDP links or the old transport. Hysteria's direct public profiles do
 not require an inter-node WireGuard link.
 
-Back up controller and node state before rollout. Update the agents and
-controller, check each applied policy, then verify every protocol through the
-public entry. A TCP-only chain must also work without `orem0`. For an isolated
+For an existing deployment, use this order:
+
+1. Back up the controller's `.env`, `.state`, signing keys and overrides, and
+   each node's complete `/opt/orem/nodes/<id>/` directory. Keep previous images
+   and release directories until the rollout is verified.
+2. Update the controller panel first with `scripts/update-controller.sh <full-commit-sha>`.
+   This does not update the master's native agent. Confirm that Setup still
+   shows the same registrations and routes and that subscription URLs are unchanged.
+3. Before updating agents, allow the existing exit gateway TCP port and each
+   intermediate route's transit TCP port from its preceding relay. Do not
+   change public entry ports or delete WireGuard links during the rollout.
+4. In **Setup > Updates**, select that published release and update one
+   non-master exit as a canary. Check its reported version and applied policy,
+   direct traffic and existing relay routes before continuing.
+5. Update the remaining nodes sequentially. The Setup queue places the
+   controller's own native exit last when its exit hostname matches the
+   controller's public hostname. Otherwise select that node in a separate,
+   final operation. For manual updates, proceed from non-master exits through
+   transit relays towards entries, then update the master's native agent.
+   Mixed-version paths retain their old transport; the controller stages the
+   final TCP cutover once every participant supports it.
+6. Confirm every selected node reports the release and has acknowledged its
+   current policy. Run route checks, test each published protocol, and verify
+   unchanged route IDs, credentials and subscription URLs. Do not re-register
+   nodes or recreate routes. Existing client connections may need to reconnect.
+
+After the new policy is committed, incompatible downgrades are rejected before
+activation. Failed activation still rolls back to the previous compatible
+release. Do not manually roll back just the controller after agents have
+migrated; recover controller and node state as a coordinated operation.
+
+A TCP-only chain must also work without `orem0`. For an isolated
 failure test, drop the exit's WireGuard UDP port, verify HTTPS and UDP-over-TCP
 through Naive and HTTPS/UDP through VLESS and Trojan, then restore the rule and
 verify Hysteria recovery. Never run this failure test on production routes.
