@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,6 +27,22 @@ func TestAppearancePreservesEveryConnectionField(t *testing.T) {
 	original := append([]Profile(nil), links...)
 	appearance := Appearance{Title: "Личные маршруты", Format: "{path} · {protocol} / {exit} 🐋 # &"}
 	appearance.Apply(catalog, links)
+	exports := t.TempDir()
+	err = Export(exports, catalog, []stackstate.Account{account}, appearance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for filename, expected := range map[string]string{
+		"share-link-route-pilot.txt":              links[1].Link,
+		"share-link-protocol-vless-pilot.txt":     links[2].Link,
+		"share-link-protocol-trojan-pilot.txt":    links[3].Link,
+		"share-link-protocol-hysteria2-pilot.txt": links[4].Link,
+	} {
+		raw, err := os.ReadFile(filepath.Join(exports, account.Name, filename))
+		if err != nil || strings.TrimSpace(string(raw)) != expected {
+			t.Fatal("generated file and subscription names differ", filename, err)
+		}
+	}
 	for i, profile := range links {
 		before, _, _ := strings.Cut(original[i].Link, "#")
 		after, _, _ := strings.Cut(profile.Link, "#")

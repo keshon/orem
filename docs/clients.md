@@ -58,7 +58,8 @@ QR profiles use the same format. Subscription title support varies by client;
 Unicode titles are sent as base64-encoded `Profile-Title` metadata. The settings
 are stored in `.state/subscription-appearance.json`, included in controller
 backups. They do not change route IDs, credentials, connection parameters or
-subscription URLs. Existing generated files under `clients/` are not rewritten.
+subscription URLs. Saving appearance does not rewrite existing files under
+`clients/`; the next `sh ctl client` or normal export uses the saved format.
 
 ## Desktop
 

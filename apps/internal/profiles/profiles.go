@@ -61,6 +61,8 @@ func ForAccount(c stackstate.Catalog, a stackstate.Account, id string) ([]Profil
 			}
 		}
 	}
+	appearance := Appearance{}
+	appearance.Apply(c, out)
 	return out, nil
 }
 
@@ -91,8 +93,6 @@ func Feed(c stackstate.Catalog, accounts []stackstate.Account, token string) ([]
 			if err != nil {
 				return nil, err
 			}
-			appearance := Appearance{}
-			appearance.Apply(c, profiles)
 			return profiles, nil
 		}
 	}

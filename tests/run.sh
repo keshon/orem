@@ -163,7 +163,7 @@ sh ctl user add spare >/dev/null
 sh ctl user link spare > "$work/spare-link"
 sh ctl user rename spare renamed >/dev/null
 [ ! -e clients/spare/share-link.txt ] || fail 'Rename left the old export'
-sed 's/#NaiveProxy-spare$/#NaiveProxy-renamed/' "$work/spare-link" > "$work/renamed-link"
+cp "$work/spare-link" "$work/renamed-link"
 cmp "$work/renamed-link" clients/renamed/share-link.txt || fail 'Rename changed credentials'
 sh ctl user disable renamed >/dev/null
 [ ! -e clients/renamed/share-link.txt ] || fail 'Disable left an export'
@@ -263,17 +263,17 @@ sh ctl route node-label relay:192.0.2.50:443 Transit HC
 sh ctl route node-label exit:remote Archive ARC
 sh ctl topology | grep -Eq '^@coded-route[[:space:]]+chain.*B2B-HC-ARC$' ||
     fail 'Generated name did not reuse the short ID across relay ports'
-sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com#B2B-HC-ARC' ||
+sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com#Naive--B2B-HC-ARC' ||
     fail 'Profile did not use the generated name'
-grep -Fq '#B2B-HC-ARC' clients/renamed/share-link-route-chain.txt ||
+grep -Fq '#Naive--B2B-HC-ARC' clients/renamed/share-link-route-chain.txt ||
     fail 'Node ID change did not refresh exports'
 reject route node-label exit:local Master ARC
 sh ctl route node-label exit:remote 'Archive exit'
-sh ctl user link renamed chain | grep -Fq '#B2B-HC-ARC' || fail 'Renaming removed the short ID'
+sh ctl user link renamed chain | grep -Fq '#Naive--B2B-HC-ARC' || fail 'Renaming removed the short ID'
 sh ctl user subscription renamed > "$work/subscription-with-node-ids"
 cmp "$work/subscription-before" "$work/subscription-with-node-ids" || fail 'Node IDs changed the subscription URL'
 sh ctl route node-label exit:remote 'Archive exit' ''
-sh ctl user link renamed chain | grep -Fq '#B2B-HC-Archive%20exit' || fail 'Clearing the short code did not use the node display name'
+sh ctl user link renamed chain | grep -Fq '#Naive--B2B-HC-Archive%20exit' || fail 'Clearing the short code did not use the node display name'
 
 # An explicit account selection grants the remote route, even when the
 # account was created after the exit's default membership was configured.

@@ -74,7 +74,7 @@ func (t *transaction) recoverExports() error {
 	if err != nil {
 		return err
 	}
-	err = profiles.Export(filepath.Join(t.root, "clients"), t.current.Catalog, t.current.Accounts)
+	err = exportClients(t.root, t.current)
 	if err != nil {
 		return fmt.Errorf("Could not restore client files: %w", err)
 	}
@@ -92,7 +92,7 @@ func (t *transaction) publish(name, raw string, next stackstate.Stack, exports b
 	if err != nil {
 		return err
 	}
-	err = profiles.Export(filepath.Join(t.root, "clients"), next.Catalog, next.Accounts)
+	err = exportClients(t.root, next)
 	if err == nil {
 		err = writeState(path, raw, owner)
 	}
@@ -300,10 +300,18 @@ func PrepareDeployment(root string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = profiles.Export(filepath.Join(root, "clients"), t.current.Catalog, t.current.Accounts)
+	err = exportClients(root, t.current)
 	if err != nil {
 		t.lock.Close()
 		return nil, err
 	}
 	return t.lock, nil
+}
+
+func exportClients(root string, stack stackstate.Stack) error {
+	appearance, err := profiles.ReadAppearance(root)
+	if err != nil {
+		return err
+	}
+	return profiles.Export(filepath.Join(root, "clients"), stack.Catalog, stack.Accounts, appearance)
 }

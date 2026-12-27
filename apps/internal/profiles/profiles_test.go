@@ -26,7 +26,7 @@ func TestLegacyLinksAndSubscriptionMatch(t *testing.T) {
 		t.Fatalf("got %d profiles", len(links))
 	}
 	prefix := "naive+https://" + a.Login + ":" + secret + "@"
-	want := []string{prefix + "master.example.com:443#Direct-master.example.com", prefix + "archive.example.com:443#Direct-archive.example.com", prefix + "192.0.2.10:28443?sni=archive.example.com#192.0.2.10-archive.example.com"}
+	want := []string{prefix + "master.example.com:443#Naive--master.example.com", prefix + "archive.example.com:443#Naive--archive.example.com", prefix + "192.0.2.10:28443?sni=archive.example.com#Naive--192.0.2.10-archive.example.com"}
 	for i, link := range links {
 		if link.Link != want[i] {
 			t.Fatal("generated path or connection details changed")
@@ -96,8 +96,8 @@ func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
 				if err != nil || u.Fragment != test.want[i] {
 					t.Fatalf("unexpected subscription name: %v", u)
 				}
-				if strings.Contains(manual[i].Link, "--HCH-ABS-GER") {
-					t.Fatal("subscription name leaked into manual export")
+				if manual[i].Link != profile.Link {
+					t.Fatal("manual profile and subscription names differ")
 				}
 			}
 		})

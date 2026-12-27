@@ -79,7 +79,7 @@ func TestPublicationFailureAndInterruptedExportRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = profiles.Export(filepath.Join(root, "clients"), current.current.Catalog, accounts)
+	err = profiles.Export(filepath.Join(root, "clients"), current.current.Catalog, accounts, profiles.Appearance{})
 	current.lock.Close() // Simulate process death before registry publication.
 	if err != nil {
 		t.Fatal(err)

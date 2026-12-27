@@ -11,7 +11,7 @@ import (
 )
 
 // Export maintains private, backward-compatible client files and removes only generated files.
-func Export(root string, c stackstate.Catalog, accounts []stackstate.Account) error {
+func Export(root string, c stackstate.Catalog, accounts []stackstate.Account, appearance Appearance) error {
 	err := privateDir(root)
 	if err != nil {
 		return err
@@ -27,7 +27,7 @@ func Export(root string, c stackstate.Catalog, accounts []stackstate.Account) er
 		if err != nil {
 			return err
 		}
-		files, err := clientFiles(c, account)
+		files, err := clientFiles(c, account, appearance)
 		if err != nil {
 			return err
 		}
@@ -79,11 +79,12 @@ func validExportName(name string) bool {
 	return true
 }
 
-func clientFiles(c stackstate.Catalog, account stackstate.Account) (map[string]string, error) {
+func clientFiles(c stackstate.Catalog, account stackstate.Account, appearance Appearance) (map[string]string, error) {
 	links, err := ForAccount(c, account, "")
 	if err != nil {
 		return nil, err
 	}
+	appearance.Apply(c, links)
 	files := make(map[string]string)
 	for _, link := range links {
 		name := "share-link-route-" + link.Route + ".txt"
