@@ -71,14 +71,14 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if saved.Links == nil && !saved.Streams {
+	if saved.Links == nil && !saved.OptionalLinks {
 		return 0, errors.New("saved node policy has no private links")
 	}
 	var failures error
 	failures = r.applyLinks(ctx, saved)
 	if failures == nil {
 		r.activeLinks = saved.Links
-	} else if saved.Streams {
+	} else if saved.OptionalLinks {
 		// Keep the committed TCP resources available while UDP links are repaired.
 		saved = tcpResources(saved)
 	}
@@ -110,7 +110,7 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 	if next.Version <= applied {
 		return nil
 	}
-	if next.Links == nil && !next.Streams {
+	if next.Links == nil && !next.OptionalLinks {
 		return errors.New("node policy has no private links")
 	}
 	// An unsuccessful candidate must not remain the running configuration.
@@ -187,7 +187,7 @@ func linkAddress(config *nodepolicy.LinkConfig) netip.Addr {
 }
 
 func (r *nodeRuntime) applyLinks(ctx context.Context, policy nodepolicy.Snapshot) error {
-	if policy.Streams && (policy.Links == nil || len(policy.Links.Peers) == 0) {
+	if policy.OptionalLinks && (policy.Links == nil || len(policy.Links.Peers) == 0) {
 		return r.links.Remove(ctx)
 	}
 	return r.links.Apply(ctx, *policy.Links)
@@ -198,7 +198,7 @@ func tcpResources(policy nodepolicy.Snapshot) nodepolicy.Snapshot {
 	policy.Forwards = slices.DeleteFunc(policy.Forwards, func(plan nodepolicy.Forward) bool { return plan.UDP })
 	policy.Engines = append([]nodepolicy.Engine(nil), policy.Engines...)
 	for i := range policy.Engines {
-		if policy.Engines[i].StreamTCP {
+		if policy.Engines[i].LoopbackTCP {
 			policy.Engines[i].HysteriaPort = 0
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/keshon/orem/apps/internal/controller"
@@ -27,7 +28,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	private := []string{"10.247.1.2", "10.247.1.3", "10.247.1.4"}
 	key := "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	for i, id := range ids {
-		record := registeredExit{Applied: 1, Published: 1, Streams: true, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}, Node: &registeredNode{Address: netip.MustParseAddr(public[i]), PrivateAddress: netip.MustParseAddr(private[i]), LinkPort: 29546, GatewayPort: 17442, PublicKey: key}}
+		record := registeredExit{Applied: 1, Published: 1, SupportsMTLS: true, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}, Node: &registeredNode{Address: netip.MustParseAddr(public[i]), PrivateAddress: netip.MustParseAddr(private[i]), LinkPort: 29546, GatewayPort: 17442, PublicKey: key}}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
@@ -38,14 +39,14 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		}
 	}
 	for _, id := range ids[:2] {
-		_, _, err = nodepolicy.UpdateSnapshot(filepath.Join(dir, id+".policy"), nodepolicy.Snapshot{Node: id, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Streams: true, Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}}, keyPair)
+		_, _, err = nodepolicy.UpdateSnapshot(filepath.Join(dir, id+".policy"), nodepolicy.Snapshot{Node: id, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", MTLS: true, Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}}, keyPair)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, id := range ids[:2] {
 		r, err := p.load(id)
-		if err != nil || !p.acknowledgeStreams(id, &r, 1) {
+		if err != nil || !p.acknowledgeMTLS(id, &r, 1) {
 			t.Fatalf("acknowledgement for %s: %v", id, err)
 		}
 		raw, err := json.Marshal(r)
@@ -87,10 +88,10 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	got := paths["path"]
-	if got.Public != path.Public || got.Engine != path.Engine || !reflect.DeepEqual(got.Forwards, path.Forwards) || got.StreamGateway != hops[1] {
+	if got.Public != path.Public || got.Engine != path.Engine || !reflect.DeepEqual(got.Forwards, path.Forwards) || got.TCPUpstream != hops[1] {
 		t.Fatal("migration changed client parameters, credentials or reserved ports")
 	}
-	if !got.ActiveEngine(stackstate.DisabledProtocols(0)).StreamTCP {
+	if !got.ActiveEngine(stackstate.DisabledProtocols(0)).LoopbackTCP {
 		t.Fatal("TCP engines still require WireGuard binds")
 	}
 	entry := got.ActiveForwards("entry", stackstate.DisabledProtocols(0))
@@ -99,12 +100,12 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal("TCP and UDP plans are not independent")
 	}
 	config := &nodepolicy.RelayConfig{Route: "middle", Address: public[1], Listener: &nodepolicy.RelayListenerPlan{Route: "path", Port: 31000, Bind: private[1], ForwardTo: private[2] + ":17442", Identity: nodepolicy.RelayIdentityPlan{ID: "same-generation"}}}
-	stream, err := p.streamRelay("middle", config)
+	stream, err := p.mtlsRelayPlan("middle", config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := stream.Listeners[0]
-	if !plan.Streams || plan.Bind != "" || plan.ForwardTo != public[2]+":17442" || plan.Peer.String() != public[0] || plan.Identity.ID != "same-generation" || config.Listener.Bind != private[1] {
+	if !plan.MTLS || plan.Bind != "" || plan.ForwardTo != public[2]+":17442" || plan.Peer.String() != public[0] || plan.Identity.ID != "same-generation" || config.Listener.Bind != private[1] {
 		t.Fatal("transit conversion changed identity or retained a private TCP dependency")
 	}
 	// An entry's extra TCP listeners cannot precede its mTLS identity assignment.
@@ -123,7 +124,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	pending, _, err := p.protocolPolicy("entry")
-	if err != nil || len(pending) != 1 || !pending[0].UDP {
+	if err != nil || slices.ContainsFunc(pending, func(plan nodepolicy.Forward) bool { return plan.Service != 0 }) {
 		t.Fatal("premature TCP service publication", pending, err)
 	}
 	entryRecord.Relay = savedRelay
@@ -148,6 +149,30 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil || len(links.Peers) != 0 {
 		t.Fatalf("TCP-only paths still need WireGuard: %v %v", links, err)
 	}
+	neighbors, err := p.tcpNeighbors("exit")
+	if err != nil || !slices.Equal(neighbors, []netip.Addr{netip.MustParseAddr(private[1]), netip.MustParseAddr(public[1])}) {
+		t.Fatalf("signed TCP neighbors depend on UDP: %v %v", neighbors, err)
+	}
+	// Until the entry acknowledges mTLS, preserve all old TCP forwards and the
+	// transit's legacy downstream, even when the candidate TCP socket opens.
+	entryRecord.MTLSGenerations = nil
+	entryRaw, _ = json.Marshal(entryRecord)
+	if err := nodepolicy.WritePrivate(p.registration("entry"), entryRaw); err != nil {
+		t.Fatal(err)
+	}
+	pendingPaths, err := p.protocolPaths()
+	if err != nil || pendingPaths["path"].TCPUpstream.IsValid() {
+		t.Fatal("entry was migrated before authenticated preflight", err)
+	}
+	pendingRelay, err := p.mtlsRelayPlan("middle", config)
+	if err != nil || pendingRelay.Listeners[0].LegacyForwardTo != config.Listener.ForwardTo {
+		t.Fatal("old transit downstream lost before entry acknowledgement", err)
+	}
+	entryRecord.MTLSGenerations = map[string]string{"path": "generation"}
+	entryRaw, _ = json.Marshal(entryRecord)
+	if err := nodepolicy.WritePrivate(p.registration("entry"), entryRaw); err != nil {
+		t.Fatal(err)
+	}
 	after, err := os.ReadFile(filepath.Join(dir, "protocol-paths.json"))
 	if err != nil || string(after) != string(before) {
 		t.Fatal("reading the new transport rewrote saved reservations")
@@ -159,11 +184,11 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	err = nodepolicy.WritePrivate(p.registration("middle"), rawRevision)
-	if err != nil || !p.streamPath("path", ids) {
+	if err != nil || !p.mtlsDownstreamReady("path", ids) {
 		t.Fatal("ordinary policy update reverted the stream path", err)
 	}
 	// A mixed-version path stays on the established transport.
-	record.Streams = false
+	record.SupportsMTLS = false
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +198,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	paths, err = p.protocolPaths()
-	if err != nil || paths["path"].StreamGateway.IsValid() {
+	if err != nil || paths["path"].TCPUpstream.IsValid() {
 		t.Fatal("switched a path before all agents support the stream protocol")
 	}
 }

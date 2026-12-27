@@ -227,6 +227,9 @@ type tcpRelay struct {
 }
 
 func (r tcpRelay) serve(listener net.Listener, slots chan struct{}) error {
+	if r.exit && r.policy.Dir != "" {
+		listener = &gatewayPeerListener{Listener: listener, policy: r.policy}
+	}
 	return transport.ServeTCP(listener, slots, r.forward)
 }
 
@@ -238,7 +241,7 @@ func (r tcpRelay) forward(front net.Conn) {
 	if !r.exit && r.prepared != nil {
 		paths := r.prepared.Load()
 		if paths != nil {
-			replay, name := clientHello(ctx, front)
+			replay, name, _ := clientHello(ctx, front)
 			front = replay
 			if candidate := (*paths)[name]; candidate != nil {
 				target, config = candidate.upstream, candidate.tls.Load()
@@ -378,7 +381,7 @@ func (r tcpRelay) streamTarget(route string, service nodepolicy.StreamService) (
 			break
 		}
 		address := netip.MustParseAddr("127.0.0.1")
-		if !engine.StreamTCP {
+		if !engine.LoopbackTCP {
 			address = engine.Bind
 			if !address.IsValid() && policy.Links != nil {
 				address = policy.Links.Address

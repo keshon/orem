@@ -35,15 +35,15 @@ func (p *exitPolicies) protocolPaths() (map[string]controller.ProtocolPath, erro
 		return nil, err
 	}
 	for route, path := range paths {
-		path.StreamGateway = netip.AddrPort{}
-		if len(path.Hops) > 0 && p.streamPath(route, path.Nodes) {
+		path.TCPUpstream = netip.AddrPort{}
+		if len(path.Hops) > 0 && p.mtlsDownstreamReady(route, path.Nodes) && p.mtlsApplied(path.Nodes[0], route) {
 			exit, loadErr := p.load(path.Exit)
 			if loadErr != nil {
 				return nil, loadErr
 			}
-			path.StreamGateway = netip.AddrPortFrom(exit.Node.Address, exit.Node.GatewayPort)
+			path.TCPUpstream = netip.AddrPortFrom(exit.Node.Address, exit.Node.GatewayPort)
 			if len(path.Hops) > 1 {
-				path.StreamGateway = path.Hops[1]
+				path.TCPUpstream = path.Hops[1]
 			}
 		}
 		paths[route] = path

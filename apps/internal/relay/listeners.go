@@ -128,7 +128,7 @@ func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConf
 		}
 		ports[plan.Port], routes[plan.Route] = true, true
 		if current := l.current[plan.Port]; current != nil && current.plan != plan {
-			if !plan.Streams || current.plan.Route != plan.Route || current.plan.Identity.ID != plan.Identity.ID {
+			if !plan.MTLS || current.plan.Route != plan.Route || current.plan.Identity.ID != plan.Identity.ID {
 				return nil, fmt.Errorf("remove the old listener on port %d before reusing it", plan.Port)
 			}
 		}
@@ -136,7 +136,7 @@ func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConf
 
 	// Verify public downstream reachability before replacing any active listener.
 	for _, plan := range plans {
-		if !plan.Streams {
+		if !plan.MTLS {
 			continue
 		}
 		if current := l.current[plan.Port]; current != nil && current.plan == plan {
@@ -155,12 +155,11 @@ func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConf
 			if err != nil {
 				return nil, err
 			}
-			path, pathErr := preparedRelayPath(ctx, plan.Route, plan.Identity, dir, httpsCA)
+			config, pathErr := preparedProbeTLS(plan.Route, plan.Identity, dir, httpsCA)
 			if pathErr != nil {
 				return nil, pathErr
 			}
-			conn, err = dialStream(ctx, target, path.tls.Load(), plan.Route, nodepolicy.StreamNaive)
-			path.cancel()
+			conn, err = dialStream(ctx, target, config, plan.Route, nodepolicy.StreamNaive)
 		} else {
 			dialer := net.Dialer{Timeout: connectTimeout}
 			conn, err = dialer.DialContext(ctx, "tcp", target)
@@ -199,6 +198,9 @@ func (l *relayListeners) closeStaged(entries map[uint16]*managedEntry) {
 }
 
 func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfig, plan nodepolicy.RelayListenerPlan, dir, httpsCA string, enrollIdentity bool) (*managedEntry, error) {
+	if plan.LegacyForwardTo != "" && (!plan.MTLS || plan.ForwardTo == "" || !validPolicyUpstream(plan.LegacyForwardTo)) {
+		return nil, errors.New("invalid legacy transit target")
+	}
 	if !l.ports[plan.Port] {
 		return nil, errors.New("managed listener port is not allowed on this relay")
 	}
@@ -206,7 +208,7 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 		return nil, errors.New("managed listener requires a different route ID")
 	}
 	if plan.ForwardTo != "" {
-		if plan.Streams && (!plan.Peer.Is4() || plan.Peer.IsUnspecified() || links.Pool.Contains(plan.Peer)) {
+		if plan.MTLS && (!plan.Peer.Is4() || plan.Peer.IsUnspecified() || links.Pool.Contains(plan.Peer)) {
 			return nil, errors.New("stream transit requires its previous public peer")
 		}
 		if config.Address == "" || !validPolicyUpstream(plan.ForwardTo) || plan.Identity.ID == "" ||
@@ -270,19 +272,29 @@ func (l *relayListeners) serve(entry *managedEntry) {
 		upstream := new(atomic.Pointer[string])
 		upstream.Store(&entry.path.upstream)
 		relay := tcpRelay{route: entry.plan.Route, upstream: upstream, tls: entry.path.tls}
-		if entry.plan.Streams {
+		if entry.plan.MTLS {
 			relay.service = nodepolicy.StreamNaive
 		}
 		forward = relay.forward
 	} else {
 		forward = func(front net.Conn) {
-			if entry.plan.Streams {
+			if entry.plan.MTLS {
 				remote, err := netip.ParseAddrPort(front.RemoteAddr().String())
 				if err != nil || remote.Addr().Unmap() != entry.plan.Peer && remote.Addr().Unmap() != entry.plan.PrivatePeer {
 					return
 				}
 			}
-			transport.ForwardTCP(front, entry.plan.ForwardTo, connectTimeout)
+			target := entry.plan.ForwardTo
+			if entry.plan.LegacyForwardTo != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+				replay, _, protocols := clientHello(ctx, front)
+				cancel()
+				front = replay
+				if !slices.Contains(protocols, streamALPN) {
+					target = entry.plan.LegacyForwardTo
+				}
+			}
+			transport.ForwardTCP(front, target, connectTimeout)
 		}
 	}
 	entry.done = make(chan struct{})

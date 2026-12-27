@@ -82,7 +82,7 @@ func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage,
 			valid := false
 			if snapshot.Relay != nil {
 				for _, listener := range snapshot.Relay.ListenerPlans() {
-					if listener.Route == plan.Route && listener.ForwardTo == "" && listener.Streams && listener.Identity.Gateway == plan.Target.String() {
+					if listener.Route == plan.Route && listener.ForwardTo == "" && listener.MTLS && listener.Identity.Gateway == plan.Target.String() {
 						valid = true
 					}
 				}

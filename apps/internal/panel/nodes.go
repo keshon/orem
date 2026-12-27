@@ -318,7 +318,7 @@ func (p *exitPolicies) linksFor(id string, record registeredExit) (*nodepolicy.L
 	}
 	peers := make(map[string]bool)
 	for route, path := range routes {
-		if p.streamPath(route, path) && p.streamApplied(path[0], route) {
+		if p.mtlsDownstreamReady(route, path) && p.mtlsApplied(path[0], route) {
 			protocol, exists := protocols[route]
 			if !exists || protocol.Engine.HysteriaPort == 0 || !disabled.Enabled(stackstate.Hysteria2) {
 				continue

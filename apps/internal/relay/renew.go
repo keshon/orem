@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
-	"github.com/keshon/orem/apps/internal/gateway"
 	"log"
 	"net"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/gateway"
 )
 
 type renewal struct {
@@ -33,18 +33,27 @@ type renewal struct {
 }
 
 func startRenewal(ctx context.Context, config *tls.Config, active *atomic.Pointer[tls.Config], route string, target *atomic.Pointer[string], cert, key, ca, endpoint, httpsCA string, interval time.Duration) error {
+	r, err := newRenewal(config, active, route, target, cert, key, ca, endpoint, httpsCA)
+	if err != nil {
+		return err
+	}
+	go r.run(ctx, interval)
+	return nil
+}
+
+func newRenewal(config *tls.Config, active *atomic.Pointer[tls.Config], route string, target *atomic.Pointer[string], cert, key, ca, endpoint, httpsCA string) (*renewal, error) {
 	address, err := url.Parse(endpoint)
 	if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil {
-		return errors.New("renewal requires an HTTPS endpoint")
+		return nil, errors.New("renewal requires an HTTPS endpoint")
 	}
 	initial := config.Certificates[0]
 	signingKey, ok := initial.PrivateKey.(crypto.Signer)
 	if !ok || enrollment.CertificateRoute(initial.Leaf) != route {
-		return errors.New("entry identity does not match the renewal route")
+		return nil, errors.New("entry identity does not match the renewal route")
 	}
 	keyPEM, err := os.ReadFile(key)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	r := &renewal{route: route, target: target, active: active, endpoint: endpoint, httpsCA: httpsCA, certPath: cert,
 		key: signingKey, keyPEM: keyPEM, caPath: ca, triggerPath: filepath.Join(filepath.Dir(cert), "renew-now")}
@@ -53,8 +62,7 @@ func startRenewal(ctx context.Context, config *tls.Config, active *atomic.Pointe
 	config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		return r.current.Load(), nil
 	}
-	go r.run(ctx, interval)
-	return nil
+	return r, nil
 }
 
 func (r *renewal) run(ctx context.Context, interval time.Duration) {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,54 @@ import (
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
+
+func TestMTLSCapabilityLossDoesNotReplaceActivePolicy(t *testing.T) {
+	dir := t.TempDir()
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &exitPolicies{dir: dir, key: key, registry: filepath.Join(dir, "users")}
+	const id = "exit-a"
+	const linkKey = "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	record := registeredExit{TokenHash: hashExitToken("token"), SupportsMTLS: true, Published: 1, Node: &registeredNode{Address: netip.MustParseAddr("192.0.2.1"), PublicKey: linkKey}}
+	raw, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nodepolicy.WritePrivate(p.registration(id), raw); err != nil {
+		t.Fatal(err)
+	}
+	policyFile := filepath.Join(dir, id+".policy")
+	if _, _, err := nodepolicy.UpdateSnapshot(policyFile, nodepolicy.Snapshot{Node: id, OptionalLinks: true}, key); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(policyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, streams := range []string{"", "1"} {
+		r := httptest.NewRequest(http.MethodGet, "/exit-policy/"+id, nil)
+		r.SetPathValue("id", id)
+		r.Header.Set("Authorization", "Bearer token")
+		r.Header.Set("X-OREM-Node", "1")
+		r.Header.Set("X-OREM-Link-Key", linkKey)
+		r.Header.Set("X-OREM-Streams", streams)
+		w := httptest.NewRecorder()
+		p.serve(w, r)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("capability loss returned %d: %s", w.Code, w.Body)
+		}
+	}
+	after, err := os.ReadFile(policyFile)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("capability loss replaced signed policy", err)
+	}
+	saved, err := os.ReadFile(p.registration(id))
+	if err != nil || !bytes.Equal(raw, saved) {
+		t.Fatal("capability loss modified registration", err)
+	}
+}
 
 func TestRegisterNodeLinkPort(t *testing.T) {
 	for _, port := range []int{0, 80, 442, 443, 444, 1023, 1024, 65535} {

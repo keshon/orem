@@ -47,12 +47,14 @@ func (c replayConn) CloseWrite() error {
 	return c.Conn.Close()
 }
 
-func clientHello(ctx context.Context, conn net.Conn) (net.Conn, string) {
+func clientHello(ctx context.Context, conn net.Conn) (net.Conn, string, []string) {
 	peek := &clientHelloReader{Conn: conn}
 	peek.reader = io.TeeReader(io.LimitReader(conn, 64<<10), &peek.captured)
 	var name string
+	var protocols []string
 	config := &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		name = strings.ToLower(hello.ServerName)
+		protocols = append([]string(nil), hello.SupportedProtos...)
 		return nil, errors.New("client hello captured")
 	}}
 	if deadline, ok := ctx.Deadline(); ok {
@@ -60,5 +62,5 @@ func clientHello(ctx context.Context, conn net.Conn) (net.Conn, string) {
 	}
 	_ = tls.Server(peek, config).HandshakeContext(ctx)
 	_ = conn.SetReadDeadline(time.Time{})
-	return replayConn{Conn: conn, reader: io.MultiReader(bytes.NewReader(peek.captured.Bytes()), conn)}, name
+	return replayConn{Conn: conn, reader: io.MultiReader(bytes.NewReader(peek.captured.Bytes()), conn)}, name, protocols
 }

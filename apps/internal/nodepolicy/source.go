@@ -15,23 +15,23 @@ import (
 
 // Source exchanges the applied version for the next signed state.
 type Source struct {
-	URL               *url.URL
-	Token             string
-	Dir               string
-	Node              string
-	Key               ed25519.PublicKey
-	RelayPort         uint16
-	RelayRoute        string
-	ListenerPorts     string
-	MultiListener     bool
-	Unified           bool
-	LinkKey           string
-	SoftwareVersion   string
-	UpgradeRepository string
-	UpgradeStatus     func() string
-	ScheduleUpgrade   func(context.Context, Upgrade) error
-	OccupiedPorts     func() (string, error)
-	StreamReady       func() bool
+	URL                 *url.URL
+	Token               string
+	Dir                 string
+	Node                string
+	Key                 ed25519.PublicKey
+	RelayPort           uint16
+	RelayRoute          string
+	ListenerPorts       string
+	MultiListener       bool
+	Unified             bool
+	LinkKey             string
+	SoftwareVersion     string
+	UpgradeRepository   string
+	UpgradeStatus       func() string
+	ScheduleUpgrade     func(context.Context, Upgrade) error
+	OccupiedPorts       func() (string, error)
+	MTLSCapabilityReady func() bool
 }
 
 // Candidate is a verified policy received from the controller.
@@ -101,8 +101,9 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 		}
 		request.Header.Set("X-OREM-Node", "1")
 		request.Header.Set("X-OREM-Protocols", "1")
-		if s.StreamReady == nil || s.StreamReady() {
+		if s.MTLSCapabilityReady == nil || s.MTLSCapabilityReady() {
 			request.Header.Set("X-OREM-Streams", "1")
+			request.Header.Set("X-OREM-TCP-Peers", "1")
 		}
 		request.Header.Set("X-OREM-Protocol-Switches", "1")
 		request.Header.Set("X-OREM-Link-Key", s.LinkKey)
@@ -141,7 +142,7 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 		return Candidate{}, errors.New("policy version moved backwards")
 	}
 	if s.Unified {
-		if snapshot.Links == nil && !snapshot.Streams || (snapshot.Relay != nil && snapshot.Relay.Route != s.Node) {
+		if snapshot.Links == nil && !snapshot.OptionalLinks || (snapshot.Relay != nil && snapshot.Relay.Route != s.Node) {
 			return Candidate{}, errors.New("policy does not belong to this node")
 		}
 		return Candidate{Snapshot: snapshot, signed: signed}, nil

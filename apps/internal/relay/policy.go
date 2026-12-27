@@ -233,7 +233,7 @@ func restorePreparedRelay(ctx context.Context, source nodepolicy.Source, prepare
 	}
 }
 
-func preparedRelayPath(ctx context.Context, route string, plan nodepolicy.RelayIdentityPlan, dir, httpsCA string) (*relayPath, error) {
+func loadPreparedIdentity(route string, plan nodepolicy.RelayIdentityPlan, dir, httpsCA string) (*renewal, error) {
 	id, err := hex.DecodeString(plan.ID)
 	if err != nil || len(id) != 16 || !validPolicyUpstream(plan.Gateway) || plan.ServerName == "" {
 		return nil, errors.New("invalid prepared relay path")
@@ -246,21 +246,46 @@ func preparedRelayPath(ctx context.Context, route string, plan nodepolicy.RelayI
 	}
 	endpoint, err := relayEnrollmentEndpoint(plan.URL)
 	if err != nil {
-		return nil, errors.New("invalid prepared relay renewal endpoint")
+		return nil, err
 	}
 	endpoint.Path, endpoint.RawPath, endpoint.RawQuery, endpoint.Fragment = "/relay-renew", "", "", ""
 	active := new(atomic.Pointer[tls.Config])
 	active.Store(config)
 	target := new(atomic.Pointer[string])
 	target.Store(&plan.Gateway)
-	lifetime, cancel := context.WithCancel(ctx)
-	err = startRenewal(lifetime, config, active, route, target, cert, key, ca, endpoint.String(), httpsCA, time.Hour)
+	return newRenewal(config, active, route, target, cert, key, ca, endpoint.String(), httpsCA)
+}
+
+func preparedRelayPath(ctx context.Context, route string, plan nodepolicy.RelayIdentityPlan, dir, httpsCA string) (*relayPath, error) {
+	identity, err := loadPreparedIdentity(route, plan, dir, httpsCA)
 	if err != nil {
-		cancel()
 		return nil, err
 	}
-	go reloadTLS(lifetime, active, "entry", cert, key, ca, 15*time.Second)
-	return &relayPath{serverName: strings.ToLower(plan.ServerName), upstream: plan.Gateway, tls: active, cancel: cancel}, nil
+	lifetime, cancel := context.WithCancel(ctx)
+	go identity.run(lifetime, time.Hour)
+	go reloadTLS(lifetime, identity.active, "entry", identity.certPath, "", identity.caPath, 15*time.Second)
+	return &relayPath{serverName: strings.ToLower(plan.ServerName), upstream: plan.Gateway, tls: identity.active, cancel: cancel}, nil
+}
+
+// Probe preparation owns no background tasks. Renew a due or expired identity
+// synchronously before testing the candidate route.
+func preparedProbeTLS(route string, plan nodepolicy.RelayIdentityPlan, dir, httpsCA string) (*tls.Config, error) {
+	identity, err := loadPreparedIdentity(route, plan, dir, httpsCA)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if identity.current.Load().Leaf.NotAfter.Sub(now) <= 30*24*time.Hour {
+		err = identity.check(now)
+		if err != nil {
+			return nil, err
+		}
+		err = refreshTLS(identity.active, "entry", "", "", identity.caPath)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return identity.active.Load(), nil
 }
 
 // The public issuer and the private mTLS gateway use independent TLS identities.

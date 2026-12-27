@@ -181,7 +181,7 @@ func sameEngineReservation(previous, next nodepolicy.Engine) bool {
 			return false
 		}
 	}
-	previous.StreamTCP = next.StreamTCP
+	previous.LoopbackTCP = next.LoopbackTCP
 	previous.RealityPort, previous.TrojanPort, previous.HysteriaPort = next.RealityPort, next.TrojanPort, next.HysteriaPort
 	return previous == next
 }
@@ -225,7 +225,7 @@ func (r *routeEngine) closeHysteria() {
 }
 
 func (r *routeEngine) switchProtocols(plan nodepolicy.Engine) {
-	if r.plan.RealityPort != plan.RealityPort || r.plan.TrojanPort != plan.TrojanPort || r.plan.StreamTCP != plan.StreamTCP {
+	if r.plan.RealityPort != plan.RealityPort || r.plan.TrojanPort != plan.TrojanPort || r.plan.LoopbackTCP != plan.LoopbackTCP {
 		r.xrayProcess.close()
 		r.xrayProcess = nil
 	}
@@ -363,7 +363,7 @@ func (r *routeEngine) startXray(ctx context.Context) error {
 	}
 	path := filepath.Join(r.dir, "xray.json")
 	address := r.address
-	if r.plan.StreamTCP {
+	if r.plan.LoopbackTCP {
 		address = netip.MustParseAddr("127.0.0.1")
 	}
 	config := xrayConfig(address, r.plan, api, r.config.Host, r.config.Fallback, r.config.WebFallback, r.config.Certificate, r.config.Certificate)

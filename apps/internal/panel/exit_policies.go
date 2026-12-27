@@ -80,8 +80,8 @@ type registeredExit struct {
 	PublishedListener    string
 	MultiListener        bool
 	Protocols            bool              `json:"protocols,omitempty"`
-	StreamRoutes         map[string]string `json:"streamRoutes,omitempty"`
-	Streams              bool              `json:"streams,omitempty"`
+	MTLSGenerations      map[string]string `json:"streamRoutes,omitempty"`
+	SupportsMTLS         bool              `json:"streams,omitempty"`
 	ProtocolSwitches     bool              `json:"protocolSwitches,omitempty"`
 	SoftwareVersion      string            `json:"softwareVersion,omitempty"`
 	UpgradeCapable       bool              `json:"upgradeCapable,omitempty"`
@@ -387,11 +387,18 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		protocols := r.Header.Get("X-OREM-Protocols") == "1"
 		switches := r.Header.Get("X-OREM-Protocol-Switches") == "1"
-		streams := r.Header.Get("X-OREM-Streams") == "1"
+		mtls := r.Header.Get("X-OREM-Streams") == "1" && r.Header.Get("X-OREM-TCP-Peers") == "1"
+		if !mtls && record.SupportsMTLS && record.Published > 0 {
+			current, readErr := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
+			if readErr != nil || current.OptionalLinks {
+				http.Error(w, "This node requires an mTLS and TCP-peer capable release.", http.StatusConflict)
+				return
+			}
+		}
 		ack, _ := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
-		acknowledged := p.acknowledgeStreams(id, &record, ack)
-		protocolChanged = acknowledged || record.Protocols != protocols || record.ProtocolSwitches != switches || record.Streams != streams
-		record.Streams = streams
+		acknowledged := p.acknowledgeMTLS(id, &record, ack)
+		protocolChanged = acknowledged || record.Protocols != protocols || record.ProtocolSwitches != switches || record.SupportsMTLS != mtls
+		record.SupportsMTLS = mtls
 		if protocolChanged {
 			raw, saveErr := json.Marshal(record)
 			if saveErr == nil {
@@ -546,10 +553,18 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 
 func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record registeredExit, snapshot nodepolicy.Snapshot, port uint16, stage *stagedReconnect) {
 	id := snapshot.Node
-	snapshot.Streams = record.Streams
-	if record.Relay != nil && record.Streams {
+	snapshot.OptionalLinks = record.SupportsMTLS
+	if record.Node != nil && record.Node.ExitHost != "" {
+		peers, err := p.tcpNeighbors(id)
+		if err != nil {
+			http.Error(w, "TCP neighbors unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+		snapshot.TCPPeers = peers
+	}
+	if record.Relay != nil && record.SupportsMTLS {
 		var err error
-		snapshot.Relay, err = p.streamRelay(id, record.Relay)
+		snapshot.Relay, err = p.mtlsRelayPlan(id, record.Relay)
 		if err != nil {
 			http.Error(w, "TCP route unavailable.", http.StatusServiceUnavailable)
 			return

@@ -39,6 +39,25 @@ The saved signed policy allows agents to continue serving existing routes
 while the controller is unavailable. Health checks and accumulated traffic
 reports return to the controller independently of the data path.
 
+Native exit policies include `tcpPeers`: the public and private IP addresses
+of the immediately preceding relays, derived from staged paths and the saved
+route catalog independently of WireGuard peers. The gateway verifies that
+signed policy and rejects other source IPs before allocating a connection slot
+or starting TLS. A missing, invalid or empty policy admits no peers. IP matching
+does not replace mTLS certificate, enrolled-key, route and service checks.
+Keep a host firewall as an additional boundary: this application check does
+not prevent bandwidth or TCP-backlog exhaustion, and an allowed compromised
+relay can still consume the shared connection pool. Legacy gateways without
+an installed node policy require firewall restrictions on their gateway port.
+
+Transport migration proceeds from exit toward entry. Until the entry confirms
+its new mTLS listener after authenticated end-to-end preflight, transit relays
+retain the old fixed downstream for TLS without the new ALPN. The new ALPN
+uses the candidate TCP path. VLESS/Trojan forwarding and engine binding switch
+only after entry acknowledgement. A failed candidate handshake therefore leaves
+the established route available; this temporary dispatch disappears after
+acknowledgement. Derived TCP endpoints are not saved as port reservations.
+
 ## Native node updates
 
 CI builds a node image once, transfers the same image to the WireGuard
@@ -52,6 +71,15 @@ executable and restores the previous release on failed readiness. The next
 node is selected only after the current node reports success, the requested
 software version and an applied policy. Completed operation receipts stay on
 the node to prevent repeated execution after controller recovery.
+
+Update the controller before agents when introducing the signed TCP-peer
+schema. Agents advertise both mTLS and peer-filter capabilities only when their
+release is ready. Once the new policy is committed, an upgrade candidate must
+report both capabilities before the installer changes the running release.
+An incompatible downgrade is rejected; it does not automatically reconstruct
+a WireGuard TCP path. The controller also rejects capability loss rather than
+publishing an incompatible fallback policy. Failed initial installations still
+use the existing release rollback mechanism.
 
 ## Naive Proxy ingress and legacy compatibility
 

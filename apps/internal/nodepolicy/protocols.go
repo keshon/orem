@@ -2,6 +2,9 @@ package nodepolicy
 
 import "net/netip"
 
+const MTLSCapability = "route-mtls-v1"
+const TCPPeerCapability = "tcp-peer-filter-v1"
+
 type StreamService uint8
 
 const (
@@ -23,15 +26,16 @@ type Forward struct {
 
 // Engine identifies a route-specific set of private protocol inbounds.
 type Engine struct {
-	Route           string     `json:"route"`
-	Bind            netip.Addr `json:"bind,omitempty"`
-	StreamTCP       bool       `json:"streamTCP,omitempty"`
-	CredentialRoute string     `json:"credentialRoute,omitempty"`
-	RealityPort     uint16     `json:"realityPort"`
-	TrojanPort      uint16     `json:"trojanPort"`
-	HysteriaPort    uint16     `json:"hysteriaPort"`
-	RealityPrivate  string     `json:"realityPrivate"`
-	ShortID         string     `json:"shortId"`
+	Route string     `json:"route"`
+	Bind  netip.Addr `json:"bind,omitempty"`
+	// LoopbackTCP changes only TCP inbounds; Hysteria keeps the route bind.
+	LoopbackTCP     bool   `json:"streamTCP,omitempty"`
+	CredentialRoute string `json:"credentialRoute,omitempty"`
+	RealityPort     uint16 `json:"realityPort"`
+	TrojanPort      uint16 `json:"trojanPort"`
+	HysteriaPort    uint16 `json:"hysteriaPort"`
+	RealityPrivate  string `json:"realityPrivate"`
+	ShortID         string `json:"shortId"`
 }
 
 // Enabled reports whether this plan owns any protocol listeners.

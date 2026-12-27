@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +92,18 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	if err != nil || strings.TrimSpace(string(output)) != version {
 		return errors.New("release binary does not match requested version")
 	}
+	key, err := hex.DecodeString(registration.PublicKey)
+	if err != nil {
+		return err
+	}
+	active, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+	if err != nil {
+		return err
+	}
+	err = checkReleaseCompatibility(ctx, binary, active)
+	if err != nil {
+		return err
+	}
 	if registration.ExitHost != "" {
 		for _, name := range exitAssets {
 			err = extract(ctx, image, "/usr/local/share/orem/"+name, filepath.Join(scratch, name))
@@ -103,6 +116,18 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	cmd.Stdin = strings.NewReader(string(raw))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
+}
+
+func checkReleaseCompatibility(ctx context.Context, binary string, active nodepolicy.Snapshot) error {
+	if !active.OptionalLinks {
+		return nil
+	}
+	output, err := exec.CommandContext(ctx, binary, "capabilities").Output()
+	features := strings.Fields(string(output))
+	if err != nil || !slices.Contains(features, nodepolicy.MTLSCapability) || !slices.Contains(features, nodepolicy.TCPPeerCapability) {
+		return errors.New("release is incompatible with the active mTLS policy; the running release was left unchanged")
+	}
+	return nil
 }
 
 func extract(ctx context.Context, image, source, target string) error {

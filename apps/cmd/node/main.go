@@ -31,6 +31,8 @@ func main() {
 	var err error
 	if len(args) == 1 && args[0] == "version" {
 		fmt.Println(version)
+	} else if len(args) == 1 && args[0] == "capabilities" {
+		fmt.Println(nodepolicy.MTLSCapability, nodepolicy.TCPPeerCapability)
 	} else if len(args) >= 2 && args[0] == "upgrade" {
 		flags := flag.NewFlagSet("upgrade", flag.ContinueOnError)
 		id := flags.String("node", "", "installed node ID")
@@ -117,7 +119,7 @@ func runNode(args []string) error {
 	key, _ := hex.DecodeString(registration.PublicKey)
 	source := nodepolicy.Source{URL: endpoint, Token: registration.Token, Node: registration.ID, Dir: registration.StateDir, Key: ed25519.PublicKey(key), RelayPort: registration.GatewayPort}
 	// Do not migrate transport while the first capable release can still roll back.
-	source.StreamReady = func() bool {
+	source.MTLSCapabilityReady = func() bool {
 		_, err := os.Stat(filepath.Join(filepath.Dir(*path), "release-pending.json"))
 		if errors.Is(err, os.ErrNotExist) {
 			return true
@@ -126,7 +128,7 @@ func runNode(args []string) error {
 			return false
 		}
 		saved, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
-		return err == nil && saved.Streams
+		return err == nil && saved.OptionalLinks
 	}
 	source.SoftwareVersion = version
 	source.UpgradeRepository = registration.UpgradeRepository
