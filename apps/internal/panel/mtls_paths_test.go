@@ -16,6 +16,28 @@ import (
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
+func TestTCPNeighborsAdoptedMasterDoesNotUsePolicyHostname(t *testing.T) {
+	dir := t.TempDir()
+	p := &exitPolicies{dir: dir, registry: filepath.Join(dir, "users"), publicHost: "controller.test"}
+	record := registeredExit{Node: &registeredNode{ExitHost: "exit.test", LegacyRoot: "/opt/orem/controller"}}
+	raw, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nodepolicy.WritePrivate(p.registration("master"), raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, binding := range []string{"", "# master-exit master exit.test\n"} {
+		if err := os.WriteFile(filepath.Join(dir, "routes.conf"), []byte(binding+"pilot 192.0.2.10:31000 192.0.2.20:31000\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		peers, err := p.tcpNeighbors("master")
+		if err != nil || !slices.Equal(peers, []netip.Addr{netip.MustParseAddr("192.0.2.20")}) {
+			t.Fatalf("master catalog neighbors: %v %v", peers, err)
+		}
+	}
+}
+
 func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.T) {
 	dir := t.TempDir()
 	_, keyPair, err := ed25519.GenerateKey(rand.Reader)

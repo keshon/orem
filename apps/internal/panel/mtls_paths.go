@@ -166,7 +166,9 @@ func (p *exitPolicies) tcpNeighbors(id string) ([]netip.Addr, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	catalog, err := stackstate.ParseCatalog(string(raw), p.publicHost, "", "")
+	// Only topology is needed here. The controller's policy hostname can differ
+	// from the adopted master site's hostname.
+	catalog, err := stackstate.ParseCatalog(string(raw), "", "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +176,7 @@ func (p *exitPolicies) tcpNeighbors(id string) ([]netip.Addr, error) {
 	if err != nil {
 		return nil, err
 	}
-	adopted := record.Node != nil && record.Node.LegacyRoot != "" && record.Node.ExitHost == p.publicHost
+	adopted := record.Node != nil && record.Node.LegacyRoot != ""
 	for _, route := range catalog.Relays {
 		if (route.ExitID == id || adopted && route.ExitID == "local") && len(route.Hops) > 0 {
 			peers = append(peers, route.Hops[len(route.Hops)-1].Addr())
