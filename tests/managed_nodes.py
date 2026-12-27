@@ -255,6 +255,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 config=directory/(role+".json");config.write_text(json.dumps(registration));config.chmod(0o600)
                 agents[role] = start(role,role+"-agent",args.node,"run","-config",config,"-interval","1s")
             wait(lambda: len(records())==3 and all(record.get("Applied",0)>0 and record.get("node",{}).get("publicKey") for record in records().values()), "nodes did not acknowledge registration")
+            wait(lambda: all(record.get("streams") for record in records().values()), "nodes did not confirm the stream-capable release")
             status,body=api("/setup/routes",{"action":"exit","id":"archive","label":"Archive","exitId":exit_id,"host":"exit.test"})
             assert status==204,(status,body)
             assert (state/"exit/pki/gateway.pem").exists(), "exit identity was not provisioned"
@@ -274,13 +275,16 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             status,body=api("/setup/relays/entry/listener/publish",route)
             assert status==204,(status,body)
             snapshots=records()
-            for role,count in (("entry",1),("middle",2),("exit",1)):
-                peers_raw=run("ip","netns","exec",ns[role],"wg","show","orem0","latest-handshakes").splitlines()
-                assert len(peers_raw)==count and all(line.split()[-1]!="0" for line in peers_raw), (role,peers_raw)
-            middle_private=snapshots["middle"]["node"]["privateAddress"]
-            exit_private=snapshots[exit_id]["node"]["privateAddress"]
-            entry_plan=snapshots["entry"]["Relay"]["listeners"][0]
-            middle_plan=snapshots["middle"]["Relay"]["listeners"][0]
+            if args.all_protocols and not args.master_adoption:
+                for role,count in (("entry",1),("middle",2),("exit",1)):
+                    peers_raw=run("ip","netns","exec",ns[role],"wg","show","orem0","latest-handshakes").splitlines()
+                    assert len(peers_raw)==count and all(line.split()[-1]!="0" for line in peers_raw), (role,peers_raw)
+            else:
+                wait(lambda: all("orem0" not in run("ip","netns","exec",ns[role],"wg","show","interfaces").split() for role in ("entry","middle","exit")),"TCP-only route retained WireGuard")
+            def applied_relay(role):
+                return json.loads((checkout/".state/exit-policy"/(role+".policy")).read_text())["payload"]["relay"]["listeners"][0]
+            entry_plan=applied_relay("entry")
+            middle_plan=applied_relay("middle")
             assert entry_plan["streams"] and entry_plan["identity"]["gateway"]==HOSTS["middle"]+":29443"
             assert middle_plan["streams"] and not middle_plan.get("bind") and middle_plan["forwardTo"]==HOSTS["exit"]+":17442"
             assert middle_plan["peer"]==HOSTS["entry"]

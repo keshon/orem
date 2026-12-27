@@ -397,7 +397,8 @@ func (p *exitPolicies) privatePath(route string, path []string, prepare bool) (m
 	return addresses, p.saveLinks(routes)
 }
 
-func (p *exitPolicies) waitLinks(ctx context.Context, path []string) error {
+// waitNodePlans waits for signed configuration, not for a WireGuard handshake.
+func (p *exitPolicies) waitNodePlans(ctx context.Context, path []string) error {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -422,7 +423,7 @@ func (p *exitPolicies) waitLinks(ctx context.Context, path []string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("node %s has not applied its private links", pending)
+			return fmt.Errorf("node %s has not applied its route resources", pending)
 		case <-ticker.C:
 		}
 	}

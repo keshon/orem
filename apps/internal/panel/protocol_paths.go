@@ -119,6 +119,23 @@ func (p *exitPolicies) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepo
 		return nil, nil, err
 	}
 	forwards, engines := effectiveProtocolPolicy(paths, id, disabled)
+	record, err := p.load(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Additional stream listeners use the Naive route's enrolled identity.
+	// Do not publish them before that entry has been assigned its identity.
+	forwards = slices.DeleteFunc(forwards, func(plan nodepolicy.Forward) bool {
+		if plan.Service == 0 {
+			return false
+		}
+		if record.Relay == nil {
+			return true
+		}
+		return !slices.ContainsFunc(record.Relay.ListenerPlans(), func(listener nodepolicy.RelayListenerPlan) bool {
+			return listener.Route == plan.Route && listener.ForwardTo == "" && listener.Identity.ID != ""
+		})
+	})
 	return forwards, engines, nil
 }
 

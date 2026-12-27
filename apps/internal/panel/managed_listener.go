@@ -248,8 +248,8 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	if len(hops) > 0 {
 		entryTarget = nextHop(hops[0])
 	}
-	if private != nil && !streams && action == "prepare" {
-		err = p.exits.waitLinks(ctx, path)
+	if private != nil && action == "prepare" {
+		err = p.exits.waitNodePlans(ctx, path)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -265,6 +265,13 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			downstream = nextHop(hop)
+		}
+		if private != nil {
+			err = p.exits.waitNodePlans(ctx, path)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 		}
 		if err := p.exits.queueListener(ctx, node, endpoint.Port(), draft, target, entryTarget); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
