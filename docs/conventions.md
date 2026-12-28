@@ -112,8 +112,14 @@ cd ..
 The shell tests use isolated temporary directories and a Docker command stub.
 They check credential persistence, legacy migration, per-user exports, list/link
 commands, revocation, registry publication rollback, input rejection, command
-selection and mode-switch handling. They do not establish that Docker, ACME,
-Traefik or an authenticated public tunnel works.
+selection and mode-switch handling.
+
+The controller updater fixture checks all three image replacements, incomplete
+releases, download and activation failures, configuration validation, rollback
+and preservation of registrations, routes, exports, signing keys and certificates.
+It also checks that rollback retains writes made after the backup.
+These fixtures do not establish that Docker, ACME, Traefik or an authenticated
+public tunnel works.
 
 On a Docker host:
 

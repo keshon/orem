@@ -112,12 +112,11 @@ sudo orem-node upgrade <commit-sha> -digest sha256:<image-digest>
 Keep `ENROLLMENT_IMAGE=ghcr.io/keshon/orem-node:<commit-sha>` in the controller
 configuration for new nodes. Existing nodes always reuse their own registration.
 The controller's panel, Caddy and authorizer images are published under the
-same commit tag as `orem-panel`, `orem-caddy` and `orem-auth`. To update its
-existing Compose services from those prebuilt images, pull the versioned images,
-tag them with the image names in the existing Compose configuration and use
-`docker compose up -d --no-build` with the same project, overlays and profiles.
-For an adopted master, keep only the existing frontend/controller services in
-that invocation; its native agent is upgraded separately.
+same commit tag as `orem-panel`, `orem-caddy` and `orem-auth`.
+Use [the controller update script](running.md#update-the-controller) to update
+all three existing Compose services together, retaining state and rolling back
+all three on failure. Its native master agent is upgraded separately through
+Setup or the node upgrade command.
 
 For an older release that does not recognize `upgrade`, bootstrap once as
 root with the tested image, using its published digest:

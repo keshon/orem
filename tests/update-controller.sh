@@ -13,40 +13,73 @@ cat > "$work/bin/docker" <<'SH'
 #!/bin/sh
 set -eu
 printf '%s\n' "$*" >> "$CALLS"
+if [ "$1" = compose ]; then
+    shift
+    saved=false
+    while [ "$1" = --profile ] || [ "$1" = -f ] || [ "$1" = --project-directory ]; do
+        case "$2" in */orem-controller-backup.*/compose.yaml) saved=true ;; esac
+        shift 2
+    done
+    if [ "${FAIL_COMPOSE:-0}" = 1 ] && [ -f release.txt ] && [ "$saved" = false ]; then
+        echo 'Invalid candidate Compose configuration' >&2
+        exit 1
+    fi
+    case "$*" in
+        'config --environment')
+            if [ "${DEFAULT_REGISTRY:-0}" != 1 ]; then
+                printf 'OREM_PANEL_IMAGE=registry.example.com/orem/panel\nOREM_CADDY_IMAGE=registry.example.com/orem/caddy\nOREM_AUTH_IMAGE=registry.example.com/orem/auth\n'
+            fi
+            echo STACK_ENROLLMENT=on ;;
+        'config') echo 'name: naive-proxy-stack' ;;
+        'config --quiet') ;;
+        'ps -q '*) echo "$3" ;;
+        'stop panel naive auth') ;;
+        'run --rm --no-deps naive caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile') [ "${FAIL_CONFIG:-0}" = 0 ] ;;
+        'up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 auth naive panel')
+            for service in auth naive panel; do
+                cp "$TAG-$service" "$LIVE-$service"
+                if [ "$(cat "$LIVE-$service")" = "$NEW_IMAGE-$service" ]; then
+                    printf committed > .state/activation-receipt
+                fi
+                if [ "${FAIL_ACTIVATE:-0}" = 1 ] && [ "$service" = auth ] &&
+                    [ "$(cat "$LIVE-$service")" = "$NEW_IMAGE-$service" ]; then exit 1; fi
+            done ;;
+        *) echo "Unexpected Compose call: $*" >&2; exit 1 ;;
+    esac
+    exit
+fi
 case "$*" in
-    'compose --profile panel config --environment')
-        [ "${DEFAULT_REGISTRY:-0}" = 1 ] || echo 'OREM_PANEL_IMAGE=registry.example.com/orem/panel'
-        ;;
-    'compose --profile panel config --quiet') ;;
-    'compose --profile panel ps -q panel') echo panel ;;
-    'inspect --format {{.Config.Image}} panel') echo naive-proxy-panel:local ;;
-    'inspect --format {{.Image}} panel') cat "$LIVE" ;;
-    'inspect --format {{.State.Running}} panel') echo true ;;
+    'inspect --format {{.Config.Image}} '*)
+        case "$4" in naive) echo naive-proxy-caddy:local ;; *) echo "naive-proxy-$4:local" ;; esac ;;
+    'inspect --format {{.Image}} '*) cat "$LIVE-$4" ;;
+    'inspect --format {{.State.Running}} '*) echo true ;;
+    'inspect --format {{if .State.Health}}{{.State.Health.Status}}{{end}} '*)
+        if [ "${FAIL_COMPONENT:-}" = "$4" ] && [ "$(cat "$LIVE-$4")" = "$NEW_IMAGE-$4" ]; then echo unhealthy; else echo healthy; fi ;;
     'manifest inspect '*)
-        if [ "${FAIL_LOOKUP:-0}" = 1 ]; then
-            echo 'registry unavailable' >&2
-            exit 1
-        fi
+        if [ "${FAIL_LOOKUP:-0}" = 1 ]; then echo 'registry unavailable' >&2; exit 1; fi
         case "$*" in
             *":$PUBLISHED_VERSION") echo '{}' ;;
+            *"panel:$PENDING_VERSION") echo '{}' ;;
             *) echo 'no such manifest' >&2; exit 1 ;;
-        esac
-        ;;
-    'pull registry.example.com/orem/panel:'*) [ "${FAIL_PULL:-0}" = 0 ] ;;
-    'pull ghcr.io/keshon/orem-panel:'*) [ "${DEFAULT_REGISTRY:-0}" = 1 ] ;;
-    'image inspect --format {{.Id}} '*) echo "$NEW_IMAGE" ;;
-    'tag sha256:old naive-proxy-panel:rollback-'*) ;;
-    'tag sha256:new naive-proxy-panel:local') echo "$NEW_IMAGE" > "$TAG" ;;
-    'tag naive-proxy-panel:rollback-'*' naive-proxy-panel:local') echo "$OLD_IMAGE" > "$TAG" ;;
-    'compose --profile panel stop panel') ;;
-    'compose --profile panel up -d --no-build --no-deps --force-recreate panel') cp "$TAG" "$LIVE" ;;
+        esac ;;
+    'pull '*)
+        case "$2" in *"/${FAIL_PULL:-never}:"*) exit 1 ;; esac ;;
+    'image inspect --format {{.Id}} '*)
+        case "$5" in *caddy:*) echo "$NEW_IMAGE-naive" ;; *auth:*) echo "$NEW_IMAGE-auth" ;; *panel:*) echo "$NEW_IMAGE-panel" ;; *) exit 1 ;; esac ;;
+    'tag '*)
+        case "$3" in naive-proxy-caddy:*) service=naive ;; naive-proxy-auth:*) service=auth ;; naive-proxy-panel:*) service=panel ;; *) exit 1 ;; esac
+        case "$3" in
+            *:rollback-*) printf '%s\n' "$2" > "$TAG-rollback-$service" ;;
+            *:local)
+                case "$2" in *:rollback-*) cat "$TAG-rollback-$service" > "$TAG-$service" ;; *) printf '%s\n' "$2" > "$TAG-$service" ;; esac ;;
+        esac ;;
     *) echo "Unexpected Docker call: $*" >&2; exit 1 ;;
 esac
 SH
 cat > "$work/bin/curl" <<'SH'
 #!/bin/sh
 set -eu
-if [ "${FAIL_HEALTH:-0}" = 1 ] && [ "$(cat "$LIVE")" = "$NEW_IMAGE" ]; then
+if [ "${FAIL_HEALTH:-0}" = 1 ] && [ "$(cat "$LIVE-panel")" = "$NEW_IMAGE-panel" ]; then
     exit 22
 fi
 SH
@@ -73,12 +106,18 @@ echo pending > release.txt
 git add release.txt
 git -c user.name=Test -c user.email=test@example.com commit -qm pending
 pending=$(git rev-parse HEAD)
+export PENDING_VERSION="$pending"
 git clone -q "$work/upstream" "$work/controller"
 cd "$work/controller"
 git reset -q --hard "$old"
 mkdir -p scripts
 cp "$root/scripts/update-controller.sh" scripts/update-controller.sh
-mkdir .state clients
+mkdir -p .state clients data/caddy data/config data/node-policy
+printf registration-token > .state/nodes.json
+printf signing-key > data/node-policy/key
+printf certificate > data/caddy/cert
+printf configuration > data/config/config.json
+printf override > compose.override.yaml
 printf 'private registry\n' > .state/users
 printf 'saved routes\n' > .state/routes.conf
 printf 'configuration\n' > .env
@@ -86,10 +125,14 @@ printf 'subscription\n' > clients/client.txt
 cp .state/users "$work/users"
 cp .state/routes.conf "$work/routes"
 cp clients/client.txt "$work/subscription"
-echo "$OLD_IMAGE" > "$LIVE"
-echo "$OLD_IMAGE" > "$TAG"
+for service in auth naive panel; do
+    echo "$OLD_IMAGE-$service" > "$LIVE-$service"
+    echo "$OLD_IMAGE-$service" > "$TAG-$service"
+done
 
-FAIL_PULL=1 sh scripts/update-controller.sh "$version" && exit 1
+for component in auth caddy panel; do
+    FAIL_PULL=$component sh scripts/update-controller.sh "$version" && exit 1
+done
 [ "$(git rev-parse HEAD)" = "$old" ]
 ! grep -q 'stop panel' "$CALLS"
 
@@ -98,18 +141,34 @@ FAIL_LOOKUP=1 sh scripts/update-controller.sh && exit 1
 ! grep -q 'stop panel' "$CALLS"
 
 git checkout -q --detach "$old"
-FAIL_HEALTH=1 sh scripts/update-controller.sh "$version" && exit 1
-[ "$(git rev-parse HEAD)" = "$old" ]
-[ "$(cat "$LIVE")" = "$OLD_IMAGE" ]
-[ -f scripts/update-controller.sh ]
-! git symbolic-ref -q HEAD
-cmp .state/users "$work/users"
-cmp .state/routes.conf "$work/routes"
-cmp clients/client.txt "$work/subscription"
+assert_state() {
+    [ "$(cat .state/nodes.json)" = registration-token ]
+    [ "$(cat data/node-policy/key)" = signing-key ]
+    cmp .state/users "$work/users"
+    cmp .state/routes.conf "$work/routes"
+    cmp clients/client.txt "$work/subscription"
+    [ "$(cat data/caddy/cert)" = certificate ]
+    [ "$(cat data/config/config.json)" = configuration ]
+    [ "$(cat .env)" = configuration ]
+    [ "$(cat compose.override.yaml)" = override ]
+}
+for fault in FAIL_HEALTH=1 FAIL_COMPONENT=auth FAIL_COMPONENT=naive FAIL_CONFIG=1 FAIL_ACTIVATE=1 FAIL_COMPOSE=1; do
+    env "$fault" sh scripts/update-controller.sh "$version" && exit 1
+    [ "$(git rev-parse HEAD)" = "$old" ]
+    for service in auth naive panel; do
+        [ "$(cat "$LIVE-$service")" = "$OLD_IMAGE-$service" ]
+    done
+    [ -f scripts/update-controller.sh ]
+    ! git symbolic-ref -q HEAD
+    assert_state
+    if [ "$fault" != FAIL_CONFIG=1 ] && [ "$fault" != FAIL_COMPOSE=1 ]; then
+        [ "$(cat .state/activation-receipt)" = committed ]
+    fi
+done
 
 DEFAULT_REGISTRY=1 sh scripts/update-controller.sh
 [ "$(git rev-parse HEAD)" = "$version" ]
-[ "$(cat "$LIVE")" = "$NEW_IMAGE" ]
+[ "$(cat "$LIVE-panel")" = "$NEW_IMAGE-panel" ]
 ! git symbolic-ref -q HEAD
 git ls-files --error-unmatch scripts/update-controller.sh >/dev/null
 cmp .state/users "$work/users"
@@ -124,6 +183,16 @@ DEFAULT_REGISTRY=1 sh scripts/update-controller.sh
 [ "$(grep -c 'stop panel' "$CALLS")" = "$stops" ]
 for archive in "$HOME"/orem-controller-backup.*/state.tar.gz; do
     gzip -t "$archive"
-    tar -tzf "$archive" | grep -q '^.state/users$'
+    for entry in .state/users .state/routes.conf clients/client.txt data/caddy/cert data/config/config.json .state/nodes.json data/node-policy/key; do
+        tar -tzf "$archive" | grep -qx "$entry"
+    done
+    grep -qx 'name: naive-proxy-stack' "$(dirname "$archive")/compose.yaml"
+    [ "$(wc -l < "$(dirname "$archive")/images")" -eq 3 ]
+    [ "$(wc -l < "$(dirname "$archive")/rollback-tags")" -eq 3 ]
+done
+grep -q 'compose -f compose.yaml --profile panel -f deploy/exit/enrollment.compose.yaml --profile enrollment -f compose.override.yaml up ' "$CALLS"
+for component in auth caddy panel; do
+    grep -q "pull ghcr.io/keshon/orem-$component:$version" "$CALLS"
+    grep -q "pull registry.example.com/orem/$component:$version" "$CALLS"
 done
 echo 'Controller update tests passed.'

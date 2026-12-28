@@ -16,7 +16,22 @@ cd "$(dirname "$0")/.."
 exec 7>.state/controller-update.lock
 flock -n 7 || fail "Another controller update is running."
 
-compose() { docker compose --profile panel "$@"; }
+enrollment=off
+recovery=false
+controller_root=$PWD
+compose() {
+    if [ "$recovery" = true ]; then
+        docker compose --project-directory "$controller_root" -f "$backup/compose.yaml" --profile panel "$@"
+        return
+    fi
+    if [ -n "${COMPOSE_FILE:-}" ]; then
+        docker compose --profile panel "$@"
+        return
+    fi
+    [ ! -f compose.override.yaml ] || set -- -f compose.override.yaml "$@"
+    [ "$enrollment" != on ] || set -- -f deploy/exit/enrollment.compose.yaml --profile enrollment "$@"
+    docker compose -f compose.yaml --profile panel "$@"
+}
 old_commit=$(git rev-parse HEAD)
 if git symbolic-ref -q HEAD >/dev/null; then
     upstream=$(git rev-parse --symbolic-full-name '@{upstream}') ||
@@ -28,26 +43,38 @@ else
 fi
 
 environment=$(compose config --environment)
-repo=$(printf '%s\n' "$environment" | sed -n 's/^OREM_PANEL_IMAGE=//p')
-repo=${repo:-ghcr.io/keshon/orem-panel}
-printf '%s\n' "$repo" | grep -Eq '^([a-z0-9.-]+(:[0-9]+)?/)?[a-z0-9._/-]+$' ||
-    fail "OREM_PANEL_IMAGE must be an image repository without a tag or digest."
+enrollment=$(printf '%s\n' "$environment" | sed -n 's/^STACK_ENROLLMENT=//p')
+panel_repo=$(printf '%s\n' "$environment" | sed -n 's/^OREM_PANEL_IMAGE=//p')
+caddy_repo=$(printf '%s\n' "$environment" | sed -n 's/^OREM_CADDY_IMAGE=//p')
+auth_repo=$(printf '%s\n' "$environment" | sed -n 's/^OREM_AUTH_IMAGE=//p')
+panel_repo=${panel_repo:-ghcr.io/keshon/orem-panel}
+caddy_repo=${caddy_repo:-ghcr.io/keshon/orem-caddy}
+auth_repo=${auth_repo:-ghcr.io/keshon/orem-auth}
+for repo in "$panel_repo" "$caddy_repo" "$auth_repo"; do
+    printf '%s\n' "$repo" | grep -Eq '^([a-z0-9.-]+(:[0-9]+)?/)?[a-z0-9._/-]+$' ||
+        fail "Controller images must be repositories without a tag or digest."
+done
 
 if [ -z "$version" ]; then
     git merge-base --is-ancestor "$old_commit" "$upstream" ||
         fail "The current revision is not on the configured upstream branch."
     candidates=$(git rev-list --first-parent "$old_commit..$upstream")
     for candidate in $candidates "$old_commit"; do
-        if result=$(docker manifest inspect "$repo:$candidate" 2>&1); then
+        published=true
+        for repo in "$panel_repo" "$caddy_repo" "$auth_repo"; do
+            if result=$(docker manifest inspect "$repo:$candidate" 2>&1); then
+                continue
+            fi
+            # Missing tags are normal during publication; registry errors are not.
+            case "$result" in
+                *'no such manifest'*|*'manifest unknown'*|*'MANIFEST_UNKNOWN'*) published=false; break ;;
+                *) fail "Cannot query $repo:$candidate: $result" ;;
+            esac
+        done
+        if [ "$published" = true ]; then
             version=$candidate
             break
         fi
-        # A missing tag is expected while a newer commit is still being tested.
-        # Authentication and network errors must not silently select an older release.
-        case "$result" in
-            *'no such manifest'*|*'manifest unknown'*|*'MANIFEST_UNKNOWN'*) ;;
-            *) fail "Cannot query $repo:$candidate: $result" ;;
-        esac
     done
     [ -n "$version" ] || fail "No published fast-forward controller release found."
     printf 'Selected published controller release %s\n' "$version"
@@ -57,27 +84,69 @@ git merge-base --is-ancestor "$old_commit" "$version" ||
 git merge-base --is-ancestor "$version" "$upstream" ||
     fail "The requested release is not published on the configured upstream branch."
 
-image="$repo:$version"
-local_image=naive-proxy-panel:local
-container=$(compose ps -q panel)
-[ -n "$container" ] || fail "The existing panel must be running."
-[ "$(docker inspect --format '{{.Config.Image}}' "$container")" = "$local_image" ] ||
-    fail "The panel must use the standard local image tag."
-old_image=$(docker inspect --format '{{.Image}}' "$container")
-docker pull "$image"
-new_image=$(docker image inspect --format '{{.Id}}' "$image")
-if [ "$old_commit" = "$version" ] && [ "$old_image" = "$new_image" ]; then
+plan=$(mktemp)
+trap 'rm -f "$plan"' EXIT
+changed=false
+for service in auth naive panel; do
+    case "$service" in
+        auth) repo=$auth_repo; local_image=naive-proxy-auth:local ;;
+        naive) repo=$caddy_repo; local_image=naive-proxy-caddy:local ;;
+        panel) repo=$panel_repo; local_image=naive-proxy-panel:local ;;
+    esac
+    container=$(compose ps -q "$service")
+    [ -n "$container" ] || fail "The existing $service service must be running."
+    [ "$(docker inspect --format '{{.Config.Image}}' "$container")" = "$local_image" ] ||
+        fail "$service must use the standard local image tag."
+    old_image=$(docker inspect --format '{{.Image}}' "$container")
+    docker pull "$repo:$version"
+    new_image=$(docker image inspect --format '{{.Id}}' "$repo:$version")
+    [ "$old_image" = "$new_image" ] || changed=true
+    printf '%s %s %s %s\n' "$service" "$local_image" "$old_image" "$new_image" >> "$plan"
+done
+if [ "$old_commit" = "$version" ] && [ "$changed" = false ]; then
     printf 'Controller is already running release %s.\n' "$version"
     exit 0
 fi
 
 backup=$(mktemp -d "${HOME}/orem-controller-backup.XXXXXXXX")
 printf '%s\n' "$old_commit" > "$backup/commit"
-printf '%s\n' "$old_image" > "$backup/image"
-rollback_tag="naive-proxy-panel:rollback-$(basename "$backup")"
-docker tag "$old_image" "$rollback_tag"
-printf '%s\n' "$rollback_tag" > "$backup/rollback-tag"
+cp "$plan" "$backup/images"
+compose config > "$backup/compose.yaml"
+# Pin the existing project even if the new source changes its default name.
+COMPOSE_PROJECT_NAME=$(sed -n 's/^name: //p' "$backup/compose.yaml")
+printf '%s\n' "$COMPOSE_PROJECT_NAME" | grep -Eq '^[a-z0-9][a-z0-9_-]*$' ||
+    fail "Cannot determine the existing Compose project."
+export COMPOSE_PROJECT_NAME
+while read -r service local_image old_image new_image; do
+    rollback_tag="${local_image%:*}:rollback-$(basename "$backup")"
+    docker tag "$old_image" "$rollback_tag"
+    printf '%s %s\n' "$service" "$rollback_tag" >> "$backup/rollback-tags"
+done < "$plan"
 printf 'Recovery files: %s\n' "$backup"
+
+images_ready() {
+    while read -r service local_image old_image new_image; do
+        expected=$new_image
+        [ "$1" != old ] || expected=$old_image
+        current=$(compose ps -q "$service") || return 1
+        [ -n "$current" ] &&
+            [ "$(docker inspect --format '{{.Image}}' "$current")" = "$expected" ] &&
+            [ "$(docker inspect --format '{{.State.Running}}' "$current")" = true ] || return 1
+        if [ "$service" != panel ]; then
+            [ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$current")" = healthy ] || return 1
+        fi
+    done < "$plan"
+}
+
+activate() {
+    compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 auth naive panel
+}
+
+restore_images() {
+    while read -r service local_image old_image new_image; do
+        docker tag "${local_image%:*}:rollback-$(basename "$backup")" "$local_image" || return 1
+    done < "$plan"
+}
 
 probe() {
     base=http://127.0.0.1:8090
@@ -89,15 +158,11 @@ probe() {
     curl -fsS --max-time 10 -b "$cookie" -o /dev/null -H 'Content-Type: application/json' -d '{}' "$base/logout"
 }
 
-wait_panel() {
-    expected=$1
+wait_controller() {
+    target=$1
     attempt=0
     while [ "$attempt" -lt 12 ]; do
-        current=$(compose ps -q panel) || current=
-        if [ -n "$current" ] &&
-            [ "$(docker inspect --format '{{.Image}}' "$current")" = "$expected" ] &&
-            [ "$(docker inspect --format '{{.State.Running}}' "$current")" = true ] &&
-            probe; then
+        if images_ready "$target" && probe; then
             rm -f "$backup/probe-cookie"
             return 0
         fi
@@ -118,17 +183,21 @@ rollback() {
     trap - EXIT INT TERM HUP
     [ "$status" -ne 0 ] || exit 0
     set +e
+    recovery=true
     printf 'Update failed. Restoring previous controller release.\n' >&2
-    release_state_locks
-    if git reset --keep "$old_commit" &&
+    if compose stop panel naive auth &&
+        flock -w 30 8 && flock -w 30 9 &&
+        git reset --keep "$old_commit" &&
         restore_bootstrap_script &&
-        docker tag "$rollback_tag" "$local_image" &&
-        compose up -d --no-build --no-deps --force-recreate panel &&
-        wait_panel "$old_image"; then
+        restore_images &&
+        release_state_locks &&
+        activate &&
+        wait_controller old; then
         printf 'Previous controller restored. Recovery files: %s\n' "$backup" >&2
     else
         printf 'Rollback failed. Recovery files: %s\n' "$backup" >&2
     fi
+    rm -f "$plan"
     exit "$status"
 }
 
@@ -143,14 +212,16 @@ exec 8>.state/controller-running.lock
 exec 9>.state/controller.lock
 trap rollback EXIT
 trap 'exit 1' INT TERM HUP
-compose stop panel
+compose stop panel naive auth
 flock -n 8 || fail "Controller runtime is still active."
 flock -n 9 || fail "A controller mutation is in progress."
-# The panel is stopped, so this is a consistent copy of its private state.
+# State writers are stopped; retain certificates and configuration for recovery.
 set -- .env .state
 [ ! -f compose.override.yaml ] || set -- "$@" compose.override.yaml
 [ ! -d clients ] || set -- "$@" clients
-[ ! -d data/node-policy ] || set -- "$@" data/node-policy
+for directory in data/node-policy data/caddy data/config; do
+    [ ! -d "$directory" ] || set -- "$@" "$directory"
+done
 tar --exclude=.state/controller-update.lock --exclude=.state/controller-running.lock \
     --exclude=.state/controller.lock -czf "$backup/state.tar.gz" "$@"
 gzip -t "$backup/state.tar.gz"
@@ -163,9 +234,13 @@ if [ -f scripts/update-controller.sh ] &&
 fi
 git merge --ff-only "$version"
 compose config --quiet
-docker tag "$new_image" "$local_image"
+while read -r service local_image old_image new_image; do
+    docker tag "$new_image" "$local_image"
+done < "$plan"
+compose run --rm --no-deps naive caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 release_state_locks
-compose up -d --no-build --no-deps --force-recreate panel
-wait_panel "$new_image" || fail "The new panel did not pass its health checks."
-trap - EXIT INT TERM HUP
+activate
+wait_controller new || fail "The new controller did not pass its health checks."
+trap - INT TERM HUP
+trap 'rm -f "$plan"' EXIT
 printf 'Controller updated to %s. Recovery files: %s\n' "$version" "$backup"

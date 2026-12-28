@@ -62,6 +62,8 @@ or use `down` to stop this project's containers.
 | `STACK_ENROLLMENT` | Enable enrollment, requires the panel. |
 | `OREM_NODE_IMAGE` | Trusted upgrade image repository, without a tag or digest. Defaults to `ghcr.io/keshon/orem-node`. |
 | `OREM_PANEL_IMAGE` | Panel image repository used by the controller update script. Defaults to `ghcr.io/keshon/orem-panel`. |
+| `OREM_CADDY_IMAGE` | Controller Caddy image repository. Defaults to `ghcr.io/keshon/orem-caddy`. |
+| `OREM_AUTH_IMAGE` | Controller authorizer image repository. Defaults to `ghcr.io/keshon/orem-auth`. |
 | `OREM_REGISTRY_USERNAME`, `OREM_REGISTRY_PASSWORD` | Optional controller credentials for reading a private registry. |
 | `OREM_REGISTRY_TOKEN_HOST` | Explicit trusted Bearer token endpoint host when different from the registry. |
 
@@ -293,7 +295,7 @@ SHA from a successful CI publish job.
 For the controller, retain the existing checkout, Compose project, overlays
 and service selection. Back up the state before updating software.
 
-### Update the controller panel
+### Update the controller
 
 On the existing controller host, if the checkout predates
 `scripts/update-controller.sh`, obtain that script from a published release.
@@ -305,10 +307,10 @@ sh scripts/update-controller.sh
 ```
 
 Without arguments, the script checks upstream commits from newest to oldest
-for an existing published panel image, skipping commits still in CI.
+for published panel, Caddy and auth images at the same SHA, skipping incomplete releases.
 The release workflow publishes the panel tag after the other tested images.
 If the registry cannot be queried, the update stops before replacing the
-running panel. To select a specific published release, pass its full SHA:
+running services. To select a specific published release, pass its full SHA:
 
 ```sh
 sh scripts/update-controller.sh <full-release-commit-sha>
@@ -320,16 +322,32 @@ Linux flock. It follows the configured Git upstream when on a branch, or
 It fetches the requested release and permits fast-forward updates only.
 If the script was copied into an older checkout manually, it preserves that
 copy in the recovery directory before installing the tracked release version.
-By default it pulls `ghcr.io/keshon/orem-panel:<sha>`. Set
-`OREM_PANEL_IMAGE` in the deployment's `.env` or shell environment to use
-another image repository (without a tag or digest). For private registries,
-authenticate with `docker login` before running the script.
+By default it pulls `ghcr.io/keshon/orem-panel:<sha>`,
+`ghcr.io/keshon/orem-caddy:<sha>` and `ghcr.io/keshon/orem-auth:<sha>`.
+Set `OREM_PANEL_IMAGE`, `OREM_CADDY_IMAGE` and `OREM_AUTH_IMAGE` in the
+deployment's `.env` or shell environment to select other repositories
+(without tags or digests). Authenticate with `docker login` for private registries.
 
-The script retains the previous image and source revision, stops the panel
-briefly, and archives `.env`, `.state`, clients and the local policy signing
-directory if present. It recreates only the panel service with the existing
-mounts and checks the local panel, account and Setup endpoints. On failure it
-restores the prior Git revision and image and checks the restored panel.
+The existing `panel`, `naive` and `auth` services must use their standard
+`naive-proxy-*:local` image tags. The script downloads all three images before
+stopping services and retains the previous image IDs, source revision and
+resolved Compose configuration. The existing Compose project name stays fixed.
+It follows the enrollment overlay and local `compose.override.yaml`, in that
+order; an explicit shell `COMPOSE_FILE` takes precedence for custom deployments.
+It archives `.env`, `.state`, clients, local policy signing data, Caddy data
+(including certificates) and Caddy configuration data when present. Custom
+bind mounts outside these paths need their own backups.
+
+After validating the new Compose and Caddy configurations, it recreates only
+`auth`, `naive` and `panel` with the existing mounts. Caddy and auth must pass
+Docker health checks; the panel must answer the local session, account and
+Setup probes. A failed validation, activation or readiness check stops the
+candidate services using the saved Compose configuration, restores all three
+prior images and the prior Git revision,
+and checks the restored controller. Catchable termination signals also trigger
+rollback; power loss or SIGKILL requires operator recovery from the retained
+files. Caddy restarts briefly interrupt its website and proxy connections.
+Traefik and native node services are not recreated.
 The live state stays in its existing directories throughout; rollback does
 not overwrite it with an older snapshot, which could revert committed changes
 or policy versions. The private
