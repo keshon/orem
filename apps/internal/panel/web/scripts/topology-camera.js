@@ -236,7 +236,12 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
   const cardSelector = '.graph-node, .mobile-node';
   const obstacles = [...layer.parentElement.querySelectorAll(cardSelector)].filter(card => card.offsetWidth).map(card => {
     const [a, b] = measure(card);
-    return { left: a.x, right: b.x, top: a.y, bottom: b.y };
+    const style = getComputedStyle(card);
+    // Ports sit on the centre of the border, not its outside edge.
+    const insetA = project(parseFloat(style.borderLeftWidth) / 2, parseFloat(style.borderTopWidth) / 2);
+    const insetB = project(parseFloat(style.borderRightWidth) / 2, parseFloat(style.borderBottomWidth) / 2);
+    return { left: a.x + insetA.x, right: b.x - insetB.x,
+      top: a.y + insetA.y, bottom: b.y - insetB.y };
   });
   const measured = connections.filter(({ from, to }) => from && to).map(connection => ({
     ...connection, start: anchor(connection.from), end: anchor(connection.to),

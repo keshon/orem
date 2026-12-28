@@ -76,4 +76,47 @@ const short = roundedTopologyPath([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 5 
 assert.match(short, /A 2\.5 2\.5/);
 assert.equal(roundedTopologyPath([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }]), 'M 0 0 L 20 0');
 
+// Ports centred on a 2px card border are 1px inside its outer rectangle.
+// Exercise the actual DOM measurement path, including zoom and vertical view.
+function svgElement() {
+  return {
+    attributes: {}, children: [],
+    setAttribute(name, value) { this.attributes[name] = value; },
+    append(child) { this.children.push(child); },
+    classList: { contains: () => false },
+  };
+}
+const drawTopologyWires = vm.runInNewContext(source + '\ndrawTopologyWires', {
+  document: { createElementNS: () => svgElement() },
+  getComputedStyle: () => ({ borderLeftWidth: '2px', borderRightWidth: '2px', borderTopWidth: '2px', borderBottomWidth: '2px' }),
+});
+for (const vertical of [false, true]) {
+  for (const scale of [.6, 1, 1.35]) {
+    const project = (x, y) => vertical ? { x: y, y: x } : { x, y };
+    const element = (left, top, right, bottom) => {
+      const a = project(left, top), b = project(right, bottom);
+      return { offsetWidth: 176, getBoundingClientRect: () => ({
+        left: 13 + a.x * scale, top: 27 + a.y * scale,
+        right: 13 + b.x * scale, bottom: 27 + b.y * scale,
+      }) };
+    };
+    const first = element(0, 50, 176, 150);
+    const second = element(280, 70, 456, 170);
+    const from = element(167, 92, 183, 108);
+    const to = element(273, 112, 289, 128);
+    from.closest = () => first;
+    to.closest = () => second;
+    const layer = {
+      getBoundingClientRect: () => ({ left: 13, top: 27 }),
+      parentElement: { querySelectorAll: () => [first, second] },
+      replaceChildren(...children) { this.children = children; },
+    };
+    drawTopologyWires(layer, [{ from, to }], scale, vertical);
+    assert.equal(layer.children.length, 1);
+    const curve = layer.children[0].children[0].attributes.d;
+    assert.match(curve, / C /, `border-centred ports must retain Bezier curves at scale ${scale}, vertical=${vertical}`);
+    assert.ok(!curve.includes(' A '), 'valid ports must not force the angular fallback');
+  }
+}
+
 console.log('Topology geometry tests passed.');
