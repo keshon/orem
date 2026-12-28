@@ -7,6 +7,10 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../apps/internal/panel/web/scripts/panel.js'), 'utf8');
+const codeValidation = source.slice(source.indexOf('function validRouteCode('), source.indexOf('const nodeEditName'));
+const validRouteCode = vm.runInNewContext(codeValidation + '\nvalidRouteCode');
+for (const code of ['F', '🇫🇮', '🇫🇮 FINLAND', '🔥', '👩‍💻', '🏳️‍🌈', 'ГЕРМАНИЯ']) assert.equal(validRouteCode(code), true, code);
+for (const code of ['', '<script>', 'AA:BB', 'A/B', 'A|B', '\u202eFIN', 'A\tB', '\x00', '\u0301', '🇫🇮'.repeat(7), ' FIN', 'FIN ']) assert.equal(validRouteCode(code), false, code);
 const names = source.slice(source.indexOf('function automaticRouteName('), source.indexOf('const nodeEditDialog'));
 const identity = source.slice(source.indexOf('function routeID()'), source.indexOf('let routeFieldWithError'));
 const { automaticRouteName, configuredRoutes, routeID } = vm.runInNewContext(

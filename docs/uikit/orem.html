@@ -2,25 +2,25 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="./route-names.js?v=node-ids-and-updates" defer></script>
-<script src="./panel-preview.js?v=automatic-route-paths-1" defer></script>
+<script src="./route-names.js?v=emoji-route-codes" defer></script>
+<script src="./panel-preview.js?v=path-order-emoji" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OREM</title>
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=visible-node-actions">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=system-emoji">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/dialogs.css?v=automatic-route-paths-1">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/dialogs.css?v=appearance-path-group">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=aligned-node-ports">
 <script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js?v=graph-curvature" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=visible-node-actions" defer></script>
 <script src="../../apps/internal/panel/web/scripts/qrcode.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=automatic-route-paths-1" defer></script>
-<script src="../../apps/internal/panel/web/scripts/subscription-appearance.js" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=emoji-route-codes" defer></script>
+<script src="../../apps/internal/panel/web/scripts/subscription-appearance.js?v=compact-preview" defer></script>
 </head>
 <body>
 
@@ -229,8 +229,8 @@
 </label>
 
 <div class="modal-pair"><label class="modal-field" for="node-edit-code">Route code
-        <input aria-describedby="node-edit-hint node-edit-error" autocapitalize="characters" autocomplete="off" id="node-edit-code" maxlength="12" placeholder="Optional" spellcheck="false"/>
-<p class="node-edit-hint" id="node-edit-hint">2–12 letters or digits</p></label><label class="modal-field">Node ID<input id="node-edit-registration" readonly=""/><span class="heading-note">Fixed at registration.</span></label></div></div>
+        <input aria-describedby="node-edit-hint node-edit-error" autocapitalize="characters" autocomplete="off" id="node-edit-code" maxlength="24" placeholder="🇫🇮 FINLAND" spellcheck="false"/>
+<p class="node-edit-hint" id="node-edit-hint">Optional · 1–12 characters, including emoji</p></label><label class="modal-field">Node ID<input id="node-edit-registration" readonly=""/><span class="heading-note">Fixed at registration.</span></label></div></div>
 
 <p class="err" id="node-edit-error" role="alert"></p>
 </div><div class="dlg-foot modal-foot">
@@ -458,19 +458,21 @@
 </div><div class="dlg-foot modal-foot"><button class="btn">Done</button></div></form></dialog>
 <dialog aria-labelledby="appearance-title" class="modal-dialog dialog-shell" id="appearance-dialog">
 <form class="modal-layout" id="appearance-form" novalidate>
-<header class="modal-head"><div class="modal-heading"><div><h2 id="appearance-title">Subscription appearance</h2><p>Choose how subscriptions and profiles appear in clients.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close type="button"></button></div></header>
+<header class="modal-head"><div class="modal-heading"><div><h2 id="appearance-title">Subscription appearance</h2><p>Names shown in clients.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close type="button"></button></div></header>
 <div class="modal-body bm-scroll">
 <section class="modal-section"><div class="modal-fields">
 <div class="modal-field"><label for="appearance-name">Subscription title</label><input id="appearance-name" name="title" maxlength="64" aria-describedby="appearance-name-hint appearance-title-error" required><small id="appearance-name-hint">Shown by clients that support subscription titles.</small><small class="field-error" id="appearance-title-error" role="alert" hidden></small></div>
-<div class="modal-field"><label for="appearance-separator">Path separator</label><input id="appearance-separator" name="separator" maxlength="16" spellcheck="false" autocomplete="off" aria-describedby="appearance-separator-hint appearance-separator-error"><small id="appearance-separator-hint">Joins relay and exit codes. Spaces and an empty separator are allowed.</small><small class="field-error" id="appearance-separator-error" role="alert" hidden></small><small id="appearance-path-preview" hidden></small></div>
-<div class="modal-field"><label for="appearance-format">Profile name format</label><input id="appearance-format" name="format" maxlength="128" spellcheck="false" autocomplete="off" aria-describedby="appearance-format-hint appearance-format-error" required><small id="appearance-format-hint">Use plain text and any of these variables.</small><small class="field-error" id="appearance-format-error" role="alert" hidden></small></div>
-<dl class="appearance-variables"><dt><code>{protocol}</code></dt><dd>Protocol name</dd><dt><code>{path}</code></dt><dd>All relay codes followed by the exit, using the path separator</dd></dl>
+<div class="modal-field"><label for="appearance-format">Profile name format</label><input id="appearance-format" name="format" maxlength="128" spellcheck="false" autocomplete="off" aria-describedby="appearance-format-hint appearance-format-error" required><small class="appearance-variables" id="appearance-format-hint"><span><code>{protocol}</code> Protocol</span><span><code>{path}</code> Route</span></small><small class="field-error" id="appearance-format-error" role="alert" hidden></small></div>
 </div></section>
-<section class="modal-section"><h3>Live preview</h3><div class="appearance-preview"><strong id="appearance-preview-title"></strong><ul id="appearance-examples" aria-label="Profile name preview"></ul></div><p class="appearance-warning" id="appearance-duplicates" role="status" hidden>Some profiles have the same name. Include {path} and {protocol} to distinguish them.</p><p class="modal-muted" id="appearance-empty" hidden>Add a route to preview its profile names.</p></section>
-<p class="modal-muted appearance-note">Changes appear on the next subscription refresh. Route IDs, credentials and subscription URLs stay the same.</p>
+<section class="modal-section" aria-labelledby="appearance-path-title"><h3 id="appearance-path-title">Path</h3><div class="modal-pair appearance-path-fields">
+<div class="modal-field"><label for="appearance-order">Order</label><select id="appearance-order" name="order"><option value="forward">Relays → exit</option><option value="reverse">Exit → relays</option></select></div>
+<div class="modal-field"><label for="appearance-separator">Separator</label><input id="appearance-separator" name="separator" maxlength="16" spellcheck="false" autocomplete="off" aria-describedby="appearance-separator-hint appearance-separator-error"><small id="appearance-separator-hint">Spaces or empty allowed.</small><small class="field-error" id="appearance-separator-error" role="alert" hidden></small></div>
+</div><p class="appearance-path-example" id="appearance-path-preview" aria-label="Path preview" hidden></p></section>
+<section class="modal-section"><h3>Preview</h3><div class="appearance-preview"><strong id="appearance-preview-title"></strong><ul id="appearance-examples" aria-label="Profile name preview"></ul></div><p class="appearance-warning" id="appearance-duplicates" role="status" hidden>Some profiles have the same name. Include {path} and {protocol} to distinguish them.</p><p class="modal-muted" id="appearance-empty" hidden>Add a route to preview its profile names.</p></section>
+<p class="modal-muted appearance-note">Applied on the next subscription refresh.</p>
 <p class="field-error" id="appearance-error" role="alert" hidden></p>
 </div>
-<footer class="modal-foot"><button class="btn" id="appearance-reset" type="button">Reset</button><div class="foot-actions"><button class="btn" id="appearance-cancel" type="button">Cancel</button><button class="btn primary" id="appearance-save" type="submit">Save changes</button></div></footer>
+<footer class="modal-foot"><button class="btn" id="appearance-reset" type="button">Restore defaults</button><div class="foot-actions"><button class="btn" id="appearance-cancel" type="button">Cancel</button><button class="btn primary" id="appearance-save" type="submit">Save changes</button></div></footer>
 </form></dialog>
 <div class="toast" id="toast" role="status"></div>
 <dialog aria-labelledby="user-routes-title" class="modal-dialog dialog-shell" id="user-routes-dialog"><form class="modal-layout" id="user-routes-form"><header class="modal-head"><div class="modal-heading"><div><h2 id="user-routes-title">Allowed routes</h2><p>Changes apply to new connections and to the next subscription refresh.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">

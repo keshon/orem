@@ -814,6 +814,9 @@ const configuredRoutes = config => {
 };
 
 const nodeEditDialog = $('#node-edit-dialog');
+function validRouteCode(value) {
+  return value === value.trim() && [...value].length <= 12 && /^[\p{L}\p{Nd}\p{So}\p{Sk}\p{M}\u200d ]+$/u.test(value) && /[\p{L}\p{Nd}\p{So}]/u.test(value);
+}
 const nodeEditName = $('#node-edit-name');
 const nodeEditCode = $('#node-edit-code');
 const nodeEditError = $('#node-edit-error');
@@ -839,8 +842,8 @@ $('#node-edit-form').addEventListener('submit', async event => {
   const label = nodeEditName.value.trim();
   const code = nodeEditCode.value.trim().toUpperCase();
   const duplicate = code && Object.entries(setupConfig?.nodeIDs ?? {}).some(([id, value]) => id !== nodeCodeKey(key) && value === code);
-  const error = !label ? 'Enter a node name.' : code && !/^[A-Z0-9]{2,12}$/.test(code)
-    ? 'Use 2–12 letters or digits for the route code.' : duplicate ? 'This route code is already in use.' : '';
+  const error = !label ? 'Enter a node name.' : code && !validRouteCode(code)
+    ? 'Use 1–12 letters, digits or emoji, with spaces between them.' : duplicate ? 'This route code is already in use.' : '';
   nodeEditName.removeAttribute('aria-invalid');
   nodeEditCode.removeAttribute('aria-invalid');
   nodeEditError.textContent = error;

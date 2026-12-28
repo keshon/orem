@@ -214,12 +214,43 @@ func TestNodeCodeLength(t *testing.T) {
 		t.Fatalf("profile = %q", updated.Names["relay"].Profile)
 	}
 
-	for _, invalid := range []string{"F", code + "6", "MST"} {
+	for _, invalid := range []string{code + "6", "MST"} {
 		if _, err := catalog.Change(nil, "node-label", []string{"relay:192.0.2.10:443", "Finland", invalid}); err == nil {
 			t.Errorf("accepted node ID %q", invalid)
 		}
 		if _, err := ParseCatalog(raw+"# node-id relay:192.0.2.10 "+invalid+"\n", catalog.Host, "", catalog.Ingress); err == nil {
 			t.Errorf("parsed invalid node ID %q", invalid)
+		}
+	}
+}
+
+func TestEmojiNodeCodes(t *testing.T) {
+	catalog, err := ParseCatalog("relay 192.0.2.10:443\n", "master.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"F", "🇫🇮", "🇫🇮 FINLAND", "🔥", "👩‍💻", "🏳️‍🌈", "ГЕРМАНИЯ"} {
+		next, err := catalog.Change(nil, "node-label", []string{"exit:local", "Exit", code})
+		if err != nil {
+			t.Fatalf("saving %q: %v", code, err)
+		}
+		updated, err := ParseCatalog(next, catalog.Host, "", catalog.Ingress)
+		if err != nil || len(updated.NodeCodes) != 1 || updated.NodeCodes[0].Value != code || updated.Names["relay"].Caption != "192.0.2.10 › "+code {
+			t.Fatalf("round trip %q: %v %+v", code, err, updated.NodeCodes)
+		}
+		_, err = updated.Change(nil, "node-label", []string{"relay:192.0.2.10", "Relay", code})
+		if err == nil {
+			t.Fatal("duplicate code accepted", code)
+		}
+	}
+	for _, invalid := range []string{"<script>", "AA:BB", "A/B", "A|B", "\u202eFIN", "A\tB", "\x00", "\xff", "\u0301", "🇫🇮🇫🇮🇫🇮🇫🇮🇫🇮🇫🇮🇫🇮"} {
+		_, err := catalog.Change(nil, "node-label", []string{"exit:local", "Exit", invalid})
+		if err == nil {
+			t.Errorf("saved invalid code %q", invalid)
+		}
+		_, err = ParseCatalog("# node-id exit:local "+invalid+"\n", catalog.Host, "", catalog.Ingress)
+		if err == nil {
+			t.Errorf("parsed invalid code %q", invalid)
 		}
 	}
 }

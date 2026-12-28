@@ -61,6 +61,11 @@ The [UI kit catalog](uikit/index.html) groups components, patterns and real
 panel previews. Panel and kit share interaction styles, graph styles and the
 grouped dropdown implementation. Keep the remaining equivalent panel and kit
 tokens and component rules aligned. Verify both themes and narrow layouts.
+Panel and kit share `web/styles/fonts.css`: system fonts for interface text
+and monospace for addresses and commands, with Noto Color Emoji for emoji.
+Only the emoji font loads from Google Fonts, with system emoji fallback when
+the service is unavailable. The panel CSP permits its stylesheet and font
+origins without allowing external scripts or API connections.
 
 `apps/cmd/panel/` is the HTTP server entrypoint. `apps/internal/panel/` owns HTTP handlers, sessions, coordination of policy publication. The browser assets are in `apps/internal/panel/web/`, with styles and scripts in their own directories. Account and route transactions, exit grant projection and protocol path planning live in `apps/internal/controller/`. `apps/internal/health/` verifies authenticated HTTPS and UDP through public routes. `apps/cmd/authorizer/` checks new tunnels against the registry.
 `apps/internal/controller/` owns account and route publication and rollback. Go readers share the on-disk account and route record decoder in

@@ -1,0 +1,6 @@
+@import url("https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap");
+
+:root {
+  --orem-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --orem-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", monospace;
+}

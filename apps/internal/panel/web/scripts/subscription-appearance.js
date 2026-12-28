@@ -1,7 +1,7 @@
 'use strict';
 
 const subscriptionAppearance = {
-  defaults: { title: 'OREM', format: '{protocol}--{path}', separator: '-' },
+  defaults: { title: 'OREM', format: '{protocol}--{path}', separator: '-', reverse: false },
   validate(settings) {
     const errors = {};
     const plain = (value, limit) => value.trim() && [...value].length <= limit && !/\p{Cc}/u.test(value);
@@ -11,9 +11,20 @@ const subscriptionAppearance = {
     if ([...settings.separator].length > 16 || /\p{Cc}/u.test(settings.separator)) errors.separator = 'Use up to 16 characters without control characters.';
     return errors;
   },
+  path(settings, example) {
+    const nodes = settings.reverse ? [...example.nodes].reverse() : example.nodes;
+    return nodes.join(settings.separator);
+  },
   name(settings, example) {
-    const path = example.nodes.join(settings.separator);
+    const path = this.path(settings, example);
     return settings.format.replace(/\{(protocol|path)\}/g, (_, key) => key === 'path' ? path : example.protocol);
+  },
+  previewExamples(examples) {
+    const direct = examples.find(example => example.nodes.length === 1);
+    const one = examples.find(example => example.nodes.length === 2 && example.protocol !== 'Naive') || examples.find(example => example.nodes.length === 2);
+    const longest = examples.reduce((chain, example) => example.nodes.length > (chain?.nodes.length ?? 2) ? example : chain, undefined);
+    const chain = longest && (examples.find(example => example.nodes.length === longest.nodes.length && example.protocol !== 'Naive') || longest);
+    return [['Direct', direct], ['One relay', one], ['Chain', chain]].filter(([, example]) => example).map(([label, example]) => ({ label, example }));
   }
 };
 if (typeof module !== 'undefined') module.exports = subscriptionAppearance;
@@ -24,6 +35,7 @@ if (typeof document !== 'undefined') (() => {
   const title = document.querySelector('#appearance-name');
   const format = document.querySelector('#appearance-format');
   const separator = document.querySelector('#appearance-separator');
+  const order = document.querySelector('#appearance-order');
   const save = document.querySelector('#appearance-save');
   const failure = document.querySelector('#appearance-error');
   let examples = [];
@@ -32,7 +44,7 @@ if (typeof document !== 'undefined') (() => {
   let busy = false;
   let opening = 0;
   let serverErrors = {};
-  const settings = () => ({ title: title.value, format: format.value, separator: separator.value });
+  const settings = () => ({ title: title.value, format: format.value, separator: separator.value, reverse: order.value === 'reverse' });
   function render() {
     const draft = settings();
     const errors = { ...serverErrors, ...subscriptionAppearance.validate(draft) };
@@ -44,26 +56,25 @@ if (typeof document !== 'undefined') (() => {
       input.disabled = busy || loading;
     }
     document.querySelector('#appearance-reset').disabled = busy || loading;
-    const dirty = saved && (draft.title !== saved.title || draft.format !== saved.format || draft.separator !== saved.separator);
+    order.disabled = busy || loading;
+    const dirty = saved && (draft.title !== saved.title || draft.format !== saved.format || draft.separator !== saved.separator || draft.reverse !== Boolean(saved.reverse));
     save.disabled = busy || loading || !dirty || Object.keys(errors).length > 0;
     save.textContent = busy ? 'Saving…' : 'Save changes';
     document.querySelector('#appearance-preview-title').textContent = draft.title;
     const names = errors.format || errors.separator ? [] : examples.map(example => subscriptionAppearance.name(draft, example));
-    const firstByPath = new Map();
-    const firstByProtocol = new Map();
-    examples.forEach((example, i) => {
-      const path = JSON.stringify(example.nodes);
-      if (!firstByPath.has(path)) firstByPath.set(path, i);
-      if (!firstByProtocol.has(example.protocol)) firstByProtocol.set(example.protocol, i);
-    });
     const longest = examples.reduce((index, example, i) => example.nodes.length > examples[index].nodes.length ? i : index, 0);
     const pathPreview = document.querySelector('#appearance-path-preview');
     pathPreview.hidden = !examples.length || Boolean(errors.separator);
-    pathPreview.textContent = examples.length ? 'Path preview: ' + examples[longest].nodes.join(draft.separator) : '';
-    const selected = [...new Set([...Array.from(firstByPath.values()).slice(0, 2), longest, ...firstByProtocol.values()])].slice(0, 6);
-    document.querySelector('#appearance-examples').replaceChildren(...selected.filter(i => i < names.length).map(i => {
+    pathPreview.textContent = examples.length ? subscriptionAppearance.path(draft, examples[longest]) : '';
+    const selected = errors.format || errors.separator ? [] : subscriptionAppearance.previewExamples(examples);
+    document.querySelector('#appearance-examples').replaceChildren(...selected.map(({ label, example }) => {
       const row = document.createElement('li');
-      row.textContent = names[i];
+      const caption = document.createElement('span');
+      caption.className = 'appearance-example-label';
+      caption.textContent = label;
+      const name = document.createElement('span');
+      name.textContent = subscriptionAppearance.name(draft, example);
+      row.append(caption, name);
       return row;
     }));
     document.querySelector('#appearance-duplicates').hidden = new Set(names).size === names.length;
@@ -79,6 +90,7 @@ if (typeof document !== 'undefined') (() => {
     title.value = subscriptionAppearance.defaults.title;
     format.value = subscriptionAppearance.defaults.format;
     separator.value = subscriptionAppearance.defaults.separator;
+    order.value = 'forward';
     failure.hidden = true;
     dialog.showModal();
     render();
@@ -90,6 +102,7 @@ if (typeof document !== 'undefined') (() => {
       title.value = saved.title;
       format.value = saved.format;
       separator.value = saved.separator;
+      order.value = saved.reverse ? 'reverse' : 'forward';
     } catch (error) {
       if (attempt !== opening || !dialog.open) return;
       failure.textContent = error.message;
@@ -103,6 +116,7 @@ if (typeof document !== 'undefined') (() => {
     title.value = subscriptionAppearance.defaults.title;
     format.value = subscriptionAppearance.defaults.format;
     separator.value = subscriptionAppearance.defaults.separator;
+    order.value = 'forward';
     failure.hidden = true;
     serverErrors = {};
     render();

@@ -38,23 +38,25 @@ change credentials, route IDs or the subscription URL.
 ### Subscription appearance
 
 Open **Setup → Subscriptions** to set the global subscription title and profile
-name format and path separator. The defaults are `OREM`, `{protocol}--{path}`
-and `-`. The path is built from the actual route nodes before the full name is
+name format, path separator and path order. The defaults are `OREM`, `{protocol}--{path}`,
+`-` and **Relays → exit**. The path is built from the actual route nodes before the full name is
 formatted; node names containing hyphens are not split. The live preview
 uses existing routes; identical names produce a warning but can be saved.
 
 | Variable | Value |
 | --- | --- |
 | `{protocol}` | `Naive`, `VLESS`, `Trojan` or `Hysteria2` |
-| `{path}` | Relay codes in order followed by the exit, joined using the path separator; just the exit for direct profiles |
+| `{path}` | Relay and exit codes using the selected order and separator; just the exit for direct profiles |
 
 For example, separator ` → ` and format `{protocol} · {path}` produce
 `VLESS · HCH → ABS → GER`. Direct profiles become `VLESS · GER`.
+Choose **Exit → relays** to display the full sequence in reverse:
+`VLESS · GER → ABS → HCH`. This changes names only, never traffic direction.
 The separator is literal text of up to 16 characters, including spaces; it may
 be empty. Only `{protocol}` and `{path}` are substituted in the full name.
 Unknown or unmatched braces are
-rejected. Other text is literal. Reset fills
-all three fields with defaults; **Save changes** applies them. Cancel leaves the
+rejected. Other text is literal. **Restore defaults** fills
+all settings with defaults; **Save changes** applies them. Cancel leaves the
 saved settings unchanged.
 
 Clients receive new names on their next subscription refresh. Share links and
@@ -64,7 +66,7 @@ are stored in `.state/subscription-appearance.json`, included in controller
 backups. They do not change route IDs, credentials, connection parameters or
 subscription URLs. Saving appearance does not rewrite existing files under
 `clients/`; the next `sh ctl client` or normal export uses the saved format.
-Older settings without a separator retain `-`. Stored formats containing the
+Older settings retain forward order and use `-` when no separator is set. Stored formats containing the
 retired `{exit}` variable use the default name format while preserving the
 subscription title, so subscriptions remain available. Edit and save the new
 format in Setup.

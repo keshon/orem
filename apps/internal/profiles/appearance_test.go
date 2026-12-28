@@ -6,11 +6,32 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
+
+func TestReversedEmojiPaths(t *testing.T) {
+	raw := "# node-id exit:local 🇫🇮 FINLAND\n# node-id relay:192.0.2.10 HCH\n# node-id relay:192.0.2.20 ABS\npilot 192.0.2.10:31000 192.0.2.20:31000\n"
+	catalog, err := stackstate.ParseCatalog(raw, "exit.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	separator := " → "
+	appearance := Appearance{Format: "{path} [{protocol}]", Separator: &separator, Reverse: true}
+	examples := NameExamples(catalog)
+	for i, want := range []string{"🇫🇮 FINLAND [Naive]", "🇫🇮 FINLAND → ABS → HCH [Naive]"} {
+		original := slices.Clone(examples[i].Nodes)
+		if got := appearance.Name(examples[i]); got != want {
+			t.Fatalf("name = %q, want %q", got, want)
+		}
+		if !slices.Equal(original, examples[i].Nodes) {
+			t.Fatal("rendering reversed the caller's nodes")
+		}
+	}
+}
 
 func TestAppearancePreservesEveryConnectionField(t *testing.T) {
 	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))

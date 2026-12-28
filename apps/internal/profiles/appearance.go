@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -23,6 +24,7 @@ type Appearance struct {
 	Format string `json:"format"`
 	// Nil retains the default for older settings; an empty separator is explicit.
 	Separator *string `json:"separator"`
+	Reverse   bool    `json:"reverse"`
 }
 
 type NameExample struct {
@@ -91,7 +93,12 @@ func appearanceText(text string, limit int) bool {
 
 func (a Appearance) Name(example NameExample) string {
 	a = a.Effective()
-	path := strings.Join(example.Nodes, *a.Separator)
+	nodes := example.Nodes
+	if a.Reverse {
+		nodes = slices.Clone(nodes)
+		slices.Reverse(nodes)
+	}
+	path := strings.Join(nodes, *a.Separator)
 	return strings.NewReplacer("{protocol}", example.Protocol, "{path}", path).Replace(a.Format)
 }
 

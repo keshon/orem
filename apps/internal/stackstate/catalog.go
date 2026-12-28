@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var routeID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -17,7 +18,6 @@ var nodeID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 var hostName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*[a-z0-9]$`)
 var nodeLabelKey = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+(:[0-9]+)?)$`)
 var nodeCodeKey = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+)$`)
-var shortCode = regexp.MustCompile(`^[A-Z0-9]{2,12}$`)
 var loginPattern = regexp.MustCompile(`^u[0-9a-f]{16}$`)
 
 // Route describes the stable route identity, ordered relay listeners and destination.
@@ -192,7 +192,7 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 					}
 					c.NodeLabels = append(c.NodeLabels, NamedValue{key, value})
 				case "node-id":
-					if len(fields) != 4 || !nodeCodeKey.MatchString(key) || !shortCode.MatchString(value) || named(c.NodeCodes, key) != "" || slices.ContainsFunc(c.NodeCodes, func(v NamedValue) bool { return v.Value == value }) {
+					if !nodeCodeKey.MatchString(key) || !validNodeCode(value) || named(c.NodeCodes, key) != "" || slices.ContainsFunc(c.NodeCodes, func(v NamedValue) bool { return v.Value == value }) {
 						return Catalog{}, errors.New("invalid node code")
 					}
 					c.NodeCodes = append(c.NodeCodes, NamedValue{key, value})
@@ -334,6 +334,24 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 	}
 	c.Names = c.routeNames()
 	return c, nil
+}
+
+// Route codes are display text, never registration IDs or file names.
+func validNodeCode(value string) bool {
+	if !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > 12 || strings.TrimSpace(value) != value {
+		return false
+	}
+	visible := false
+	for _, r := range value {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.So, r) {
+			visible = true
+			continue
+		}
+		if r != ' ' && r != '\u200d' && !unicode.Is(unicode.Sk, r) && !unicode.IsMark(r) {
+			return false
+		}
+	}
+	return visible
 }
 
 func validRouteID(id string) bool { return routeID.MatchString(id) && id != "direct" && id != "routes" }

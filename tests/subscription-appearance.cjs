@@ -15,5 +15,21 @@ assert.deepEqual(appearance.validate(settings('Same name', '')), {});
 for (const format of ['', '{unknown}', '{exit}', '{path', '{path}}', 'x\ny', 'x'.repeat(129)]) assert.ok(appearance.validate(settings(format)).format, format);
 for (const title of ['', 'bad\r\nheader', 'я'.repeat(65)]) assert.ok(appearance.validate({ ...settings(), title }).title, title);
 for (const separator of ['\n', '\t', 'x'.repeat(17)]) assert.ok(appearance.validate(settings('{path}', separator)).separator, separator);
-assert.deepEqual(appearance.defaults, { title: 'OREM', format: '{protocol}--{path}', separator: '-' });
+const reversed = { ...settings('{path} [{protocol}]', ' → '), reverse: true };
+assert.equal(appearance.name(reversed, example), 'GER → ABS → HCH [VLESS]');
+assert.equal(appearance.name(reversed, { ...example, nodes: ['🇫🇮 FINLAND'] }), '🇫🇮 FINLAND [VLESS]');
+assert.deepEqual(example.nodes, ['HCH', 'ABS', 'GER']);
+const direct = { protocol: 'Naive', nodes: ['🇫🇮 FINLAND'] };
+const one = { protocol: 'VLESS', nodes: ['HCH', '🇫🇮 FINLAND'] };
+const samples = [example, direct, one];
+assert.deepEqual(appearance.previewExamples(samples), [
+  { label: 'Direct', example: direct },
+  { label: 'One relay', example: one },
+  { label: 'Chain', example },
+]);
+assert.deepEqual(appearance.previewExamples([]), []);
+assert.deepEqual(appearance.previewExamples([example]), [{ label: 'Chain', example }]);
+assert.deepEqual(samples, [example, direct, one]);
+assert.equal(appearance.previewExamples([...samples, { ...one, protocol: 'Trojan' }]).length, 3);
+assert.deepEqual(appearance.defaults, { title: 'OREM', format: '{protocol}--{path}', separator: '-', reverse: false });
 console.log('PASS: subscription path separators, rendering and validation');

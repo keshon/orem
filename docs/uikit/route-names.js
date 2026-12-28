@@ -22,13 +22,15 @@ const namingDemo = (() => {
     'parallel-chain': { name: 'Three relays · alternate port', exit: 'archive', hops: [...chain.slice(0, 2), ['human', 29452]] },
     'long-chain': { name: 'Eight relays', exit: 'archive', hops: [...chain, ...['north', 'east', 'west', 'south', 'remote'].map(id => [id, 18443])] },
   };
-  const validCode = /^[A-Z0-9]{2,12}$/;
+  function validCode(value) {
+    return value === value.trim() && [...value].length <= 12 && /^[\p{L}\p{Nd}\p{So}\p{Sk}\p{M}\u200d ]+$/u.test(value) && /[\p{L}\p{Nd}\p{So}]/u.test(value);
+  }
 
   function readCodes(source) {
     const codes = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.code]));
     for (const id of Object.keys(nodes)) {
       const proposed = source.get(id);
-      if (proposed === '' || validCode.test(proposed ?? '')) codes[id] = proposed;
+      if (proposed === '' || validCode(proposed ?? '')) codes[id] = proposed;
     }
     return new Set(Object.values(codes).filter(Boolean)).size === Object.values(codes).filter(Boolean).length ? codes :
       Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.code]));

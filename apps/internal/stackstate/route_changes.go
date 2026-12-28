@@ -261,8 +261,8 @@ func (c Catalog) changeNode(lines []string, id, label string, values []string) (
 		host, _, _ := strings.Cut(strings.TrimPrefix(id, "relay:"), ":")
 		codeKey = "relay:" + host
 	}
-	if len(values) == 1 && values[0] != "" && !shortCode.MatchString(values[0]) {
-		return "", errors.New("invalid short node ID")
+	if len(values) == 1 && values[0] != "" && !validNodeCode(values[0]) {
+		return "", errors.New("invalid route code")
 	}
 	changed := make([]string, 0, len(lines)+2)
 	for _, line := range lines {

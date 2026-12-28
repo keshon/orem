@@ -83,7 +83,7 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 			t.Fatal("default CLI and shared profile names differ", err)
 		}
 	}
-	save(`{"title":"Домашние маршруты","format":"{path} · {protocol}","separator":" → "}`, 204, "")
+	save(`{"title":"Домашние маршруты","format":"{path} · {protocol}","separator":" → ","reverse":true}`, 204, "")
 	after, title := feed()
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(title, "base64:"))
 	if err != nil || string(decoded) != "Домашние маршруты" {
@@ -101,11 +101,11 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 			t.Fatal("connection parameters changed")
 		}
 		parsed, err := url.Parse(link)
-		if err != nil || !strings.Contains(parsed.Fragment, "FIN · ") {
+		if err != nil || !strings.HasPrefix(parsed.Fragment, "FIN") {
 			t.Fatal("custom profile name missing", link)
 		}
-		if i == 1 && !strings.Contains(parsed.Fragment, "HCH → FIN") {
-			t.Fatal("saved separator did not reach subscription", link)
+		if i == 1 && !strings.Contains(parsed.Fragment, "FIN → HCH") {
+			t.Fatal("saved order and separator did not reach subscription", link)
 		}
 	}
 	shared, err := app.userProfiles("alice", "pilot")
@@ -122,6 +122,10 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 	stored, err := os.ReadFile(settingsFile)
 	if err != nil {
 		t.Fatal(err)
+	}
+	saved, err := profiles.ReadAppearance(root)
+	if err != nil || !saved.Reverse {
+		t.Fatal("path order was not persisted", err)
 	}
 	save(`{"title":"OREM","format":"{missing}"}`, 400, "format")
 	save(`{"title":"OREM","format":"{exit}"}`, 400, "format")

@@ -100,8 +100,12 @@ These labels refer to three different values:
 | **Route code** | Optional short code shown on the graph and used in profile labels. | `ARC` |
 
 Register a server with its **Node ID**. In **Edit node**, change its display
-name or route code; the Node ID is read-only. Route codes accept 2–12 letters
-or digits and must be unique. A relay uses one route code for all its listener
+name or route code; the Node ID is read-only. Route codes accept 1–12 Unicode
+code points: letters, digits and emoji, with spaces between them, for example
+`🇫🇮 FINLAND` or `🇩🇪`. A flag counts as two code points; joined emoji may use
+several. Codes must be unique. Control characters, bidirectional formatting
+and file/record delimiters are rejected. The technical Node ID remains unchanged.
+A relay uses one route code for all its listener
 ports at the same IP address.
 
 The graph uses node codes in hop order, with display names or addresses for

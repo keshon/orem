@@ -3,7 +3,7 @@
 (() => {
   const params = new URLSearchParams(location.search);
   let signedIn = params.get('state') !== 'signed-out';
-  let appearance = { title: 'OREM', format: '{protocol}--{path}', separator: '-' };
+  let appearance = { title: 'OREM', format: '{protocol}--{path}', separator: '-', reverse: false };
   const state = params.get('state');
   const host = 'exit.example.com';
   const relay = '192.0.2.10:443';
@@ -135,8 +135,12 @@
     return config;
   }
   function appearanceExample(route, protocol) {
-    const exit = topology.nodeIDs?.['exit:' + (route.exitId || 'local')] || route.host || topology.exit;
-    const codes = route.hops.map(hop => topology.nodeIDs?.['relay:' + hop] || hop.replace(/:\d+$/, ''));
+    const exitKey = 'exit:' + (route.exitId || 'local');
+    const exit = topology.nodeIDs?.[exitKey] || topology.nodeLabels?.[exitKey] || route.host || topology.exit;
+    const codes = route.hops.map(hop => {
+      const address = hop.replace(/:\d+$/, '');
+      return topology.nodeIDs?.['relay:' + address] || topology.nodeLabels?.['relay:' + address] || topology.nodeLabels?.['relay:' + hop] || address;
+    });
     return { protocol: { 'naive+https': 'Naive', vless: 'VLESS', trojan: 'Trojan', hysteria2: 'Hysteria2' }[protocol], nodes: [...codes, exit] };
   }
   const reply = (value, status = 200) => Response.json(value, { status });
@@ -325,12 +329,22 @@
       return reply({ milliseconds: 42 + index * 17 });
     }
     if (path === 'setup/node-label') {
-      if (!naming) { topology.nodeLabels[inputData.id] = inputData.label; return empty(); }
+      if (!naming) {
+        const key = inputData.id.startsWith('relay:') ? inputData.id.slice(0, inputData.id.lastIndexOf(':')) : inputData.id;
+        const code = inputData.code?.trim().toUpperCase() ?? '';
+        topology.nodeIDs ??= {};
+        if (code && (!namingDemo.validCode(code) || Object.entries(topology.nodeIDs).some(([id, value]) => id !== key && value === code))) {
+          return new Response('Use a unique route code of 1–12 characters, including emoji.', { status: 400 });
+        }
+        topology.nodeLabels[key] = inputData.label;
+        topology.nodeIDs[key] = code;
+        return empty();
+      }
       const node = namingDemo.nodeID(inputData.id);
       if (!node) return new Response('Unknown node.', { status: 400 });
       const code = inputData.code?.trim().toUpperCase() ?? codes[node];
-      if (code && (!namingDemo.validCode.test(code) || Object.entries(codes).some(([id, value]) => id !== node && value === code))) {
-        return new Response('Use a unique ID of 2–12 letters or digits.', { status: 400 });
+      if (code && (!namingDemo.validCode(code) || Object.entries(codes).some(([id, value]) => id !== node && value === code))) {
+        return new Response('Use a unique route code of 1–12 characters, including emoji.', { status: 400 });
       }
       names[node] = inputData.label;
       codes[node] = code;

@@ -126,6 +126,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /{$}", serveAsset("web/index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /orem.svg", serveAsset("web/orem.svg", "image/svg+xml"))
 	mux.HandleFunc("GET /panel.css", serveAsset("web/styles/panel.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /fonts.css", serveAsset("web/styles/fonts.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /dialogs.css", serveAsset("web/styles/dialogs.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /interaction.css", serveAsset("web/styles/interaction.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /grouped-dropdown.css", serveAsset("web/styles/grouped-dropdown.css", "text/css; charset=utf-8"))
@@ -200,7 +201,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
 		if r.Host != host && (publicHost == "" || r.Host != publicHost) {
 			http.Error(w, "Use the panel's loopback address.", http.StatusForbidden)
 			return
