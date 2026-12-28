@@ -15,9 +15,6 @@ import (
 )
 
 func TestNodeRenamePersistsIndependentNameAndCode(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("controller publication uses the Linux deployment file lock")
-	}
 	root := t.TempDir()
 	err := os.Mkdir(filepath.Join(root, ".state"), 0700)
 	if err != nil {
@@ -28,7 +25,7 @@ func TestNodeRenamePersistsIndependentNameAndCode(t *testing.T) {
 		".env":         "NAIVE_DOMAIN=proxy.example.com\n",
 		".state/users": registry,
 		".state/routes.conf": "# master-exit master proxy.example.com\n# node-label exit:local Master exit\n# node-id exit:local FIN\n" +
-			"# exit-route remote-direct netcup-exit exit.example.com *\n# relay-exit via-netcup netcup-exit 192.0.2.10:31000\n" +
+			"# exit-route remote-direct netcup-exit exit.example.com u1111111111111111\n# relay-exit via-netcup netcup-exit 192.0.2.10:31000\n" +
 			"# node-label exit:netcup-exit Netcup Exit\n# node-id exit:netcup-exit GERMANY2\n" +
 			"# node-label relay:192.0.2.10 Humancheck\n# node-id relay:192.0.2.10 HCH\n",
 	} {
@@ -40,6 +37,9 @@ func TestNodeRenamePersistsIndependentNameAndCode(t *testing.T) {
 	before, err := stackstate.Read(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("fixture validated; controller publication uses the Linux deployment file lock")
 	}
 	app := &panel{root: root}
 	for _, edit := range []struct{ body, id, label, code string }{
