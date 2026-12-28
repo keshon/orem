@@ -547,8 +547,8 @@ body:has(#setup-view:not([hidden])) > .sitefoot { display: none; }
 #topology .graph-footer { position: absolute; z-index: 3; left: 10px; bottom: 10px; padding: 0; border: 0; pointer-events: none; }
 #topology .graph-footer button { pointer-events: auto; }
 #topology .graph-drawer { z-index: 5; inset: 8px 8px 8px auto; width: min(390px, 42%); }
-#topology .drawer-header, #topology .drawer-actions { height: 54px; padding: 0 12px; align-items: center; }
-#topology .drawer-actions { flex-wrap: nowrap; }
+#topology .drawer-header { height: 54px; padding: 0 12px; align-items: center; }
+#topology .drawer-actions { min-height: 54px; padding: 8px 12px; align-items: center; flex-wrap: wrap; }
 #topology .drawer-mark { width: 36px; height: 36px; }
 #topology .graph-node-heading { gap: 0; }
 #topology .graph-node-heading :is(h3, p) { line-height: 18px; margin: 0; }

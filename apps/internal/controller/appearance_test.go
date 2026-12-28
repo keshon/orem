@@ -31,7 +31,7 @@ func TestCLILinkUsesDefaultAndSavedAppearance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = os.WriteFile(filepath.Join(root, ".state", profiles.AppearanceFile), []byte(`{"title":"OREM","format":"{exit} · {protocol}"}`), 0600)
+	err = os.WriteFile(filepath.Join(root, ".state", profiles.AppearanceFile), []byte(`{"title":"OREM","format":"{path} · {protocol}"}`), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}

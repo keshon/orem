@@ -594,32 +594,26 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       actions.replaceChildren();
       return;
     }
-    const rename = `<button type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Edit node</button>`;
+    const rename = `<button class="btn" type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Edit node</button>`;
     let primary = '';
     let secondary = rename;
     if (node.type === 'Relay') {
-      if (node.exitKey && node.unattached) secondary += `<button type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>`;
+      if (node.exitKey && node.unattached) secondary += `<button class="btn" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>`;
       primary = `<button class="btn primary" type="button" data-compose-hop="${escape(node.address)}" aria-label="Add route from ${escape(node.name)}">Add route</button>`;
       if (graph.reconnect && paths.every(route => !route.protocols)) {
-        secondary = `<button type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` + secondary;
+        secondary = `<button class="btn" type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` + secondary;
       }
       if (node.status?.relay?.upstream) {
-        secondary += `<button type="button" data-relay-upstream="${escape(node.status.id)}">Change upstream</button>`;
+        secondary += `<button class="btn" type="button" data-relay-upstream="${escape(node.status.id)}">Change upstream</button>`;
       } else if (graph.registration && paths.some(route => route.hops[0] === node.address)) {
-        secondary += `<button type="button" data-register-relay="${escape(node.address)}">Register relay</button>`;
+        secondary += `<button class="btn" type="button" data-register-relay="${escape(node.address)}">Register relay</button>`;
       }
     } else if (node.unattached && node.masterCandidate) {
       primary = `<button class="btn primary" type="button" data-adopt-master="${escape(node.status.id)}">Adopt master exit</button>`;
     } else if (node.unattached) {
       primary = `<button class="btn primary" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>`;
     }
-    actions.innerHTML = primary
-      ? `<details class="node-actions-menu">
-          <summary class="icon-btn graph-icon-ghost" aria-label="More server actions" title="More server actions">${icon('more')}</summary>
-          <div class="node-actions-list">${secondary}</div>
-        </details>${primary}`
-      : rename;
-    if (!primary) actions.firstElementChild.className = 'btn';
+    actions.innerHTML = secondary + primary;
   }
 
   function select(id, focus = true) {

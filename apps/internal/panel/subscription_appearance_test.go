@@ -43,7 +43,7 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 		Examples []profiles.NameExample
 	}
 	err = json.Unmarshal(read.Body.Bytes(), &response)
-	if err != nil || response.Settings.Title != "OREM" || response.Settings.Format != profiles.DefaultFormat || len(response.Examples) != 2 {
+	if err != nil || response.Settings.Title != "OREM" || response.Settings.Format != profiles.DefaultFormat || response.Settings.Separator == nil || *response.Settings.Separator != "-" || len(response.Examples) != 2 {
 		t.Fatalf("defaults and current route preview: %s %v", read.Body, err)
 	}
 	save := func(body string, status int, field string) {
@@ -83,7 +83,7 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 			t.Fatal("default CLI and shared profile names differ", err)
 		}
 	}
-	save(`{"title":"Домашние маршруты","format":"{exit} / {path} · {protocol}"}`, 204, "")
+	save(`{"title":"Домашние маршруты","format":"{path} · {protocol}","separator":" → "}`, 204, "")
 	after, title := feed()
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(title, "base64:"))
 	if err != nil || string(decoded) != "Домашние маршруты" {
@@ -101,8 +101,11 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 			t.Fatal("connection parameters changed")
 		}
 		parsed, err := url.Parse(link)
-		if err != nil || !strings.HasPrefix(parsed.Fragment, "FIN / ") {
+		if err != nil || !strings.Contains(parsed.Fragment, "FIN · ") {
 			t.Fatal("custom profile name missing", link)
+		}
+		if i == 1 && !strings.Contains(parsed.Fragment, "HCH → FIN") {
+			t.Fatal("saved separator did not reach subscription", link)
 		}
 	}
 	shared, err := app.userProfiles("alice", "pilot")
@@ -121,6 +124,8 @@ func TestSubscriptionAppearanceSaveExportResetAndStableIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	save(`{"title":"OREM","format":"{missing}"}`, 400, "format")
+	save(`{"title":"OREM","format":"{exit}"}`, 400, "format")
+	save(`{"title":"OREM","format":"{path}","separator":"\n"}`, 400, "separator")
 	save(`{"title":"bad\r\nheader","format":"{path}"}`, 400, "title")
 	save(`{"title":"OREM","format":"{path}","unknown":true}`, 400, "")
 	unchanged, err := os.ReadFile(settingsFile)

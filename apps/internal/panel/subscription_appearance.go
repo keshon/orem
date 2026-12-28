@@ -26,7 +26,10 @@ func (p *panel) subscriptionAppearance(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-OREM-Field", field)
 			message := "Use 1–64 characters without control characters."
 			if field == "format" {
-				message = "Use 1–128 characters and only {protocol}, {path} and {exit}."
+				message = "Use 1–128 characters and only {protocol} and {path}."
+			}
+			if field == "separator" {
+				message = "Use up to 16 characters without control characters. Spaces or an empty separator are allowed."
 			}
 			http.Error(w, message, http.StatusBadRequest)
 			return

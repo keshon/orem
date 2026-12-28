@@ -99,44 +99,6 @@ func Feed(c stackstate.Catalog, accounts []stackstate.Account, token string) ([]
 	return nil, errors.New("subscription not found")
 }
 
-func subscriptionPath(c stackstate.Catalog, route stackstate.Route) string {
-	if name := c.Names[route.ID].Profile; name != "" {
-		if len(route.Hops) == 0 {
-			return strings.TrimPrefix(name, "Direct-")
-		}
-		return name
-	}
-	codes := make(map[string]string, len(c.NodeCodes))
-	for _, value := range c.NodeCodes {
-		codes[value.Key] = value.Value
-	}
-	parts := make([]string, 0, len(route.Hops)+1)
-	for _, hop := range route.Hops {
-		part := codes["relay:"+hop.Addr().String()]
-		if part == "" {
-			part = hop.String()
-		}
-		parts = append(parts, part)
-	}
-	return strings.Join(append(parts, subscriptionExit(c, route)), "-")
-}
-
-func subscriptionExit(c stackstate.Catalog, route stackstate.Route) string {
-	destination := ""
-	for _, code := range c.NodeCodes {
-		if code.Key == "exit:"+route.ExitID || destination == "" && code.Key == "exit:local" && c.Master.ID != "" && route.ExitID == c.Master.ExitID {
-			destination = code.Value
-		}
-	}
-	if destination == "" {
-		destination = route.Host
-	}
-	if destination == "" {
-		destination = route.ExitID
-	}
-	return destination
-}
-
 func Links(profiles []Profile) string {
 	var out strings.Builder
 	for _, profile := range profiles {

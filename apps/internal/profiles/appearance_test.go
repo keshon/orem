@@ -25,7 +25,8 @@ func TestAppearancePreservesEveryConnectionField(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := append([]Profile(nil), links...)
-	appearance := Appearance{Title: "Личные маршруты", Format: "{path} · {protocol} / {exit} 🐋 # &"}
+	separator := " → "
+	appearance := Appearance{Title: "Личные маршруты", Format: "{path} · {protocol} 🐋 # &", Separator: &separator}
 	appearance.Apply(catalog, links)
 	exports := t.TempDir()
 	err = Export(exports, catalog, []stackstate.Account{account}, appearance)
@@ -50,10 +51,10 @@ func TestAppearancePreservesEveryConnectionField(t *testing.T) {
 			t.Fatal("appearance changed connection data")
 		}
 		parsed, err := url.Parse(profile.Link)
-		if err != nil || !strings.HasSuffix(parsed.Fragment, "/ FIN 🐋 # &") {
+		if err != nil || !strings.HasSuffix(parsed.Fragment, "🐋 # &") {
 			t.Fatalf("fragment escaping: %v %v", parsed, err)
 		}
-		if profile.Route == "pilot" && !strings.HasPrefix(parsed.Fragment, "HCH-ABS-FIN · ") {
+		if profile.Route == "pilot" && !strings.HasPrefix(parsed.Fragment, "HCH → ABS → FIN · ") {
 			t.Fatal("path order changed", parsed.Fragment)
 		}
 		if profile.Route == "direct" && !strings.HasPrefix(parsed.Fragment, "FIN · ") {
@@ -68,20 +69,74 @@ func TestAppearancePreservesEveryConnectionField(t *testing.T) {
 		}
 	}
 	// Substituted values are literal, even if a node name contains a variable.
-	if appearance.Name(NameExample{Protocol: "VLESS", Path: "{exit}", Exit: "FIN"}) != "{exit} · VLESS / FIN 🐋 # &" {
+	if appearance.Name(NameExample{Protocol: "VLESS", Nodes: []string{"{protocol}", "FIN"}}) != "{protocol} → FIN · VLESS 🐋 # &" {
 		t.Fatal("recursive substitution")
 	}
 }
 
 func TestAppearanceValidation(t *testing.T) {
 	for _, test := range []struct{ title, format, field string }{
-		{"OREM", DefaultFormat, ""}, {"Мой VPN", "{exit} · {protocol}", ""}, {"OREM", "Same name", ""},
+		{"OREM", DefaultFormat, ""}, {"Мой VPN", "{path} · {protocol}", ""}, {"OREM", "Same name", ""},
 		{"", DefaultFormat, "title"}, {"OREM\r\nX-Test: yes", DefaultFormat, "title"}, {strings.Repeat("я", 65), DefaultFormat, "title"},
-		{"OREM", " ", "format"}, {"OREM", "{unknown}", "format"}, {"OREM", "{path", "format"}, {"OREM", "{path}}", "format"}, {"OREM", "x\ny", "format"}, {"OREM", strings.Repeat("x", 129), "format"},
+		{"OREM", " ", "format"}, {"OREM", "{unknown}", "format"}, {"OREM", "{exit}", "format"}, {"OREM", "{path", "format"}, {"OREM", "{path}}", "format"}, {"OREM", "x\ny", "format"}, {"OREM", strings.Repeat("x", 129), "format"},
 	} {
 		appearance := Appearance{Title: test.title, Format: test.format}
 		if got := appearance.InvalidField(); got != test.field {
 			t.Fatalf("%q %q: field %q, want %q", test.title, test.format, got, test.field)
+		}
+	}
+}
+
+func TestPathSeparatorAndOlderSettings(t *testing.T) {
+	for _, separator := range []string{"-", " → ", " / ", " ", ""} {
+		appearance := Appearance{Title: "OREM", Format: "{protocol} · {path}", Separator: &separator}
+		if appearance.InvalidField() != "" {
+			t.Fatal("valid separator rejected", separator)
+		}
+		for _, nodes := range [][]string{{"GER"}, {"HCH", "GER"}, {"US-EAST", "ABS", "GER"}} {
+			got := appearance.Name(NameExample{Protocol: "VLESS", Nodes: nodes})
+			if got != "VLESS · "+strings.Join(nodes, separator) {
+				t.Fatal("separator changed nodes", got)
+			}
+		}
+	}
+	for _, separator := range []string{"\n", "\t", strings.Repeat("x", 17)} {
+		appearance := Appearance{Title: "OREM", Format: DefaultFormat, Separator: &separator}
+		if appearance.InvalidField() != "separator" {
+			t.Fatal("invalid separator accepted")
+		}
+	}
+	root := t.TempDir()
+	err := os.Mkdir(filepath.Join(root, ".state"), 0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{
+		`{"title":"My routes","format":"{protocol} · {path}"}`,
+		`{"title":"My routes","format":"{protocol}-{path}-{exit}"}`,
+		`{"title":"My routes","format":"{path}","separator":""}`,
+	} {
+		err = os.WriteFile(filepath.Join(root, ".state", AppearanceFile), []byte(raw), 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		appearance, err := ReadAppearance(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		appearance = appearance.Effective()
+		if appearance.Title != "My routes" {
+			t.Fatal("migration changed subscription title")
+		}
+		if strings.Contains(raw, "{exit}") && appearance.Format != DefaultFormat {
+			t.Fatal("retired variable was not reset")
+		}
+		wantSeparator := "-"
+		if strings.Contains(raw, `"separator":""`) {
+			wantSeparator = ""
+		}
+		if *appearance.Separator != wantSeparator {
+			t.Fatal("missing and empty separators were confused")
 		}
 	}
 }

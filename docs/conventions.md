@@ -1,5 +1,49 @@
 # Development
 
+## Documentation and review
+
+`README.md` owns the introduction and guide navigation; `running.md` owns
+controller operation; `architecture.md` owns component boundaries and state
+lifetimes. Specialist guides own their deployment or client procedures. This
+document owns contributor rules and verification. Keep a fact in its owning
+guide and link to it instead of maintaining parallel instructions.
+
+Rules below distinguish **Enforced** (a named automatic check), **Invariant**
+(a behavior contract verified by review and relevant tests), and **Practice**
+(a maintainability preference). Do not describe a practice as a build guarantee.
+
+**Enforced — `TestGoFormatting`:** all Go files under `apps/` and `caddy/`
+must match gofmt, including tests and build-tagged files. Vendor and hidden
+directories are excluded; Windows checkout line endings are accepted.
+
+**Enforced — `TestFoundationImports`:** production Go files in `stackstate`,
+`nodepolicy` and `transport` have no imports from the application module.
+`profiles` may import `stackstate`, but no other application package. These
+packages provide record decoding, signed-policy installation, TCP transport
+and profile rendering to their callers; controller and HTTP coordination stay
+outside them. The check reads imports in every immediate Go file regardless
+of build tags, excludes tests, and does not inspect transitive dependencies.
+Change this contract and its test together if a real dependency is needed.
+
+**Enforced — `TestDocumentedChecks`:** the six Go/Node commands listed by the
+test must appear as complete lines in both this guide and `check.yml`. This
+catches removal or drift of those commands; it is not a YAML execution proof
+or a catalog of every integration job. All three checks run through
+`go test ./...` in `apps`; `TestCheckersRejectViolations` checks their small
+formatting, import and command predicates against negative examples.
+
+**Invariant:** an operation that replaces state must preserve the documented
+commit and rollback behavior on failure. Resource and goroutine owners must
+make cancellation and cleanup explicit. Verify affected failure paths with
+tests; use race tests when changing shared state or concurrent lifetimes.
+Static checks do not prove these contracts or public-network availability.
+
+**Practice:** use the repository Go skills for linear flow, explicit ownership
+and package naming. Prefer a cohesive operation over extra layers. Do not add
+blanket lint exceptions, line-count limits or a new package just for symmetry.
+
+## Components
+
 | Role | Configuration and assets |
 | --- | --- |
 | Master | `ctl`, root `compose.yaml`, the shared `Dockerfile`, and the enrollment and master policy overlays in `deploy/exit/`. Bundled ingress reads `traefik/dynamic/`. |
@@ -52,8 +96,12 @@ sh tests/run.sh
 sh tests/update-controller.sh
 node tests/relay_installer.cjs
 node tests/topology-routing.cjs
-go -C apps test ./...
-go -C apps vet ./...
+node tests/route-names.cjs
+node tests/subscription-appearance.cjs
+cd apps
+go test ./...
+go vet ./...
+cd ..
 ```
 
 The shell tests use isolated temporary directories and a Docker command stub.

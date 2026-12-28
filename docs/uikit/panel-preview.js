@@ -3,7 +3,7 @@
 (() => {
   const params = new URLSearchParams(location.search);
   let signedIn = params.get('state') !== 'signed-out';
-  let appearance = { title: 'OREM', format: '{protocol}--{path}' };
+  let appearance = { title: 'OREM', format: '{protocol}--{path}', separator: '-' };
   const state = params.get('state');
   const host = 'exit.example.com';
   const relay = '192.0.2.10:443';
@@ -137,8 +137,7 @@
   function appearanceExample(route, protocol) {
     const exit = topology.nodeIDs?.['exit:' + (route.exitId || 'local')] || route.host || topology.exit;
     const codes = route.hops.map(hop => topology.nodeIDs?.['relay:' + hop] || hop.replace(/:\d+$/, ''));
-    const path = topology.codedRoutes?.[route.id]?.profile?.replace(/^Direct-/, '') || [...codes, exit].join('-');
-    return { protocol: { 'naive+https': 'Naive', vless: 'VLESS', trojan: 'Trojan', hysteria2: 'Hysteria2' }[protocol], path, exit };
+    return { protocol: { 'naive+https': 'Naive', vless: 'VLESS', trojan: 'Trojan', hysteria2: 'Hysteria2' }[protocol], nodes: [...codes, exit] };
   }
   const reply = (value, status = 200) => Response.json(value, { status });
   const empty = () => new Response(null, { status: 204 });
@@ -308,7 +307,7 @@
             const address = endpoint.replace(/:\d+$/, ':' + port);
             profiles.push({ route: route.id, protocol, endpoint: address, link: protocol + '://preview@' + address + '#' + route.id });
           }
-          return profiles.map(profile => ({ ...profile, link: profile.link.split('#')[0] + '#' + encodeURIComponent(subscriptionAppearance.name(appearance.format, appearanceExample(route, profile.protocol))) }));
+          return profiles.map(profile => ({ ...profile, link: profile.link.split('#')[0] + '#' + encodeURIComponent(subscriptionAppearance.name(appearance, appearanceExample(route, profile.protocol))) }));
         }));
     }
     if (/^users\/[^/]+\/link\//.test(path)) return reply(profile(path.split('/').at(-1)));
