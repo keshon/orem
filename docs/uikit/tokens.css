@@ -1,7 +1,7 @@
 /* Big M UI — tokens.css
    Design tokens: colour, shadow and type for light and dark. Override --bm-accent (and friends) per project. */
 
-@import url("../../apps/internal/panel/web/styles/interaction.css?v=dialog-layout");
+@import url("../../apps/internal/panel/web/styles/interaction.css?v=readonly-fields");
 @import url("../../apps/internal/panel/web/styles/fonts.css?v=system-emoji");
 
 :root {

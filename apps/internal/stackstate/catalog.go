@@ -347,7 +347,7 @@ func validNodeCode(value string) bool {
 			visible = true
 			continue
 		}
-		if r != ' ' && r != '\u200d' && !unicode.Is(unicode.Sk, r) && !unicode.IsMark(r) {
+		if r != ' ' && r != '.' && r != '-' && r != '\u200d' && !unicode.Is(unicode.Sk, r) && !unicode.IsMark(r) {
 			return false
 		}
 	}

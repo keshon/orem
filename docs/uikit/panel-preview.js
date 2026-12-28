@@ -331,7 +331,7 @@
     if (path === 'setup/node-label') {
       if (!naming) {
         const key = inputData.id.startsWith('relay:') ? inputData.id.slice(0, inputData.id.lastIndexOf(':')) : inputData.id;
-        const code = inputData.code?.trim().toUpperCase() ?? '';
+        const code = inputData.code?.trim() ?? '';
         topology.nodeIDs ??= {};
         if (code && (!namingDemo.validCode(code) || Object.entries(topology.nodeIDs).some(([id, value]) => id !== key && value === code))) {
           return new Response('Use a unique route code of 1–12 characters, including emoji.', { status: 400 });
@@ -342,7 +342,7 @@
       }
       const node = namingDemo.nodeID(inputData.id);
       if (!node) return new Response('Unknown node.', { status: 400 });
-      const code = inputData.code?.trim().toUpperCase() ?? codes[node];
+      const code = inputData.code?.trim() ?? codes[node];
       if (code && (!namingDemo.validCode(code) || Object.entries(codes).some(([id, value]) => id !== node && value === code))) {
         return new Response('Use a unique route code of 1–12 characters, including emoji.', { status: 400 });
       }

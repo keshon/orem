@@ -23,7 +23,7 @@ const namingDemo = (() => {
     'long-chain': { name: 'Eight relays', exit: 'archive', hops: [...chain, ...['north', 'east', 'west', 'south', 'remote'].map(id => [id, 18443])] },
   };
   function validCode(value) {
-    return value === value.trim() && [...value].length <= 12 && /^[\p{L}\p{Nd}\p{So}\p{Sk}\p{M}\u200d ]+$/u.test(value) && /[\p{L}\p{Nd}\p{So}]/u.test(value);
+    return value === value.trim() && [...value].length <= 12 && /^[\p{L}\p{Nd}\p{So}\p{Sk}\p{M}\u200d .-]+$/u.test(value) && /[\p{L}\p{Nd}\p{So}]/u.test(value);
   }
 
   function readCodes(source) {

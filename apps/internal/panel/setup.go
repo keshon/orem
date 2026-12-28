@@ -184,6 +184,8 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 		direct = &setupRoute{ID: r.ID, Hops: []string{}, ExitID: r.ExitID, Host: r.Host, Protocols: r.Protocols}
 		if nodeIDs["exit:"+r.ExitID] == "" {
 			nodeIDs["exit:"+r.ExitID] = nodeIDs["exit:local"]
+			// The copied alias must not look like a second server with the same code.
+			delete(nodeIDs, "exit:local")
 		}
 	}
 	return stackTopology{Direct: direct, Exit: catalog.Host, Relay: relay, Ingress: catalog.Ingress, Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: catalog.Names, Enrollment: p.enrollment, Revision: fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology()))), DisabledProtocols: catalog.Disabled.List()}, nil

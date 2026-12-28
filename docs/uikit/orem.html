@@ -2,15 +2,15 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="./route-names.js?v=emoji-route-codes" defer></script>
-<script src="./panel-preview.js?v=path-order-emoji" defer></script>
+<script src="./route-names.js?v=punctuated-route-codes" defer></script>
+<script src="./panel-preview.js?v=saved-node-metadata" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OREM</title>
 <link rel="icon" href="../../apps/internal/panel/web/orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=system-emoji">
+<link rel="stylesheet" href="../../apps/internal/panel/web/styles/panel.css?v=readonly-fields">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/dialogs.css?v=appearance-path-group">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=aligned-node-ports">
@@ -19,7 +19,7 @@
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=visible-node-actions" defer></script>
 <script src="../../apps/internal/panel/web/scripts/qrcode.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js" defer></script>
-<script src="../../apps/internal/panel/web/scripts/panel.js?v=emoji-route-codes" defer></script>
+<script src="../../apps/internal/panel/web/scripts/panel.js?v=saved-node-metadata" defer></script>
 <script src="../../apps/internal/panel/web/scripts/subscription-appearance.js?v=compact-preview" defer></script>
 </head>
 <body>
@@ -229,8 +229,8 @@
 </label>
 
 <div class="modal-pair"><label class="modal-field" for="node-edit-code">Route code
-        <input aria-describedby="node-edit-hint node-edit-error" autocapitalize="characters" autocomplete="off" id="node-edit-code" maxlength="24" placeholder="🇫🇮 FINLAND" spellcheck="false"/>
-<p class="node-edit-hint" id="node-edit-hint">Optional · 1–12 characters, including emoji</p></label><label class="modal-field">Node ID<input id="node-edit-registration" readonly=""/><span class="heading-note">Fixed at registration.</span></label></div></div>
+        <input aria-describedby="node-edit-hint node-edit-error" autocapitalize="off" autocomplete="off" id="node-edit-code" maxlength="24" placeholder="🇫🇮 FINLAND" spellcheck="false"/>
+<p class="node-edit-hint" id="node-edit-hint">Optional · 1–12 characters; emoji, spaces, dots and hyphens allowed</p></label><label class="modal-field">Node ID<input id="node-edit-registration" readonly=""/><span class="heading-note">Fixed at registration.</span></label></div></div>
 
 <p class="err" id="node-edit-error" role="alert"></p>
 </div><div class="dlg-foot modal-foot">

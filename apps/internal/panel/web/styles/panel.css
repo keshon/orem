@@ -1,4 +1,4 @@
-@import url("./interaction.css?v=dialog-layout");
+@import url("./interaction.css?v=readonly-fields");
 @import url("./fonts.css?v=system-emoji");
 
 :root {
@@ -428,7 +428,7 @@ dialog select:disabled { background-color: var(--subtle); color: var(--muted); c
 }
 #graph-node-code { margin-inline-start: auto; min-height: 22px; padding-inline: 7px; font-size: 11px; }
 #node-edit-dialog .node-edit-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 148px); }
-#node-edit-code { font-family: var(--mono); text-transform: uppercase; }
+#node-edit-code { font-family: var(--mono); }
 #node-edit-dialog :is(#node-edit-name, #node-edit-code)[aria-invalid="true"] { border-color: var(--danger); }
 #node-edit-dialog .node-edit-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; text-align: end; }
 #graph-node-connections:empty { display: none; }

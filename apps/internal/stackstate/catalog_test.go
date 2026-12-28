@@ -229,7 +229,7 @@ func TestEmojiNodeCodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"F", "🇫🇮", "🇫🇮 FINLAND", "🔥", "👩‍💻", "🏳️‍🌈", "ГЕРМАНИЯ"} {
+	for _, code := range []string{"F", "🇫🇮", "🇫🇮 FINLAND", "🔥", "👩‍💻", "🏳️‍🌈", "ГЕРМАНИЯ", "ger.exit-2", "GER-2", "GER.2"} {
 		next, err := catalog.Change(nil, "node-label", []string{"exit:local", "Exit", code})
 		if err != nil {
 			t.Fatalf("saving %q: %v", code, err)
@@ -251,6 +251,24 @@ func TestEmojiNodeCodes(t *testing.T) {
 		_, err = ParseCatalog("# node-id exit:local "+invalid+"\n", catalog.Host, "", catalog.Ingress)
 		if err == nil {
 			t.Errorf("parsed invalid code %q", invalid)
+		}
+	}
+}
+
+func TestMasterCodeAliasRename(t *testing.T) {
+	raw := "# master-exit master master.example.com\n# node-label exit:local Original name\n# node-id exit:local FIN\n"
+	catalog, err := ParseCatalog(raw, "master.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"exit:master", "exit:local"} {
+		next, err := catalog.Change(nil, "node-label", []string{id, "New name", "FIN"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated, err := ParseCatalog(next, catalog.Host, "", catalog.Ingress)
+		if err != nil || len(updated.NodeCodes) != 1 || updated.NodeCodes[0] != (NamedValue{"exit:master", "FIN"}) || len(updated.NodeLabels) != 1 || updated.NodeLabels[0] != (NamedValue{"exit:master", "New name"}) {
+			t.Fatalf("master alias split its name or code: %+v %+v %v", updated.NodeLabels, updated.NodeCodes, err)
 		}
 	}
 }

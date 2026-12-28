@@ -6,7 +6,7 @@ from pathlib import Path
 kit = Path(__file__).resolve().parent
 panel = kit.parent.parent / "apps" / "internal" / "panel" / "web"
 page = (panel / "index.html").read_text(encoding="utf-8")
-page = page.replace("<head>", '<head>\n<script src="./panel-preview.js?v=path-order-emoji" defer></script>', 1)
+page = page.replace("<head>", '<head>\n<script src="./panel-preview.js?v=saved-node-metadata" defer></script>', 1)
 def preview_asset(match):
     attribute, filename, query = match.groups()
     if filename == "panel-preview.js":
@@ -15,7 +15,7 @@ def preview_asset(match):
     return f'{attribute}="../../apps/internal/panel/web/{directory}{filename}{query or ""}"'
 
 page = re.sub(r'(src|href)="\./([^"?]+\.(?:css|js|svg))(\?[^\"]*)?"', preview_asset, page)
-page = page.replace('<script src="./panel-preview.js', '<script src="./route-names.js?v=emoji-route-codes" defer></script>\n<script src="./panel-preview.js', 1)
+page = page.replace('<script src="./panel-preview.js', '<script src="./route-names.js?v=punctuated-route-codes" defer></script>\n<script src="./panel-preview.js', 1)
 missing = (panel / "not-found.html").read_text(encoding="utf-8").split("<body>", 1)[1].split("</body>", 1)[0]
 missing = missing.replace("__PANEL_ROOT__", "./orem.html")
 page = page.replace("</body>", '<template id="preview-not-found">' + missing + '</template>\n</body>', 1)

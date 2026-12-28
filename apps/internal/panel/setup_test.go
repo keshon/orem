@@ -1,9 +1,32 @@
 package panel
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
+
+func TestMasterCodeAliasIsNotAnEditorDuplicate(t *testing.T) {
+	root := t.TempDir()
+	err := os.Mkdir(filepath.Join(root, ".state"), 0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(filepath.Join(root, ".env"), []byte("NAIVE_DOMAIN=proxy.example.com\n"), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(filepath.Join(root, ".state", "routes.conf"), []byte("# master-exit master proxy.example.com\n# node-id exit:local FIN\n"), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &panel{root: root}
+	topology, err := app.readTopology(t.Context())
+	if err != nil || len(topology.NodeIDs) != 1 || topology.NodeIDs["exit:master"] != "FIN" {
+		t.Fatalf("master code alias is exposed as a second node: %+v %v", topology.NodeIDs, err)
+	}
+}
 
 func TestSetupNodesPreserveRouteEndpointsAndUnattachedRegistration(t *testing.T) {
 	topology := stackTopology{

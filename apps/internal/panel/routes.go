@@ -292,9 +292,9 @@ func (p *panel) renameNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Enter a valid node name.", http.StatusBadRequest)
 		return
 	}
-	args := []string{"route", "node-label", input.ID}
+	args := []string{"route", "node-label", input.ID, label}
 	if input.Code != nil {
-		args = append(args, strings.ToUpper(strings.TrimSpace(*input.Code)))
+		args = append(args, strings.TrimSpace(*input.Code))
 	}
 	p.writeRoute(w, args)
 }

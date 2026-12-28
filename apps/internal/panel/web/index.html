@@ -7,7 +7,7 @@
 <link rel="icon" href="./orem.svg" type="image/svg+xml">
 
 
-<link rel="stylesheet" href="./panel.css?v=system-emoji">
+<link rel="stylesheet" href="./panel.css?v=readonly-fields">
 <link rel="stylesheet" href="./grouped-dropdown.css">
 <link rel="stylesheet" href="./dialogs.css?v=appearance-path-group">
 <link rel="stylesheet" href="./topology.css?v=aligned-node-ports">
@@ -16,7 +16,7 @@
 <script src="./topology.js?v=visible-node-actions" defer></script>
 <script src="./qrcode.js" defer></script>
 <script src="./grouped-dropdown.js" defer></script>
-<script src="./panel.js?v=emoji-route-codes" defer></script>
+<script src="./panel.js?v=saved-node-metadata" defer></script>
 <script src="./subscription-appearance.js?v=compact-preview" defer></script>
 </head>
 <body>
@@ -226,8 +226,8 @@
 </label>
 
 <div class="modal-pair"><label class="modal-field" for="node-edit-code">Route code
-        <input aria-describedby="node-edit-hint node-edit-error" autocapitalize="characters" autocomplete="off" id="node-edit-code" maxlength="24" placeholder="🇫🇮 FINLAND" spellcheck="false"/>
-<p class="node-edit-hint" id="node-edit-hint">Optional · 1–12 characters, including emoji</p></label><label class="modal-field">Node ID<input id="node-edit-registration" readonly=""/><span class="heading-note">Fixed at registration.</span></label></div></div>
+        <input aria-describedby="node-edit-hint node-edit-error" autocapitalize="off" autocomplete="off" id="node-edit-code" maxlength="24" placeholder="🇫🇮 FINLAND" spellcheck="false"/>
+<p class="node-edit-hint" id="node-edit-hint">Optional · 1–12 characters; emoji, spaces, dots and hyphens allowed</p></label><label class="modal-field">Node ID<input id="node-edit-registration" readonly=""/><span class="heading-note">Fixed at registration.</span></label></div></div>
 
 <p class="err" id="node-edit-error" role="alert"></p>
 </div><div class="dlg-foot modal-foot">

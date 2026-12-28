@@ -261,6 +261,10 @@ func (c Catalog) changeNode(lines []string, id, label string, values []string) (
 		host, _, _ := strings.Cut(strings.TrimPrefix(id, "relay:"), ":")
 		codeKey = "relay:" + host
 	}
+	master := c.Master.ID != "" && (id == "exit:local" || id == "exit:"+c.Master.ExitID)
+	if master {
+		codeKey = "exit:" + c.Master.ExitID
+	}
 	if len(values) == 1 && values[0] != "" && !validNodeCode(values[0]) {
 		return "", errors.New("invalid route code")
 	}
@@ -268,8 +272,9 @@ func (c Catalog) changeNode(lines []string, id, label string, values []string) (
 	for _, line := range lines {
 		fields := strings.Fields(line)
 		if len(fields) >= 3 && fields[0] == "#" {
-			nameMatches := fields[2] == codeKey || strings.HasPrefix(codeKey, "relay:") && strings.HasPrefix(fields[2], codeKey+":")
-			if fields[1] == "node-label" && nameMatches || len(values) == 1 && fields[1] == "node-id" && fields[2] == codeKey {
+			codeMatches := fields[2] == codeKey || master && fields[2] == "exit:local"
+			nameMatches := codeMatches || strings.HasPrefix(codeKey, "relay:") && strings.HasPrefix(fields[2], codeKey+":")
+			if fields[1] == "node-label" && nameMatches || len(values) == 1 && fields[1] == "node-id" && codeMatches {
 				continue
 			}
 		}

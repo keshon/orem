@@ -14,6 +14,13 @@
   --interaction-selected-hover: color-mix(in srgb, var(--interaction-accent) 29%, transparent);
 }
 
+:is(input, textarea)[readonly]:not(:disabled) {
+  background: var(--subtle, var(--bm-subtle));
+  color: var(--muted, var(--bm-muted));
+  border-style: dashed;
+  cursor: default;
+}
+
 /* Shared scrollbars for dialogs and scrollable component regions. */
 :is(.bm-scroll, dialog) {
   --bm-scroll-thumb: color-mix(in srgb, var(--bm-muted, var(--muted)) 50%, var(--bm-surface, var(--surface)));

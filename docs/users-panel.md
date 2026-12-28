@@ -101,10 +101,12 @@ These labels refer to three different values:
 
 Register a server with its **Node ID**. In **Edit node**, change its display
 name or route code; the Node ID is read-only. Route codes accept 1–12 Unicode
-code points: letters, digits and emoji, with spaces between them, for example
+code points: letters, digits, emoji, spaces, dots and hyphens, for example
 `🇫🇮 FINLAND` or `🇩🇪`. A flag counts as two code points; joined emoji may use
 several. Codes must be unique. Control characters, bidirectional formatting
-and file/record delimiters are rejected. The technical Node ID remains unchanged.
+and file/record delimiters are rejected. A code must include a letter, digit
+or emoji. Letter case is preserved; surrounding spaces are trimmed.
+The technical Node ID remains unchanged.
 A relay uses one route code for all its listener
 ports at the same IP address.
 

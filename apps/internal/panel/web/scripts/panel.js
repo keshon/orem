@@ -815,7 +815,7 @@ const configuredRoutes = config => {
 
 const nodeEditDialog = $('#node-edit-dialog');
 function validRouteCode(value) {
-  return value === value.trim() && [...value].length <= 12 && /^[\p{L}\p{Nd}\p{So}\p{Sk}\p{M}\u200d ]+$/u.test(value) && /[\p{L}\p{Nd}\p{So}]/u.test(value);
+  return value === value.trim() && [...value].length <= 12 && /^[\p{L}\p{Nd}\p{So}\p{Sk}\p{M}\u200d .-]+$/u.test(value) && /[\p{L}\p{Nd}\p{So}]/u.test(value);
 }
 const nodeEditName = $('#node-edit-name');
 const nodeEditCode = $('#node-edit-code');
@@ -840,10 +840,10 @@ $('#node-edit-form').addEventListener('submit', async event => {
   event.preventDefault();
   const key = editedNode;
   const label = nodeEditName.value.trim();
-  const code = nodeEditCode.value.trim().toUpperCase();
+  const code = nodeEditCode.value.trim();
   const duplicate = code && Object.entries(setupConfig?.nodeIDs ?? {}).some(([id, value]) => id !== nodeCodeKey(key) && value === code);
   const error = !label ? 'Enter a node name.' : code && !validRouteCode(code)
-    ? 'Use 1–12 letters, digits or emoji, with spaces between them.' : duplicate ? 'This route code is already in use.' : '';
+    ? 'Use 1–12 letters, digits or emoji. Spaces, dots and hyphens are allowed.' : duplicate ? 'This route code is already in use.' : '';
   nodeEditName.removeAttribute('aria-invalid');
   nodeEditCode.removeAttribute('aria-invalid');
   nodeEditError.textContent = error;
