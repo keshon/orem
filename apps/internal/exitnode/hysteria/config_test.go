@@ -1,4 +1,4 @@
-package engines
+package hysteria
 
 import (
 	"net/netip"

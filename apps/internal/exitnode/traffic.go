@@ -45,7 +45,7 @@ func (m *Managed) sampleTraffic(ctx context.Context, ledger *telemetry.Ledger) {
 }
 
 func (m *Managed) collectTraffic(ctx context.Context, ledger *telemetry.Ledger) {
-	if err := m.engines.Collect(ctx, ledger); err != nil {
+	if err := m.hysteria.Collect(ctx, ledger); err != nil {
 		log.Printf("sample engine traffic: %v", err)
 	}
 	files, _ := filepath.Glob(filepath.Join(m.registration.StateDir, "exit", "traffic", "*.json"))

@@ -1,4 +1,4 @@
-package engines
+package hysteria
 
 import (
 	"context"
@@ -64,7 +64,7 @@ func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 	return errors.Join(failures...)
 }
 
-func (h *Hysteria) readTraffic(ctx context.Context) (map[string]uint64, error) {
+func (h *authenticator) readTraffic(ctx context.Context) (map[string]uint64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.ControlURL+"/traffic", nil)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,7 @@ package exitnode
 
 import (
 	"encoding/json"
+	"github.com/keshon/orem/apps/internal/exitnode/naive"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 		}
 	}
 	runtime := &Managed{registration: nodes.Registration{ExitHost: "exit.example.com"}, assets: dir}
-	err := runtime.writeConfigs(dir)
+	err := naive.WriteConfigs(dir, runtime.assets, runtime.registration, runtime.entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +122,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	runtime.registration.WebUpstream = "https://172.18.0.2:443"
 	for _, entry := range []ingress.Config{{}, {Bridge: "172.18.0.1"}} {
 		runtime.entry = entry
-		err = runtime.writeConfigs(dir)
+		err = naive.WriteConfigs(dir, runtime.assets, runtime.registration, runtime.entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +147,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 		validate(t)
 	}
 	runtime.registration.WebUpstream = "http://127.0.0.1:13000"
-	if err := runtime.writeConfigs(dir); err != nil {
+	if err := naive.WriteConfigs(dir, runtime.assets, runtime.registration, runtime.entry); err != nil {
 		t.Fatal(err)
 	}
 	caddy, err = os.ReadFile(filepath.Join(dir, "Caddyfile"))
@@ -163,7 +164,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	}
 	validate(t)
 	runtime.registration.TLSDir = filepath.Join(dir, "external-tls")
-	err = runtime.writeConfigs(dir)
+	err = naive.WriteConfigs(dir, runtime.assets, runtime.registration, runtime.entry)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package engines
+package hysteria
 
 import (
 	"bytes"
@@ -12,14 +12,14 @@ import (
 	"sync/atomic"
 )
 
-// Hysteria is the HTTP auth endpoint for an official Hysteria server.
-type Hysteria struct {
+// authenticator is the HTTP auth endpoint for an official Hysteria server.
+type authenticator struct {
 	ControlURL string
 	Secret     string
 	users      atomic.Pointer[map[[sha256.Size]byte]string]
 }
 
-func (h *Hysteria) Apply(ctx context.Context, users map[string]string) error {
+func (h *authenticator) Apply(ctx context.Context, users map[string]string) error {
 	byPassword := make(map[[sha256.Size]byte]string, len(users))
 	for login, password := range users {
 		digest := sha256.Sum256([]byte(password))
@@ -82,7 +82,7 @@ func (h *Hysteria) Apply(ctx context.Context, users map[string]string) error {
 	return nil
 }
 
-func (h *Hysteria) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *authenticator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || r.URL.Path != "/auth" {
 		http.NotFound(w, r)
 		return

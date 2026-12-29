@@ -1,4 +1,4 @@
-package engines
+package hysteria
 
 import (
 	"context"
@@ -38,7 +38,7 @@ type routeEngine struct {
 	dir              string
 	plan             nodepolicy.Engine
 	address          netip.Addr
-	hysteria         *Hysteria
+	hysteria         *authenticator
 	hysteriaProcess  *engineProcess
 	auth             *http.Server
 	authAddress      string
@@ -264,7 +264,7 @@ func (r *routeEngine) recover(ctx context.Context) error {
 			if err != nil {
 				return errors.Join(failures, err)
 			}
-			r.hysteria = &Hysteria{Secret: hex.EncodeToString(secret[:])}
+			r.hysteria = &authenticator{Secret: hex.EncodeToString(secret[:])}
 		}
 		authErr := r.recoverAuth()
 		failures = errors.Join(failures, authErr)

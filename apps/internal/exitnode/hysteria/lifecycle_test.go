@@ -1,4 +1,4 @@
-package engines
+package hysteria
 
 import (
 	"encoding/json"
