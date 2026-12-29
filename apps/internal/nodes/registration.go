@@ -89,7 +89,7 @@ func (r Registration) Validate() error {
 		if r.GatewayPort == 0 || !ValidHost(r.ExitHost) {
 			return errors.New("invalid managed exit hostname")
 		}
-		ports := []uint16{1080, 8081, 8082, 9444, 9445, 9446}
+		ports := []uint16{1080, 8081, 8082, 9444, 9446}
 		if r.Ingress == "traefik" {
 			ports = append(ports, 28480, 28443)
 		}
@@ -128,7 +128,7 @@ func (r Registration) ValidateWebUpstream() error {
 		return errors.New("use HTTPS or HTTP on 127.0.0.1 or [::1] with a port from 1024 to 65535")
 	}
 	switch port {
-	case 1080, 8081, 8082, 9444, 9445, 9446, 28480, 28443:
+	case 1080, 8081, 8082, 9444, 9446, 28480, 28443:
 		return errors.New("choose a website port outside OREM's reserved ports")
 	}
 	if port == uint64(r.GatewayPort) || r.FirstPort != 0 && port >= uint64(r.FirstPort) && port <= uint64(r.LastPort) {

@@ -1,10 +1,6 @@
 package controller
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -15,15 +11,14 @@ import (
 )
 
 type ProtocolPath struct {
-	Route       string                          `json:"route"`
-	Replaces    string                          `json:"replaces,omitempty"`
-	Exit        string                          `json:"exit"`
-	Nodes       []string                        `json:"nodes"`
-	Hops        []netip.AddrPort                `json:"hops"`
-	Forwards    map[string][]nodepolicy.Forward `json:"forwards"`
-	Engine      nodepolicy.Engine               `json:"engine"`
-	TCPUpstream netip.AddrPort                  `json:"-"`
-	Public      stackstate.ProtocolProfiles     `json:"public"`
+	Route    string                          `json:"route"`
+	Replaces string                          `json:"replaces,omitempty"`
+	Exit     string                          `json:"exit"`
+	Nodes    []string                        `json:"nodes"`
+	Hops     []netip.AddrPort                `json:"hops"`
+	Engine   nodepolicy.Engine               `json:"engine"`
+	Forwards map[string][]nodepolicy.Forward `json:"forwards"`
+	Public   stackstate.ProtocolProfiles     `json:"public"`
 }
 
 type ProtocolReservation struct {
@@ -43,13 +38,6 @@ type ProtocolNode struct {
 // ActiveEngine derives the current listeners without changing the saved reservation.
 func (p ProtocolPath) ActiveEngine(disabled stackstate.DisabledProtocols) nodepolicy.Engine {
 	engine := p.Engine
-	engine.LoopbackTCP = p.TCPUpstream.IsValid() && len(p.Hops) > 0
-	if !disabled.Enabled(stackstate.VLESS) {
-		engine.RealityPort = 0
-	}
-	if !disabled.Enabled(stackstate.Trojan) {
-		engine.TrojanPort = 0
-	}
 	if !disabled.Enabled(stackstate.Hysteria2) {
 		engine.HysteriaPort = 0
 	}
@@ -57,30 +45,10 @@ func (p ProtocolPath) ActiveEngine(disabled stackstate.DisabledProtocols) nodepo
 }
 
 func (p ProtocolPath) ActiveForwards(id string, disabled stackstate.DisabledProtocols) []nodepolicy.Forward {
-	plans := p.Forwards[id]
-	var active []nodepolicy.Forward
-	for _, plan := range plans {
-		protocol := stackstate.Trojan
-		if plan.UDP {
-			protocol = stackstate.Hysteria2
-		} else if slices.ContainsFunc(plans, func(other nodepolicy.Forward) bool { return other.UDP && other.Bind == plan.Bind }) {
-			protocol = stackstate.VLESS
-		}
-		if p.TCPUpstream.IsValid() && !plan.UDP {
-			if len(p.Nodes) == 0 || id != p.Nodes[0] {
-				continue
-			}
-			plan.Target = p.TCPUpstream
-			plan.Service = nodepolicy.StreamTrojan
-			if protocol == stackstate.VLESS {
-				plan.Service = nodepolicy.StreamReality
-			}
-		}
-		if disabled.Enabled(protocol) {
-			active = append(active, plan)
-		}
+	if !disabled.Enabled(stackstate.Hysteria2) {
+		return nil
 	}
-	return active
+	return p.Forwards[id]
 }
 
 // PlanProtocols derives a route's engine and TCP/UDP listeners from the reserved ports and node capabilities.
@@ -123,8 +91,6 @@ func PlanProtocols(reservation ProtocolReservation, capabilities map[string]Prot
 			}
 		}
 		if ports := used[path.Exit]; ports != nil {
-			ports[path.Engine.RealityPort] = true
-			ports[path.Engine.TrojanPort] = true
 			ports[path.Engine.HysteriaPort] = true
 		}
 		for id, forwards := range path.Forwards {
@@ -149,31 +115,19 @@ func PlanProtocols(reservation ProtocolReservation, capabilities map[string]Prot
 				return port, nil
 			}
 		}
-		return 0, fmt.Errorf("node %s requires two additional free listener ports", id)
+		return 0, fmt.Errorf("node %s requires one additional free UDP port", id)
 	}
-	reality, err := pick(exit, 30000, 30999)
+
+	port, err := pick(exit, 30000, 30999)
 	if err != nil {
 		return ProtocolPath{}, err
 	}
-	trojan, err := pick(exit, 30000, 30999)
-	if err != nil {
-		return ProtocolPath{}, err
-	}
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return ProtocolPath{}, err
-	}
-	var short [8]byte
-	if _, err = rand.Read(short[:]); err != nil {
-		return ProtocolPath{}, err
-	}
-	path := ProtocolPath{Route: route, Replaces: reservation.Replaces, Exit: exit, Nodes: slices.Clone(nodes), Hops: slices.Clone(hops), Forwards: make(map[string][]nodepolicy.Forward), Engine: nodepolicy.Engine{Route: route, CredentialRoute: reservation.StableID, RealityPort: reality, TrojanPort: trojan, HysteriaPort: reality, RealityPrivate: base64.RawURLEncoding.EncodeToString(key.Bytes()), ShortID: hex.EncodeToString(short[:])}}
+	path := ProtocolPath{Route: route, Replaces: reservation.Replaces, Exit: exit, Nodes: slices.Clone(nodes), Hops: slices.Clone(hops), Forwards: make(map[string][]nodepolicy.Forward), Engine: nodepolicy.Engine{Route: route, CredentialRoute: reservation.StableID, HysteriaPort: port}}
 	if len(hops) == 0 {
 		path.Engine.Bind = exitRecord.Address
-		path.Public = stackstate.ProtocolProfiles{RealityPort: reality, TrojanPort: trojan, HysteriaPort: reality, RealityPublic: base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), ShortID: path.Engine.ShortID}
+		path.Public.HysteriaPort = port
 	}
-	nextReality := netip.AddrPortFrom(exitRecord.PrivateAddress, reality)
-	nextTrojan := netip.AddrPortFrom(exitRecord.PrivateAddress, trojan)
+	next := netip.AddrPortFrom(exitRecord.PrivateAddress, port)
 	for i := len(hops) - 1; i >= 0; i-- {
 		id := nodes[i]
 		record := capabilities[id]
@@ -185,19 +139,15 @@ func PlanProtocols(reservation ProtocolReservation, capabilities map[string]Prot
 		if err != nil {
 			return ProtocolPath{}, err
 		}
-		tp, err := pick(id, first, last)
-		if err != nil {
-			return ProtocolPath{}, err
-		}
 		bind := record.PrivateAddress
 		if i == 0 {
 			bind = hops[0].Addr()
 		}
-		rb, tb := netip.AddrPortFrom(bind, rp), netip.AddrPortFrom(bind, tp)
-		path.Forwards[id] = []nodepolicy.Forward{{Route: route, Bind: rb, Target: nextReality}, {Route: route, Bind: tb, Target: nextTrojan}, {Route: route, Bind: rb, Target: nextReality, UDP: true}}
-		nextReality, nextTrojan = rb, tb
+		listener := netip.AddrPortFrom(bind, rp)
+		path.Forwards[id] = []nodepolicy.Forward{{Route: route, Bind: listener, Target: next, UDP: true}}
+		next = listener
 		if i == 0 {
-			path.Public = stackstate.ProtocolProfiles{RealityPort: rp, TrojanPort: tp, HysteriaPort: rp, RealityPublic: base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), ShortID: path.Engine.ShortID}
+			path.Public.HysteriaPort = rp
 		}
 	}
 	return path, nil

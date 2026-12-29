@@ -14,7 +14,7 @@ import (
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
-var exitAssets = []string{"connect.caddy", "egress.json", "orem-auth", "orem-caddy", "orem-hysteria", "orem-uot", "orem-xray"}
+var exitAssets = []string{"connect.caddy", "egress.json", "orem-auth", "orem-caddy", "orem-hysteria", "orem-uot"}
 
 type releaseChange struct {
 	Previous string `json:"previous"`

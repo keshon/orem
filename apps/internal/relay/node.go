@@ -21,7 +21,7 @@ type nodeRuntime struct {
 	links       *links.Device
 	activeLinks *nodepolicy.LinkConfig
 	exit        ExitRuntime
-	forwards    map[forwardKey]*forwardSocket
+	forwards    map[netip.AddrPort]*forwardSocket
 }
 
 // ExitRuntime stages candidate engines and retires old engines at publication.
@@ -194,14 +194,7 @@ func (r *nodeRuntime) applyLinks(ctx context.Context, policy nodepolicy.Snapshot
 }
 
 func tcpResources(policy nodepolicy.Snapshot) nodepolicy.Snapshot {
-	policy.Forwards = append([]nodepolicy.Forward(nil), policy.Forwards...)
-	policy.Forwards = slices.DeleteFunc(policy.Forwards, func(plan nodepolicy.Forward) bool { return plan.UDP })
-	policy.Engines = append([]nodepolicy.Engine(nil), policy.Engines...)
-	for i := range policy.Engines {
-		if policy.Engines[i].LoopbackTCP {
-			policy.Engines[i].HysteriaPort = 0
-		}
-	}
-	policy.Engines = slices.DeleteFunc(policy.Engines, func(plan nodepolicy.Engine) bool { return !plan.Enabled() })
+	policy.Forwards = nil
+	policy.Engines = slices.DeleteFunc(slices.Clone(policy.Engines), func(e nodepolicy.Engine) bool { return !e.Bind.IsValid() })
 	return policy
 }

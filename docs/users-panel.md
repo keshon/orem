@@ -44,8 +44,7 @@ command. The dialog shows the applied policy when the agent connects. Closing
 the dialog leaves the registration intact.
 See [reusing a website on the exit hostname](decoy-site.md#reuse-the-sites-public-hostname-with-traefik).
 Use **Add → Add route** to choose an ordered set of relays and
-the destination exit. Select all protocols to publish Naive Proxy, VLESS with
-REALITY, Trojan and Hysteria 2 together. Setup checks the public profiles before
+the destination exit. Select **Enable Hysteria 2** to add a UDP profile alongside Naive Proxy. Setup checks the public profiles before
 adding the route to subscriptions. Use **Reconfigure path** to verify a
 replacement on spare ports while preserving the route ID and subscription URL.
 
@@ -61,8 +60,7 @@ as available. See [the upgrade instructions](exit-nodes.md#update-enrolled-nodes
 
 ### Global protocols
 
-Use the **Protocols** menu in the Setup toolbar to enable or disable REALITY,
-Trojan and Hysteria 2 across all managed protocol routes. NaiveProxy stays
+Use the **Hysteria 2** menu in the Setup toolbar to enable or disable UDP profiles across all managed protocol routes. NaiveProxy stays
 enabled. Disabling a protocol removes its public and transit listeners from
 signed node policies, hides its profiles from subscriptions and skips its
 health checks. Existing route reservations and credentials are reused when
@@ -76,8 +74,7 @@ disabled accounts do not block changes.
 Update the native agents before changing individual protocols. Setup lists
 nodes that have yet to acknowledge the requested policy. An offline node can
 continue using its previously applied configuration until it reconnects.
-Changing a REALITY or Trojan listener restarts the Xray process for that route;
-existing Xray connections may disconnect. Hysteria has its own process.
+Disabling Hysteria stops its process. Naive connections remain active.
 
 The following legacy controls apply to older Compose deployments. Use **Add entry** for a relay that forwards to the
 exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
@@ -117,7 +114,7 @@ ports at the same IP address.
 
 The graph uses node codes in hop order, with display names or addresses for
 nodes without a code. Subscription entries prepend the protocol, for example
-`Naive--B2B-HC-ARC` or `VLESS--B2B-HC-ARC`. Individual copied links retain their
+`Naive--B2B-HC-ARC` or `Hysteria2--B2B-HC-ARC`. Individual copied links retain their
 existing naming. Where chains differ only in ports, OREM adds the first
 distinguishing port. The full path remains available in the route drawer.
 Clearing a route code uses the node display name or address in paths through

@@ -66,9 +66,7 @@ func (m *Managed) prepare(ctx context.Context, address netip.Addr, policy nodepo
 		m.engines.Config = engines.Config{
 			Assets:      m.assets,
 			State:       m.registration.StateDir,
-			Host:        m.registration.ExitHost,
 			Certificate: m.certificate.Path(),
-			Fallback:    "127.0.0.1:9445",
 			WebFallback: "127.0.0.1:9446",
 		}
 	}
@@ -366,17 +364,12 @@ https://:9444, https://%s:9444 {
  }
  respond 404
 }
-https://:9445, https://%s:9445 {
- bind 127.0.0.1
- %s
- import cover_web
-}
 http://:9446 {
  bind 127.0.0.1
  import cover_web
 }
  %s
-`, options, web, publicPort, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
+`, options, web, publicPort, r.ExitHost, tlsConfig, r.ExitHost, tlsConfig, httpSite)
 	return nodepolicy.WritePrivate(filepath.Join(dir, "Caddyfile"), []byte(caddy))
 }
 
@@ -384,7 +377,7 @@ http://:9446 {
 func (m *Managed) ready(ctx context.Context, address netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9445", "127.0.0.1:9446", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(m.registration.GatewayPort)))}
+	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", m.entry.TLSAddress(), "127.0.0.1:9444", "127.0.0.1:9446", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(m.registration.GatewayPort)))}
 	if m.registration.PublicGateway.IsValid() {
 		endpoints = append(endpoints, netip.AddrPortFrom(m.registration.PublicGateway, m.registration.GatewayPort).String())
 	}

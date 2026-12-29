@@ -156,7 +156,7 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 				generations[fields[2]] = fields[3]
 				continue
 			case "protocols":
-				if len(fields) != 8 || (!validRouteID(fields[2]) && fields[2] != "direct") {
+				if (len(fields) != 8 && len(fields) != 4) || (!validRouteID(fields[2]) && fields[2] != "direct") {
 					return Catalog{}, errors.New("invalid route protocol metadata")
 				}
 				plan, err := ParseProtocolProfiles(strings.Join(fields[3:], " "))
@@ -314,13 +314,11 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 			return Catalog{}, errors.New("protocol metadata requires a managed exit route")
 		}
 		entry := c.Relays[index].Hops[0]
-		for _, port := range []uint16{plan.RealityPort, plan.TrojanPort} {
-			address := netip.AddrPortFrom(entry.Addr(), port)
-			if entryPorts[address] {
-				return Catalog{}, errors.New("protocol ingress overlaps a configured route entry")
-			}
-			entryPorts[address] = true
+		address := netip.AddrPortFrom(entry.Addr(), plan.HysteriaPort)
+		if entryPorts[address] {
+			return Catalog{}, errors.New("protocol ingress overlaps a configured route entry")
 		}
+		entryPorts[address] = true
 		c.Relays[index].Protocols = &plan
 	}
 	reserved := make(map[string]bool)

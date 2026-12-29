@@ -327,7 +327,7 @@ func preserveRegistration(path string, data []byte, registration nodes.Registrat
 }
 
 func checkExitPorts(gateway uint16, entry ingress.Config) error {
-	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:9444", "127.0.0.1:9445", "127.0.0.1:9446", ":" + strconv.Itoa(int(gateway))}
+	endpoints := []string{"127.0.0.1:8081", "127.0.0.1:8082", "127.0.0.1:1080", "127.0.0.1:9444", "127.0.0.1:9446", ":" + strconv.Itoa(int(gateway))}
 	if entry.Bridge == "" {
 		endpoints = append(endpoints, ":80", ":443")
 	} else {

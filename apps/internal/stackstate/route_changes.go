@@ -77,14 +77,19 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		if len(args) != 1 {
 			return "", errors.New("expected disabled protocols")
 		}
-		if _, err := ParseDisabledProtocols(args[0]); err != nil {
+		disabled, err := ParseDisabledProtocols(args[0])
+		if err != nil {
 			return "", err
 		}
 		lines = slices.DeleteFunc(lines, func(line string) bool {
 			fields := strings.Fields(line)
 			return len(fields) >= 2 && fields[0] == "#" && fields[1] == "disabled-protocols"
 		})
-		return c.candidate(append(lines, "# disabled-protocols "+args[0]))
+		value := "vless,trojan"
+		if !disabled.Enabled(Hysteria2) {
+			value += ",hysteria2"
+		}
+		return c.candidate(append(lines, "# disabled-protocols "+value))
 	}
 	if action == "plan-reconnect" || action == "commit-reconnect" {
 		return c.reconnect(lines, args)
@@ -117,14 +122,14 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	}
 	existing, exists := c.Route(id)
 	if action == "replace-protocols" {
-		if !exists || len(existing.Hops) == 0 || len(values) < 9 || !nodeID.MatchString(values[0]) || !validRouteID(values[1]) || values[1] == existing.ListenerID() {
+		if !exists || len(existing.Hops) == 0 || len(values) < 5 || !nodeID.MatchString(values[0]) || !validRouteID(values[1]) || values[1] == existing.ListenerID() {
 			return "", errors.New("invalid replacement route")
 		}
 		revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))
 		if revision != values[2] {
 			return "", errors.New("Setup changed. Review the replacement path again.")
 		}
-		plan, err := ParseProtocolProfiles(strings.Join(values[3:8], " "))
+		plan, err := ParseProtocolProfiles(values[3])
 		if err != nil {
 			return "", err
 		}
@@ -133,11 +138,11 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 			members = "*"
 		}
 		lines = removeRouteLines(lines, id, true)
-		lines = append(lines, "# relay-exit "+id+" "+values[0]+" @"+members+" "+strings.Join(values[8:], " "), "# protocols "+id+" "+plan.String(), "# generation "+id+" "+values[1])
+		lines = append(lines, "# relay-exit "+id+" "+values[0]+" @"+members+" "+strings.Join(values[4:], " "), "# protocols "+id+" "+plan.String(), "# generation "+id+" "+values[1])
 		return c.candidate(lines)
 	}
 	if action == "adopt-master" {
-		if id != "direct" || c.Master.ID != "" || len(values) != 8 || !nodeID.MatchString(values[0]) || values[1] != c.Host {
+		if id != "direct" || c.Master.ID != "" || len(values) != 4 || !nodeID.MatchString(values[0]) || values[1] != c.Host {
 			return "", errors.New("invalid master exit adoption")
 		}
 		revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))
@@ -174,15 +179,15 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	node := ""
 	var protocolMetadata string
 	if action == "create-to-protocols" {
-		if len(values) < 7 {
+		if len(values) < 3 {
 			return "", errors.New("missing verified protocol details")
 		}
-		plan, err := ParseProtocolProfiles(strings.Join(values[1:6], " "))
+		plan, err := ParseProtocolProfiles(values[1])
 		if err != nil {
 			return "", err
 		}
 		protocolMetadata = "# protocols " + id + " " + plan.String()
-		values = append([]string{values[0]}, values[6:]...)
+		values = append([]string{values[0]}, values[2:]...)
 		action = "create-to"
 	}
 	if action == "create-to" {

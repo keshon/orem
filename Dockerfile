@@ -46,7 +46,6 @@ ARG OREM_VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${OREM_VERSION}" -o /orem-node ./cmd/node
 
 FROM ghcr.io/sagernet/sing-box:v1.14.5 AS uot-binary
-FROM ghcr.io/xtls/xray-core:26.11.9 AS xray-binary
 FROM tobyxdd/hysteria:v2.14.0 AS hysteria-binary
 
 FROM alpine:3.24 AS route-relay
@@ -56,7 +55,6 @@ COPY --from=node-builder /orem-node /usr/local/bin/route-relay
 COPY --from=builder /usr/bin/caddy /usr/local/share/orem/orem-caddy
 COPY --from=auth-builder /naive-auth /usr/local/share/orem/orem-auth
 COPY --from=uot-binary /usr/local/bin/sing-box /usr/local/share/orem/orem-uot
-COPY --from=xray-binary /usr/local/bin/xray /usr/local/share/orem/orem-xray
 COPY --from=hysteria-binary /usr/local/bin/hysteria /usr/local/share/orem/orem-hysteria
 COPY deploy/exit/caddy/connect.caddy deploy/exit/managed/egress.json /usr/local/share/orem/
 COPY LICENSE README.md /usr/local/share/licenses/orem/

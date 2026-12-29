@@ -17,8 +17,8 @@ The public hostname remains HTTPS. For loopback origins the app receives
 the public hostname and the forwarded HTTPS scheme. Avoid pointing the
 origin at the public ingress or an endpoint that forwards back into OREM.
 
-The public Caddy listener and REALITY fallback serve that origin. Trojan and
-Hysteria 2 use the same site through a loopback-only HTTP listener at
+The public Caddy listener serves that origin.
+Hysteria 2 uses the same site through a loopback-only HTTP listener at
 `127.0.0.1:9446`. The fallback listeners reject CONNECT and OREM management
 paths. Existing relay listeners pass traffic transparently to the exit.
 
@@ -30,9 +30,8 @@ the agent [release](exit-nodes.md#update-enrolled-nodes). Use the same registrat
 If the site becomes unavailable, restore the previous registration and restart
 the service.
 
-Verify the public website and ordinary HTTPS requests on the REALITY and Trojan
-ports. An HTTP/3-capable client can verify the Hysteria masquerade. Verify that
-the same fallback ports reject proxy CONNECT and private management paths.
+Verify the public website over HTTPS. An HTTP/3-capable client can verify the Hysteria masquerade. Verify that
+the fallback rejects proxy CONNECT and private management paths.
 
 ### Reuse the site's public hostname with Traefik
 

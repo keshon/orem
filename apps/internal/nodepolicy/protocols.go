@@ -7,13 +7,9 @@ const TCPPeerCapability = "tcp-peer-filter-v1"
 
 type StreamService uint8
 
-const (
-	StreamNaive StreamService = iota + 1
-	StreamReality
-	StreamTrojan
-)
+const StreamNaive StreamService = 1
 
-func (s StreamService) Valid() bool { return s >= StreamNaive && s <= StreamTrojan }
+func (s StreamService) Valid() bool { return s == StreamNaive }
 
 // Forward identifies one opaque protocol listener and its adjacent private peer.
 type Forward struct {
@@ -28,15 +24,13 @@ type Forward struct {
 type Engine struct {
 	Route string     `json:"route"`
 	Bind  netip.Addr `json:"bind,omitempty"`
-	// LoopbackTCP changes only TCP inbounds; Hysteria keeps the route bind.
-	LoopbackTCP     bool   `json:"streamTCP,omitempty"`
+
 	CredentialRoute string `json:"credentialRoute,omitempty"`
-	RealityPort     uint16 `json:"realityPort"`
-	TrojanPort      uint16 `json:"trojanPort"`
-	HysteriaPort    uint16 `json:"hysteriaPort"`
-	RealityPrivate  string `json:"realityPrivate"`
-	ShortID         string `json:"shortId"`
+	// Decode retired listeners to reject an incompatible active policy.
+	RealityPort  uint16 `json:"realityPort,omitempty"`
+	TrojanPort   uint16 `json:"trojanPort,omitempty"`
+	HysteriaPort uint16 `json:"hysteriaPort"`
 }
 
 // Enabled reports whether this plan owns any protocol listeners.
-func (e Engine) Enabled() bool { return e.RealityPort != 0 || e.TrojanPort != 0 || e.HysteriaPort != 0 }
+func (e Engine) Enabled() bool { return e.HysteriaPort != 0 }

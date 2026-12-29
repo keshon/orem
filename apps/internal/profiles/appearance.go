@@ -117,13 +117,8 @@ func NameExamples(c stackstate.Catalog) []NameExample {
 	var examples []NameExample
 	for _, route := range c.Routes() {
 		examples = append(examples, nameExample(c, route, stackstate.Naive))
-		if route.Protocols == nil {
-			continue
-		}
-		for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
-			if c.Disabled.Enabled(protocol) {
-				examples = append(examples, nameExample(c, route, protocol))
-			}
+		if route.Protocols != nil && c.Disabled.Enabled(stackstate.Hysteria2) {
+			examples = append(examples, nameExample(c, route, stackstate.Hysteria2))
 		}
 	}
 	return examples
@@ -132,10 +127,6 @@ func NameExamples(c stackstate.Catalog) []NameExample {
 func nameExample(c stackstate.Catalog, route stackstate.Route, protocol stackstate.Protocol) NameExample {
 	name := "Naive"
 	switch protocol {
-	case stackstate.VLESS:
-		name = "VLESS"
-	case stackstate.Trojan:
-		name = "Trojan"
 	case stackstate.Hysteria2:
 		name = "Hysteria2"
 	}

@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"reflect"
+
 	"slices"
 	"testing"
 
@@ -84,7 +84,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	hops := []netip.AddrPort{netip.MustParseAddrPort("192.0.2.10:31000"), netip.MustParseAddrPort("192.0.2.20:31000")}
-	path := controller.ProtocolPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000, RealityPrivate: "unchanged", ShortID: "unchanged"}, Public: stackstate.ProtocolProfiles{RealityPort: 31001, TrojanPort: 31002, HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
+	path := controller.ProtocolPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, Public: stackstate.ProtocolProfiles{HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
 	for i, id := range ids[:2] {
 		bind := netip.MustParseAddr(private[i])
 		if i == 0 {
@@ -110,15 +110,12 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	got := paths["path"]
-	if got.Public != path.Public || got.Engine != path.Engine || !reflect.DeepEqual(got.Forwards, path.Forwards) || got.TCPUpstream != hops[1] {
+	if got.Public != path.Public || got.Engine.CredentialRoute != "stable" || got.Engine.HysteriaPort != 30000 || got.Engine.RealityPort != 0 || got.Engine.TrojanPort != 0 {
 		t.Fatal("migration changed client parameters, credentials or reserved ports")
-	}
-	if !got.ActiveEngine(stackstate.DisabledProtocols(0)).LoopbackTCP {
-		t.Fatal("TCP engines still require WireGuard binds")
 	}
 	entry := got.ActiveForwards("entry", stackstate.DisabledProtocols(0))
 	middle := got.ActiveForwards("middle", stackstate.DisabledProtocols(0))
-	if len(entry) != 3 || entry[0].Service != nodepolicy.StreamReality || entry[1].Service != nodepolicy.StreamTrojan || entry[0].Target != hops[1] || len(middle) != 1 || !middle[0].UDP {
+	if len(entry) != 1 || entry[0] != path.Forwards["entry"][2] || len(middle) != 1 || middle[0] != path.Forwards["middle"][2] {
 		t.Fatal("TCP and UDP plans are not independent")
 	}
 	config := &nodepolicy.RelayConfig{Route: "middle", Address: public[1], Listener: &nodepolicy.RelayListenerPlan{Route: "path", Port: 31000, Bind: private[1], ForwardTo: private[2] + ":17442", Identity: nodepolicy.RelayIdentityPlan{ID: "same-generation"}}}
@@ -182,10 +179,6 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err := nodepolicy.WritePrivate(p.registration("entry"), entryRaw); err != nil {
 		t.Fatal(err)
 	}
-	pendingPaths, err := p.protocolPaths()
-	if err != nil || pendingPaths["path"].TCPUpstream.IsValid() {
-		t.Fatal("entry was migrated before authenticated preflight", err)
-	}
 	pendingRelay, err := p.mtlsRelayPlan("middle", config)
 	if err != nil || pendingRelay.Listeners[0].LegacyForwardTo != config.Listener.ForwardTo {
 		t.Fatal("old transit downstream lost before entry acknowledgement", err)
@@ -218,9 +211,5 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	err = nodepolicy.WritePrivate(p.registration("middle"), raw)
 	if err != nil {
 		t.Fatal(err)
-	}
-	paths, err = p.protocolPaths()
-	if err != nil || paths["path"].TCPUpstream.IsValid() {
-		t.Fatal("switched a path before all agents support the stream protocol")
 	}
 }

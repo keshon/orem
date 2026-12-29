@@ -517,8 +517,6 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const canEnableProtocols = !route.hops.length && !route.protocols && graph.nodes.get(route.ordered.at(-1))?.status?.protocols && route.exitId !== 'local';
     const entryAddress = route.hops[0] ?? route.host + ':443';
     const activeProtocols = route.protocols ? [
-      ['vless', 'REALITY', route.protocols.realityPort],
-      ['trojan', 'Trojan', route.protocols.trojanPort],
       ['hysteria2', 'Hysteria 2', route.protocols.hysteriaPort],
     ].filter(([protocol]) => !route.disabledProtocols?.includes(protocol)) : [];
     const count = route.hops.length;
@@ -531,13 +529,13 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
           <div class="node-actions-list">
             ${canEdit ? `<button type="button" data-route-edit="${escape(route.id)}">${icon('edit')}Edit route</button>` : ''}
             ${route.hops.length ? `<button type="button" data-route-reconfigure="${escape(route.id)}">Reconfigure path</button>` : ''}
-            ${canEnableProtocols ? `<button type="button" data-route-protocols="${escape(route.id)}">Enable all protocols</button>` : ''}
+            ${canEnableProtocols ? `<button type="button" data-route-protocols="${escape(route.id)}">Enable Hysteria 2</button>` : ''}
             ${route.hops.length && route.id !== 'relay' ? `<button type="button" data-route-remove="${escape(route.id)}">${icon('trash')}Remove route</button>` : ''}
           </div>
         </details>
       </div>
       <details class="route-chain" name="graph-route-chains" data-path-route="${escape(route.id)}"${expandedRoute === route.id ? ' open' : ''}>
-        <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span>${route.protocols ? `<span>${activeProtocols.length + 1} protocols</span>` : ''}</summary>
+        <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span>${route.protocols ? `<span>${activeProtocols.length ? "2 protocols" : "1 protocol"}</span>` : ''}</summary>
         <ol aria-label="Full hop order">${hops.join('')}</ol>
           ${route.protocols ? `<div class="route-protocols"><span>NaiveProxy</span>${activeProtocols.map(([, label, port]) => `<span>${label} · ${escape(display.endpoint(entryAddress.replace(/:\d+$/, ':' + port)))}</span>`).join('')}</div>` : ''}
       </details>

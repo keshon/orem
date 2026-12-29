@@ -24,7 +24,7 @@ func TestSubscriptionTransition(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	next, err := stackstate.ParseDisabledProtocols("vless,trojan")
+	next, err := stackstate.ParseDisabledProtocols("hysteria2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,8 +32,8 @@ func TestSubscriptionTransition(t *testing.T) {
 		hidden string
 		want   []string
 	}{
-		{`["naive+https","hysteria2"]`, []string{"alice"}},
-		{`["naive+https"]`, nil},
+		{`["naive+https","hysteria2"]`, nil},
+		{`["naive+https"]`, []string{"alice"}},
 		{`["hysteria2"]`, nil},
 		{`["naive+https","vless","trojan","hysteria2"]`, nil},
 	} {

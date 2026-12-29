@@ -317,13 +317,13 @@ func (p *panel) saveProtocolSwitches(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&input)
-	if err != nil || input.Disabled == nil || len(input.Disabled) > 3 || decoder.Decode(new(any)) != io.EOF {
+	if err != nil || input.Disabled == nil || len(input.Disabled) > 1 || decoder.Decode(new(any)) != io.EOF {
 		http.Error(w, "Invalid protocol settings.", http.StatusBadRequest)
 		return
 	}
 	value := strings.Join(input.Disabled, ",")
 	for _, protocol := range input.Disabled {
-		if protocol != string(stackstate.VLESS) && protocol != string(stackstate.Trojan) && protocol != string(stackstate.Hysteria2) {
+		if protocol != string(stackstate.Hysteria2) {
 			http.Error(w, "Invalid protocol settings.", http.StatusBadRequest)
 			return
 		}

@@ -1476,7 +1476,7 @@ function reviewRoute() {
   $('#route-review').innerHTML = `<section class="review-route-path"><h3>${esc(label)}</h3>${replace ? `<p>Current path</p>${reviewPath(['Device', ...route.hops, nodeLabel(setupConfig, 'exit:' + route.exitId, route.host)], 'Current path')}<p>Replacement path</p>` : ''}${reviewPath(path, 'Full hop order')}</section>
        ${managedEntry
          ? `<p id="managed-listener-status" role="status">Prepare the port on the relay, then verify HTTPS and UDP before publishing.</p>
-            ${setupConfig.nodes.some(node => node.policy?.id === exitId && node.policy?.protocols && node.policy?.exitHost) && managedNodes.every(node => node.policy?.protocols) ? `<label class="modal-choice"><input type="checkbox" id="all-protocols" checked ${replace ? 'disabled' : ''}><div><strong>Enable REALITY, Trojan and Hysteria 2</strong><small>Two additional ports per relay.</small></div></label>` : ''}
+            ${setupConfig.nodes.some(node => node.policy?.id === exitId && node.policy?.protocols && node.policy?.exitHost) && managedNodes.every(node => node.policy?.protocols) ? `<label class="modal-choice"><input type="checkbox" id="all-protocols" checked ${replace ? 'disabled' : ''}><div><strong>Enable Hysteria 2</strong><small>One additional UDP port per relay.</small></div></label>` : ''}
             <button type="button" class="btn sm" id="discard-managed-listener" hidden>Discard prepared entry</button>`
          : `<section class="relay-commands"><h3>Deploy relays</h3>
              <p>Run the commands in the order shown, then save the route.</p>
@@ -1905,7 +1905,7 @@ $('#user-routes-form').addEventListener('submit', event => {
 });
 
 const shareDialog = $('#share-dialog');
-const shareProtocols = { 'naive+https': 'NaiveProxy', vless: 'VLESS REALITY', trojan: 'Trojan', hysteria2: 'Hysteria 2' };
+const shareProtocols = { 'naive+https': 'NaiveProxy', hysteria2: 'Hysteria 2' };
 
 const shareProfileDropdown = createGroupedDropdown($('#share-selectors'), value => {
   if (!shareSession) return;
@@ -2452,7 +2452,7 @@ upgradeDialog.addEventListener('close', () => { if (signedIn && setupConfig) voi
 loadPanel();
 
 function subscriptionChips(user) {
- return [['naive+https','Naive'],['vless','VLESS'],['trojan','Trojan'],['hysteria2','Hysteria 2']].map(([protocol,label]) => `<button type="button" class="protocol-chip" data-protocol="${protocol}" aria-label="${label} in subscription for ${esc(user.name)}" aria-pressed="${!(user.disabledSubscriptionProtocols ?? []).includes(protocol)}" ${busy ? 'disabled' : ''}>${label}</button>`).join('');
+ return [['naive+https','Naive'],['hysteria2','Hysteria 2']].map(([protocol,label]) => `<button type="button" class="protocol-chip" data-protocol="${protocol}" aria-label="${label} in subscription for ${esc(user.name)}" aria-pressed="${!(user.disabledSubscriptionProtocols ?? []).includes(protocol)}" ${busy ? 'disabled' : ''}>${label}</button>`).join('');
 }
 $('#rows').addEventListener('click',async event => {
  const button=event.target.closest('[data-protocol]');

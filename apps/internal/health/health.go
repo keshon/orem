@@ -83,21 +83,11 @@ func StartClient(ctx context.Context, ca, host string, entry netip.Addr, profile
 		tls.CertificatePath = ""
 	}
 	outbound := probeOutbound{Type: protocol, Server: entry.String(), TLS: tls}
-	switch protocol {
-	case stackstate.VLESS:
-		outbound.TLS.CertificatePath = ""
-		outbound.TLS.UTLS = &probeFingerprint{Enabled: true, Fingerprint: "chrome"}
-		outbound.TLS.Reality = &probeReality{Enabled: true, PublicKey: profiles.RealityPublic, ShortID: profiles.ShortID}
-		outbound.ServerPort = profiles.RealityPort
-		outbound.UUID = secret
-		outbound.Flow = "xtls-rprx-vision"
-	case stackstate.Trojan:
-		outbound.ServerPort = profiles.TrojanPort
-		outbound.Password = secret
-	case stackstate.Hysteria2:
-		outbound.ServerPort = profiles.HysteriaPort
-		outbound.Password = secret
+	if protocol != stackstate.Hysteria2 {
+		return netip.AddrPort{}, nil, errors.New("unsupported probe protocol")
 	}
+	outbound.ServerPort = profiles.HysteriaPort
+	outbound.Password = secret
 	config := probeClient{Log: map[string]string{"level": "warn"}, Inbounds: []probeInbound{{Type: "socks", Listen: "127.0.0.1", ListenPort: local.Port()}}, Outbounds: []probeOutbound{outbound}}
 	raw, err := json.Marshal(config)
 	if err != nil {
@@ -210,26 +200,13 @@ type probeOutbound struct {
 	Server     string              `json:"server"`
 	ServerPort uint16              `json:"server_port"`
 	TLS        probeTLS            `json:"tls"`
-	UUID       string              `json:"uuid,omitempty"`
-	Flow       string              `json:"flow,omitempty"`
 	Password   string              `json:"password,omitempty"`
 }
 type probeTLS struct {
-	Enabled         bool              `json:"enabled"`
-	ServerName      string            `json:"server_name"`
-	CertificatePath string            `json:"certificate_path,omitempty"`
-	PublicKeySHA256 []string          `json:"certificate_public_key_sha256,omitempty"`
-	UTLS            *probeFingerprint `json:"utls,omitempty"`
-	Reality         *probeReality     `json:"reality,omitempty"`
-}
-type probeFingerprint struct {
-	Enabled     bool   `json:"enabled"`
-	Fingerprint string `json:"fingerprint"`
-}
-type probeReality struct {
-	Enabled   bool   `json:"enabled"`
-	PublicKey string `json:"public_key"`
-	ShortID   string `json:"short_id"`
+	Enabled         bool     `json:"enabled"`
+	ServerName      string   `json:"server_name"`
+	CertificatePath string   `json:"certificate_path,omitempty"`
+	PublicKeySHA256 []string `json:"certificate_public_key_sha256,omitempty"`
 }
 
 // A proxy user must not be able to reach the exit's loopback control services.

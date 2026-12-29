@@ -153,7 +153,7 @@ func (p *panel) subscriptionProtocol(w http.ResponseWriter, r *http.Request) {
 		Protocol string
 		Enabled  bool
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&input) != nil || !slices.Contains([]string{"naive+https", "vless", "trojan", "hysteria2"}, input.Protocol) {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&input) != nil || !slices.Contains([]string{"naive+https", "hysteria2"}, input.Protocol) {
 		http.Error(w, "Invalid subscription protocol.", 400)
 		return
 	}
@@ -209,15 +209,7 @@ func (p *panel) emptySubscriptions(stack stackstate.Stack, next stackstate.Disab
 		}) {
 			continue
 		}
-		visible := func(disabled stackstate.DisabledProtocols) bool {
-			for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
-				if disabled.Enabled(protocol) && !slices.Contains(hidden, string(protocol)) {
-					return true
-				}
-			}
-			return false
-		}
-		if visible(stack.Catalog.Disabled) && !visible(next) {
+		if stack.Catalog.Disabled.Enabled(stackstate.Hysteria2) && !next.Enabled(stackstate.Hysteria2) && !slices.Contains(hidden, string(stackstate.Hysteria2)) {
 			affected = append(affected, account.Name)
 		}
 	}

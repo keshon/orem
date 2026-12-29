@@ -206,7 +206,7 @@ jobs:
           docker run --rm --network none --entrypoint sh tobyxdd/hysteria:v2.14.0 -c 'cat /usr/local/bin/hysteria' > "$scratch/hysteria"
           chmod +x "$scratch/hysteria"
           sudo python3 tests/wireguard_transport.py --node "$scratch/orem-node" --hysteria "$scratch/hysteria"
-      - name: Install fresh exit and test all four protocols through Setup
+      - name: Install fresh exit and test Naive and Hysteria 2 through Setup
         timeout-minutes: 15
         env:
           SCENARIO: ${{ matrix.scenario }}

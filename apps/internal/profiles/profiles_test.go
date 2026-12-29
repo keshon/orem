@@ -66,7 +66,7 @@ func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
 	}
 	a := stackstate.Account{Name: "alice", Login: "u1111111111111111", Password: strings.Repeat("a", 64), Token: strings.Repeat("b", 64), Status: "enabled", Routes: "via"}
 	original, err := Feed(catalog, []stackstate.Account{a}, a.Token)
-	if err != nil || len(original) != 4 {
+	if err != nil || len(original) != 2 {
 		t.Fatalf("initial feed: %d profiles, %v", len(original), err)
 	}
 	for _, test := range []struct {
@@ -74,9 +74,9 @@ func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
 		disabled string
 		want     []string
 	}{
-		{"all", "none", []string{"Naive--HCH-ABS-GER", "VLESS--HCH-ABS-GER", "Trojan--HCH-ABS-GER", "Hysteria2--HCH-ABS-GER"}},
+		{"all", "none", []string{"Naive--HCH-ABS-GER", "Hysteria2--HCH-ABS-GER"}},
 		{"without-xray", "vless,trojan", []string{"Naive--HCH-ABS-GER", "Hysteria2--HCH-ABS-GER"}},
-		{"partial", "trojan,hysteria2", []string{"Naive--HCH-ABS-GER", "VLESS--HCH-ABS-GER"}},
+		{"partial", "trojan,hysteria2", []string{"Naive--HCH-ABS-GER"}},
 		{"naive-only", "vless,trojan,hysteria2", []string{"Naive--HCH-ABS-GER"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -92,7 +92,7 @@ func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
 			if err != nil || len(feed) != len(test.want) {
 				t.Fatalf("feed has %d profiles, want %d: %v", len(feed), len(test.want), err)
 			}
-			if test.name == "without-xray" && (feed[0] != original[0] || feed[1] != original[3]) {
+			if test.name == "without-xray" && (feed[0] != original[0] || feed[1] != original[1]) {
 				t.Fatal("removing Xray changed a surviving profile")
 			}
 			manual, err := ForAccount(candidate, a, "via")
@@ -109,5 +109,37 @@ func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTransitionProtocolMetadataSurvivesRollback(t *testing.T) {
+	const record = "# protocols via 29443 29444 29445 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA 0011223344556677"
+	raw := "# disabled-protocols vless,trojan\n# exit-route archive remote archive.example.com u1111111111111111\n# relay-exit via remote 192.0.2.10:28443\n" + record + "\n"
+	catalog, err := stackstate.ParseCatalog(raw, "master.example.com", "", "bundled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := stackstate.Account{Name: "alice", Login: "u1111111111111111", Password: strings.Repeat("a", 64), Token: strings.Repeat("b", 64), Status: "enabled", Routes: "via"}
+	accounts := []stackstate.Account{a}
+	before, err := Feed(catalog, accounts, a.Token)
+	if err != nil || len(before) != 2 || !strings.Contains(before[1].Link, ":29445") {
+		t.Fatalf("transition feed: %v", err)
+	}
+	for _, disabled := range []string{"hysteria2", "none"} {
+		next, err := catalog.Change(accounts, "protocol-switches", []string{disabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(next, record) || !strings.Contains(next, "# disabled-protocols vless,trojan") {
+			t.Fatal("lost rollback metadata")
+		}
+		catalog, err = catalog.ParseCandidate(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := Feed(catalog, accounts, a.Token)
+	if err != nil || len(after) != 2 || before[0] != after[0] || before[1] != after[1] {
+		t.Fatalf("subscription changed: %v", err)
 	}
 }

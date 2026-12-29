@@ -14,7 +14,7 @@ func TestCredentialScopeAndRotation(t *testing.T) {
 		t.Fatal("deployed Naive credential changed")
 	}
 	used := map[string]bool{}
-	for _, protocol := range []Protocol{VLESS, Trojan, Hysteria2} {
+	for _, protocol := range []Protocol{Hysteria2} {
 		for _, route := range []Route{first, second} {
 			credential, err := account.CredentialFor(route, protocol)
 			if err != nil || used[credential.Secret] || credential.Secret == account.Password {
@@ -36,7 +36,7 @@ func TestCredentialScopeAndRotation(t *testing.T) {
 		}
 	}
 	account.Routes = "first"
-	if _, err = account.CredentialFor(second, Trojan); err == nil {
+	if _, err = account.CredentialFor(second, Hysteria2); err == nil {
 		t.Fatal("revoked route received engine credential")
 	}
 }

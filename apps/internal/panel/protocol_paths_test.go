@@ -21,7 +21,7 @@ func TestProtocolSwitchesPendingUntilAcknowledged(t *testing.T) {
 	dir := t.TempDir()
 	const node = "exit-b"
 	policy := &exitPolicies{dir: dir, registry: filepath.Join(dir, "users"), key: key, seen: map[string]time.Time{node: time.Now()}}
-	engine := nodepolicy.Engine{Route: "direct", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}
+	engine := nodepolicy.Engine{Route: "direct", HysteriaPort: 30000}
 	err = policy.saveProtocolPaths(map[string]controller.ProtocolPath{
 		"direct": {Route: "direct", Exit: node, Nodes: []string{node}, Engine: engine},
 	})
@@ -59,13 +59,13 @@ func TestProtocolSwitchesPendingUntilAcknowledged(t *testing.T) {
 	version := publish([]nodepolicy.Engine{engine})
 	register(version, version, false)
 	check(false, false)
-	err = os.WriteFile(filepath.Join(dir, "routes.conf"), []byte("# disabled-protocols trojan\n"), 0600)
+	err = os.WriteFile(filepath.Join(dir, "routes.conf"), []byte("# disabled-protocols hysteria2\n"), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(true, true)
 	_, engines, err := policy.protocolPolicy(node)
-	if err != nil || len(engines) != 1 || engines[0].TrojanPort != 0 {
+	if err != nil || len(engines) != 0 {
 		t.Fatal("controller did not remove the disabled port")
 	}
 	next := publish(engines)

@@ -17,36 +17,20 @@ import (
 )
 
 type forwardSocket struct {
-	tcp         net.Listener
-	udp         *net.UDPConn
-	cancel      context.CancelFunc
-	done        chan struct{}
-	target      atomic.Pointer[netip.AddrPort]
-	destination atomic.Pointer[tcpDestination]
-}
-
-type tcpDestination struct {
-	target  netip.AddrPort
-	service nodepolicy.StreamService
-	relay   *tcpRelay
-}
-
-type forwardKey struct {
-	bind netip.AddrPort
-	udp  bool
+	udp    *net.UDPConn
+	cancel context.CancelFunc
+	done   chan struct{}
+	target atomic.Pointer[netip.AddrPort]
 }
 
 type forwardStage struct {
-	sockets map[forwardKey]*forwardSocket
-	plans   map[forwardKey]nodepolicy.Forward
+	sockets map[netip.AddrPort]*forwardSocket
+	plans   map[netip.AddrPort]nodepolicy.Forward
 }
 
 func (s *forwardSocket) close() {
 	if s.cancel != nil {
 		s.cancel()
-	}
-	if s.tcp != nil {
-		s.tcp.Close()
 	}
 	if s.udp != nil {
 		s.udp.Close()
@@ -71,33 +55,19 @@ func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage,
 		}
 	}
 	plans := snapshot.Forwards
-	stage := forwardStage{sockets: make(map[forwardKey]*forwardSocket, len(plans)), plans: make(map[forwardKey]nodepolicy.Forward, len(plans))}
+	stage := forwardStage{sockets: make(map[netip.AddrPort]*forwardSocket, len(plans)), plans: make(map[netip.AddrPort]nodepolicy.Forward, len(plans))}
 	var failures error
 	for _, plan := range plans {
-		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || (!links.Pool.Contains(plan.Target.Addr()) && !plan.Service.Valid()) || plan.UDP && plan.Service != 0 || plan.Service != 0 && !plan.Service.Valid() || plan.Target.Port() == 0 || plan.Bind == plan.Target {
+		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !links.Pool.Contains(plan.Target.Addr()) || !plan.UDP || plan.Service != 0 || plan.Target.Port() == 0 || plan.Bind == plan.Target {
 			failures = errors.Join(failures, errors.New("invalid private protocol forwarding plan"))
 			continue
-		}
-		if plan.Service != 0 {
-			valid := false
-			if snapshot.Relay != nil {
-				for _, listener := range snapshot.Relay.ListenerPlans() {
-					if listener.Route == plan.Route && listener.ForwardTo == "" && listener.MTLS && listener.Identity.Gateway == plan.Target.String() {
-						valid = true
-					}
-				}
-			}
-			if !valid {
-				failures = errors.Join(failures, errors.New("stream forward has no matching authenticated entry"))
-				continue
-			}
 		}
 		bind, err := forwardBind(plan.Bind, snapshot)
 		if err != nil {
 			failures = errors.Join(failures, err)
 			continue
 		}
-		key := forwardKey{bind: bind, udp: plan.UDP}
+		key := bind
 		if stage.sockets[key] != nil {
 			failures = errors.Join(failures, errors.New("duplicate protocol listener bind"))
 			continue
@@ -108,11 +78,7 @@ func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage,
 			continue
 		}
 		socket := &forwardSocket{}
-		if plan.UDP {
-			socket.udp, err = net.ListenUDP("udp4", net.UDPAddrFromAddrPort(bind))
-		} else {
-			socket.tcp, err = net.Listen("tcp4", bind.String())
-		}
+		socket.udp, err = net.ListenUDP("udp4", net.UDPAddrFromAddrPort(bind))
 		if err != nil {
 			failures = errors.Join(failures, fmt.Errorf("route %s protocol listener %s: %w", plan.Route, plan.Bind, err))
 			continue
@@ -139,48 +105,19 @@ func (r *nodeRuntime) activateForwards(ctx context.Context, stage forwardStage) 
 	for key, socket := range stage.sockets {
 		plan := stage.plans[key]
 		socket.target.Store(&plan.Target)
-		destination := &tcpDestination{target: plan.Target, service: plan.Service}
-		if plan.Service != 0 {
-			entry := r.relay.entries.currentRoute(plan.Route)
-			if entry != nil && entry.path != nil && entry.path.upstream == plan.Target.String() {
-				target := new(atomic.Pointer[string])
-				target.Store(&entry.path.upstream)
-				destination.relay = &tcpRelay{route: plan.Route, upstream: target, tls: entry.path.tls, service: plan.Service}
-			}
-		}
-		socket.destination.Store(destination)
 		if r.forwards[key] != nil {
 			continue
 		}
 		socket.done = make(chan struct{})
-		if socket.udp != nil {
-			var runCtx context.Context
-			runCtx, socket.cancel = context.WithCancel(ctx)
-			go func() {
-				defer close(socket.done)
-				err := transport.ServeUDP(runCtx, socket.udp, transport.DatagramConfig{Upstream: &socket.target, MaxSessions: 256, IdleTimeout: 2 * time.Minute})
-				if err != nil && runCtx.Err() == nil {
-					log.Printf("route %s UDP forward: %v", plan.Route, err)
-				}
-			}()
-		} else {
-			go func() {
-				defer close(socket.done)
-				err := transport.ServeTCP(socket.tcp, r.relay.entries.slots, func(front net.Conn) {
-					destination := socket.destination.Load()
-					if destination.service != 0 {
-						if destination.relay != nil {
-							destination.relay.forward(front)
-						}
-						return
-					}
-					transport.ForwardTCP(front, destination.target.String(), connectTimeout)
-				})
-				if err != nil && !errors.Is(err, net.ErrClosed) {
-					log.Printf("route %s TCP forward: %v", plan.Route, err)
-				}
-			}()
-		}
+		var runCtx context.Context
+		runCtx, socket.cancel = context.WithCancel(ctx)
+		go func() {
+			defer close(socket.done)
+			err := transport.ServeUDP(runCtx, socket.udp, transport.DatagramConfig{Upstream: &socket.target, MaxSessions: 256, IdleTimeout: 2 * time.Minute})
+			if err != nil && runCtx.Err() == nil {
+				log.Printf("route %s UDP forward: %v", plan.Route, err)
+			}
+		}()
 	}
 	r.forwards = stage.sockets
 }

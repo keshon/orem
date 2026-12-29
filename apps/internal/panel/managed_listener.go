@@ -200,7 +200,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, exists := paths[draft.ID]; exists {
-			http.Error(w, "This route already reserves all four protocols. Retry with the same selection or discard it.", http.StatusConflict)
+			http.Error(w, "This route already reserves a Hysteria 2 port. Retry with the same selection or discard it.", http.StatusConflict)
 			return
 		}
 	}

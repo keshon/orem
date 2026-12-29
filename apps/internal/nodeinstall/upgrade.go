@@ -142,12 +142,9 @@ func releaseAssets(ctx context.Context, binary string, active nodepolicy.Snapsho
 				return nil, errors.New("wait for removal of additional TCP listeners before upgrading")
 			}
 		}
-		return slices.DeleteFunc(assets, func(name string) bool { return name == "orem-xray" }), nil
+		return assets, nil
 	}
-	if !slices.Contains(assets, "orem-xray") {
-		assets = append(assets, "orem-xray")
-	}
-	return assets, nil
+	return append(assets, "orem-xray"), nil
 }
 
 func extract(ctx context.Context, image, source, target string) error {

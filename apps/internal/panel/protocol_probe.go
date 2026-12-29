@@ -16,10 +16,7 @@ func (p *panel) verifyProtocolTraffic(ctx context.Context, host string, entry ne
 		return err
 	}
 	account := stackstate.Account{Login: probe.login, Password: probe.password, Routes: route, Status: "enabled"}
-	for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
-		if !disabled.Enabled(protocol) {
-			continue
-		}
+	if protocol := stackstate.Hysteria2; disabled.Enabled(protocol) {
 		credential, err := account.CredentialFor(stackstate.Route{ID: route}, protocol)
 		if err != nil {
 			return err

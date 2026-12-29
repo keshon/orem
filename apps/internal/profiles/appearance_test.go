@@ -56,9 +56,7 @@ func TestAppearancePreservesEveryConnectionField(t *testing.T) {
 	}
 	for filename, expected := range map[string]string{
 		"share-link-route-pilot.txt":              links[1].Link,
-		"share-link-protocol-vless-pilot.txt":     links[2].Link,
-		"share-link-protocol-trojan-pilot.txt":    links[3].Link,
-		"share-link-protocol-hysteria2-pilot.txt": links[4].Link,
+		"share-link-protocol-hysteria2-pilot.txt": links[2].Link,
 	} {
 		raw, err := os.ReadFile(filepath.Join(exports, account.Name, filename))
 		if err != nil || strings.TrimSpace(string(raw)) != expected {
@@ -90,7 +88,7 @@ func TestAppearancePreservesEveryConnectionField(t *testing.T) {
 		}
 	}
 	// Substituted values are literal, even if a node name contains a variable.
-	if appearance.Name(NameExample{Protocol: "VLESS", Nodes: []string{"{protocol}", "FIN"}}) != "{protocol} → FIN · VLESS 🐋 # &" {
+	if appearance.Name(NameExample{Protocol: "Naive", Nodes: []string{"{protocol}", "FIN"}}) != "{protocol} → FIN · Naive 🐋 # &" {
 		t.Fatal("recursive substitution")
 	}
 }
@@ -115,8 +113,8 @@ func TestPathSeparatorAndOlderSettings(t *testing.T) {
 			t.Fatal("valid separator rejected", separator)
 		}
 		for _, nodes := range [][]string{{"GER"}, {"HCH", "GER"}, {"US-EAST", "ABS", "GER"}} {
-			got := appearance.Name(NameExample{Protocol: "VLESS", Nodes: nodes})
-			if got != "VLESS · "+strings.Join(nodes, separator) {
+			got := appearance.Name(NameExample{Protocol: "Naive", Nodes: nodes})
+			if got != "Naive · "+strings.Join(nodes, separator) {
 				t.Fatal("separator changed nodes", got)
 			}
 		}

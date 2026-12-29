@@ -32,7 +32,7 @@ func main() {
 	if len(args) == 1 && args[0] == "version" {
 		fmt.Println(version)
 	} else if len(args) == 1 && args[0] == "capabilities" {
-		fmt.Println(nodepolicy.MTLSCapability, nodepolicy.TCPPeerCapability)
+		fmt.Println(nodepolicy.MTLSCapability, nodepolicy.TCPPeerCapability, "naive-hysteria-v1")
 	} else if len(args) >= 2 && args[0] == "upgrade" {
 		flags := flag.NewFlagSet("upgrade", flag.ContinueOnError)
 		id := flags.String("node", "", "installed node ID")

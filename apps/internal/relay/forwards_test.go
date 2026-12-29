@@ -37,7 +37,7 @@ func TestForwardBindPreservesPrivateInterfaceBehindNAT(t *testing.T) {
 	}
 }
 
-func TestRemovingProtocolForwardsClosesTCPSocketsAndUDPSockets(t *testing.T) {
+func TestOnlyUDPForwardsCanBindAndReleaseSockets(t *testing.T) {
 	address := netip.MustParseAddr("127.0.0.1")
 	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -64,7 +64,10 @@ func TestRemovingProtocolForwardsClosesTCPSocketsAndUDPSockets(t *testing.T) {
 		{Route: "test", Bind: bind, Target: target, UDP: true},
 	}}
 	ctx := context.Background()
-	for _, plans := range [][]nodepolicy.Forward{snapshot.Forwards, snapshot.Forwards[1:], nil} {
+	if stage, err := runtime.stageForwards(nodepolicy.Snapshot{Forwards: snapshot.Forwards[:1], Links: snapshot.Links}); err == nil || len(stage.sockets) != 0 {
+		t.Fatal("accepted retired TCP forward")
+	}
+	for _, plans := range [][]nodepolicy.Forward{snapshot.Forwards[1:], nil} {
 		snapshot.Forwards = plans
 		err = runtime.reconcileForwards(ctx, snapshot)
 		if err != nil {

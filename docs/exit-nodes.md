@@ -14,9 +14,9 @@ route IDs, and verify fresh handshakes and route checks after a port change.
 
 1. In Setup, select **Add node**, choose **Exit** (or **Relay and exit**), enter the public address and hostname, and select the allowed users.
 2. Copy the install command and run it as root on the VPS. The command obtains the controller's node image, installs system dependencies if needed, and starts the native agent through systemd. The Go agent creates its private issuer, gateway identity, Caddy configuration, authorization and UoT engines. Caddy obtains the public TLS certificate automatically. The installation waits for a verified local TLS listener and applied policy.
-3. Use **Check → Refresh node status** in Setup and add a direct route. The hostname is filled from the registration. Use **Enable all protocols** on a native direct route to publish VLESS with REALITY, Trojan and Hysteria 2 as well as Naive Proxy. For a relay route, choose the order of the managed relays and the new exit, and select all protocols. Setup creates the adjacent private links and checks HTTPS and UDP through each public profile before publication.
+3. Refresh node status in Setup and add a direct route. Choose **Enable Hysteria 2** to publish a UDP profile alongside Naive Proxy. Setup tests each selected profile before publication.
 
-Allow the controller-assigned public TCP and UDP entry ports on the chosen ingress host. Multi-protocol relay routes reserve two additional ports on each relay. REALITY uses TCP and Hysteria 2 uses UDP on one port, while Trojan uses a separate TCP port. On relayed routes, Xray TCP engines bind to loopback and Hysteria binds to the private WireGuard address. Intermediate TCP traffic shares the route's Naive transit port; its listener restricts connections to the preceding node. The extra TCP ports remain reserved to preserve existing profiles, but intermediate relays no longer need to listen on them.
+Allow the assigned entry ports on the ingress host. Hysteria reserves one additional UDP port per relay and uses the private WireGuard address on relayed exits. Naive uses the route TCP port.
 
 The native service is `orem-node-<id>.service`. Use `systemctl status orem-node-<id>` and `journalctl -u orem-node-<id>` to inspect it. The agent stores its registration, policy, keys and Caddy certificate state under `/opt/orem/nodes/<id>`. Executables are staged together under `releases/<digest>`, and the service executable is switched only after the complete release is present. Repeating the install command with the same registration and image is idempotent. Running it with a new image activates the new release, waits for local policy and TLS readiness, and restores the previous executable if activation fails. The registration, WireGuard identity and all route IDs are preserved. Keep the existing `registration.json` when updating an enrolled agent.
 
@@ -31,18 +31,16 @@ that capability. Once all participants support it, the controller prepares
 public TCP transit endpoints from exit towards entry. Before replacing a
 listener, its agent checks that the next TCP endpoint is reachable. Transit
 relays retain the old downstream until the entry acknowledges its authenticated
-end-to-end preflight. Xray TCP forwarding switches only after that acknowledgement.
+end-to-end preflight.
 The exit's signed policy admits the preceding relays' public and private IPs
 before allocating gateway connection slots or starting TLS. Keep the
 exit gateway port and each intermediate route's transit TCP port reachable
 from the preceding node; an upstream firewall must allow these connections.
 OREM does not edit the host firewall or the existing website's ingress.
 
-Route IDs, enrollment generations, client-facing ports, credentials, REALITY
-keys and subscription tokens are retained. The change is derived from existing
-reservations; do not delete and recreate routes. Listener and Xray binding
-changes can require clients to reconnect during cutover. TCP engines move to
-loopback; the old WireGuard interface is retired only when no remaining route
+Route IDs, enrollment generations, client-facing ports, credentials and subscription tokens are retained. The change is derived from existing
+reservations; do not delete and recreate routes. Listener
+changes can require clients to reconnect during cutover. The old WireGuard interface is retired only when no remaining route
 needs its UDP links or the old transport. Hysteria's direct public profiles do
 not require an inter-node WireGuard link.
 
@@ -79,7 +77,7 @@ migrated; recover controller and node state as a coordinated operation.
 
 A TCP-only chain must also work without `orem0`. For an isolated
 failure test, drop the exit's WireGuard UDP port, verify HTTPS and UDP-over-TCP
-through Naive and HTTPS/UDP through VLESS and Trojan, then restore the rule and
+through Naive, then restore the rule and
 verify Hysteria recovery. Never run this failure test on production routes.
 
 ## Update enrolled nodes
@@ -118,19 +116,27 @@ all three existing Compose services together, retaining state and rolling back
 all three on failure. Its native master agent is upgraded separately through
 Setup or the node upgrade command.
 
-### Preparing for a release without Xray
+### Transition from four protocols
 
 Older exit installers require `orem-xray` in the candidate image. Upgrade
-the controller and all agents to the transition release while it still ships
+the controller and all agents to the transition release (`f9f91d3`) while it still ships
 that file. In Setup disable REALITY and Trojan, resolve any empty subscription
 warnings, and wait for every node to acknowledge its policy. Test Naive and
 Hysteria routes and refresh a client subscription before proceeding.
 
-The transition agent recognizes the `naive-hysteria-v1` capability of a future
+The transition agent recognizes the `naive-hysteria-v1` capability of this
 two-protocol release. It refuses that release while the active signed policy
 still contains Xray listeners or extra TCP forwards. Keep the transition image
 and controller backup for recovery. This step leaves stored route metadata
 and client credentials intact.
+
+Back up the controller state and node directories together before upgrading.
+Update the controller, then exits and relays. Check the subscription links
+and test both protocols before changing routes. To revert during this window,
+restore the transition agents and controller from the matching release and
+backups. Keep both retired protocols disabled. New or replaced routes in B
+use single-port metadata that A cannot parse. After route edits, reverting to
+the pre-upgrade backup also loses those edits.
 
 For an older release that does not recognize `upgrade`, bootstrap once as
 root with the tested image, using its published digest:

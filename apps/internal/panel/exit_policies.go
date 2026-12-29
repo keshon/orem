@@ -320,7 +320,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 			forwards, engines := effectiveProtocolPolicy(paths, id, disabled)
 			saved, err := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
 			status.ProtocolPending = !status.Online || err != nil || saved.Version != record.Applied || !slices.Equal(saved.Forwards, forwards) || !slices.Equal(saved.Engines, engines)
-			status.ProtocolUpgrade = disabled != 0 && len(engines) > 0 && !record.ProtocolSwitches
+			status.ProtocolUpgrade = disabled != 0 && !record.ProtocolSwitches
 			break
 		}
 		if status.Online && record.RelayVersion > 0 && record.Applied >= record.RelayVersion {

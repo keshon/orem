@@ -48,7 +48,7 @@ func TestProtocolReservationRequiresFreshPortReport(t *testing.T) {
 	}
 	p.seen["exit"] = time.Now()
 	path, err := p.reserveProtocols(reservation, true)
-	if err != nil || path.Engine.RealityPort != 30001 {
+	if err != nil || path.Engine.HysteriaPort != 30001 {
 		t.Fatalf("reservation = %+v, error = %v", path.Engine, err)
 	}
 	p.portReports = nil

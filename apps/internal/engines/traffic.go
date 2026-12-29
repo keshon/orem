@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 
@@ -48,19 +46,8 @@ func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var failures []error
-	xrayEpochs, hysteriaEpochs := make(map[string]bool), make(map[string]bool)
+	hysteriaEpochs := make(map[string]bool)
 	for _, engine := range r.active {
-		if engine.xrayProcess.alive() {
-			xrayEpochs[engine.xrayCounters.report.Epoch] = true
-			sample, cancel := context.WithTimeout(ctx, 2*time.Second)
-			xray, err := engine.reality.readTraffic(sample)
-			cancel()
-			if err == nil {
-				engine.xrayCounters.observe(xray)
-				err = ledger.Observe("xray", engine.xrayCounters.report)
-			}
-			failures = append(failures, err)
-		}
 		if engine.hysteriaProcess.alive() {
 			hysteriaEpochs[engine.hysteriaCounters.report.Epoch] = true
 			sample, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -73,43 +60,8 @@ func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 			failures = append(failures, err)
 		}
 	}
-	failures = append(failures, ledger.Compact("xray", xrayEpochs), ledger.Compact("hysteria", hysteriaEpochs))
+	failures = append(failures, ledger.Compact("hysteria", hysteriaEpochs))
 	return errors.Join(failures...)
-}
-
-func (t Xray) readTraffic(ctx context.Context) (map[string]uint64, error) {
-	cmd := exec.CommandContext(ctx, t.Binary, "api", "statsquery", "-server="+t.Address, "-pattern=user>>>")
-	raw, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	var response struct {
-		Stat []struct {
-			Name  string          `json:"name"`
-			Value json.RawMessage `json:"value"`
-		} `json:"stat"`
-	}
-	err = json.Unmarshal(raw, &response)
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[string]uint64)
-	for _, item := range response.Stat {
-		parts := strings.Split(item.Name, ">>>")
-		if len(parts) != 4 || parts[0] != "user" || parts[2] != "traffic" {
-			continue
-		}
-		value, err := strconv.ParseUint(strings.Trim(string(item.Value), "\""), 10, 64)
-		if len(item.Value) == 0 {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		// Track directions separately so either may reset independently.
-		result[parts[1]+"-"+parts[3]] = value
-	}
-	return result, nil
 }
 
 func (h *Hysteria) readTraffic(ctx context.Context) (map[string]uint64, error) {

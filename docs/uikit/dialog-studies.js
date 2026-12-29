@@ -24,7 +24,7 @@
   const choice = (name, subtitle, input, trailing = '') => `<label class="modal-choice">${input}<div><strong>${name}</strong>${subtitle ? `<small>${subtitle}</small>` : ''}</div>${trailing}</label>`;
   const section = (title, content) => `<section class="modal-section"><h3>${title}</h3>${content}</section>`;
   const path = (hops, exit = 'Netcup exit') => `<div class="modal-path">${[['laptop', 'Users', ''], ...hops.map(hop => ['swap', hop, 'Relay']), ['server', exit, 'site.example.com:443']].map(([glyph, label, sub]) => `<div class="modal-path-row">${icon(glyph)}<div><strong>${esc(label)}</strong>${sub ? `<small>${sub}</small>` : ''}</div></div>`).join('')}</div>`;
-  const protocols = () => '<div class="modal-protocols"><span>Naive</span><span>VLESS</span><span>Trojan</span><span>Hysteria 2</span></div>';
+  const protocols = () => '<div class="modal-protocols"><span>Naive</span><span>Hysteria 2</span></div>';
   function shell(title, description, body, actions, options = {}) {
     const steps = options.steps ? `<ol class="modal-steps">${options.steps.map((name, i) => `<li ${i === options.step ? 'aria-current="step"' : ''} class="${i < options.step ? 'complete' : ''}"><span>${i < options.step ? 'вњ“' : i + 1}</span>${name}</li>`).join('')}</ol>` : '';
     $('#modal-dialog').className = 'modal-dialog' + (options.small ? ' small' : '');
@@ -55,7 +55,7 @@
   function route() {
     const v = state.variant;
     if (v === 2) {
-      shell('Review route', 'Check the connection path before publishing it.', path(state.chain) + review([['Subscription name', `<code>Naive--${state.chain.length ? 'HCH-' : ''}NETCUP</code>`], ['Available to', 'alice, travel'], ['Checks', 'HTTPS entry and traffic through the selected path']]) + section('Protocols', protocols()) + `<label class="modal-choice"><input type="checkbox" checked><div><strong>Enable REALITY, Trojan and Hysteria 2</strong><small>Two additional ports per relay.</small></div></label>` + callout('', 'The route is published after its connection checks pass.'), button('Back', 'route-back') + button('Check and add route', 'saved', 'bm-primary'));
+      shell('Review route', 'Check the connection path before publishing it.', path(state.chain) + review([['Subscription name', `<code>Naive--${state.chain.length ? 'HCH-' : ''}NETCUP</code>`], ['Available to', 'alice, travel'], ['Checks', 'HTTPS entry and traffic through the selected path']]) + section('Protocols', protocols()) + `<label class="modal-choice"><input type="checkbox" checked><div><strong>Enable Hysteria 2</strong><small>One additional UDP port per relay.</small></div></label>` + callout('', 'The route is published after its connection checks pass.'), button('Back', 'route-back') + button('Check and add route', 'saved', 'bm-primary'));
       return;
     }
     const hops = v === 0 ? [] : state.chain;
@@ -95,7 +95,7 @@
   let profileRoot, profileDropdown;
   let selectedProfile = 'Naive / HCH to Netcup';
   const profileGroups = ['Direct to Netcup', 'HCH to Netcup', 'HCH through B2B'].map(label => ({
-    label, options: ['Naive', 'VLESS REALITY', 'Trojan', 'Hysteria 2'].map(protocol => ({
+    label, options: ['Naive', 'Hysteria 2'].map(protocol => ({
       value: protocol + ' / ' + label, label: protocol, display: protocol + ' · ' + label,
     })),
   }));

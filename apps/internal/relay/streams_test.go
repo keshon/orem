@@ -42,8 +42,8 @@ func TestStreamServicesThroughTransitWithoutUDP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := uint16(origin.Listener.Addr().(*net.TCPAddr).Port)
-	snapshot := nodepolicy.Snapshot{Node: "exit", OptionalLinks: true, RelayRoutes: []string{"new-route"}, Engines: []nodepolicy.Engine{{Route: "new-route", LoopbackTCP: true, RealityPort: port, TrojanPort: port}}}
+
+	snapshot := nodepolicy.Snapshot{Node: "exit", OptionalLinks: true, RelayRoutes: []string{"new-route"}}
 	_, _, err = nodepolicy.UpdateSnapshot(filepath.Join(dir, "node-active.json"), snapshot, signer)
 	if err != nil {
 		t.Fatal(err)
@@ -88,59 +88,28 @@ func TestStreamServicesThroughTransitWithoutUDP(t *testing.T) {
 	entryTarget.Store(&transit)
 	clientRoots := x509.NewCertPool()
 	clientRoots.AddCert(origin.Certificate())
-	entries := &relayListeners{ports: make(map[uint16]bool), current: map[uint16]*managedEntry{0: {plan: nodepolicy.RelayListenerPlan{Route: "new-route"}, path: path}}, slots: make(chan struct{}, 16)}
-	runtime := &nodeRuntime{relay: relayRuntime{entries: entries}}
-	t.Cleanup(func() {
-		for _, socket := range runtime.forwards {
-			socket.close()
-		}
-	})
-	forwardPolicy := nodepolicy.Snapshot{OptionalLinks: true, Relay: &nodepolicy.RelayConfig{Address: "127.0.0.1", Listener: &nodepolicy.RelayListenerPlan{Route: "new-route", MTLS: true, Identity: plan}}}
-	var clients []*tls.Conn
-	for _, service := range []nodepolicy.StreamService{nodepolicy.StreamNaive, nodepolicy.StreamReality, nodepolicy.StreamTrojan} {
-		entry := tcpRelay{route: "new-route", upstream: entryTarget, tls: path.tls, service: service}
-		address := ""
-		if service == nodepolicy.StreamNaive {
-			address = streamTestListener(t, entry.forward)
-		} else {
-			listener, err := net.Listen("tcp4", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			endpoint := listener.Addr().(*net.TCPAddr).AddrPort()
-			listener.Close()
-			entries.ports[endpoint.Port()] = true
-			forwardPolicy.Forwards = append(forwardPolicy.Forwards, nodepolicy.Forward{Route: "new-route", Bind: endpoint, Target: netip.MustParseAddrPort(transit), Service: service})
-			err = runtime.reconcileForwards(t.Context(), forwardPolicy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			address = endpoint.String()
-		}
-		client, err := tls.Dial("tcp", address, &tls.Config{RootCAs: clientRoots, ServerName: "example.com", MinVersion: tls.VersionTLS12})
-		if err != nil {
-			t.Fatalf("service %d: %v", service, err)
-		}
-		t.Cleanup(func() { client.Close() })
-		clients = append(clients, client)
+	entry := tcpRelay{route: "new-route", upstream: entryTarget, tls: path.tls, service: nodepolicy.StreamNaive}
+	address := streamTestListener(t, entry.forward)
+	client, err := tls.Dial("tcp", address, &tls.Config{RootCAs: clientRoots, ServerName: "example.com", MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { client.Close() })
 	check := func() {
 		t.Helper()
-		for _, client := range clients {
-			client.SetDeadline(time.Now().Add(3 * time.Second))
-			_, err := io.WriteString(client, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
-			if err != nil {
-				t.Fatal(err)
-			}
-			response, err := http.ReadResponse(bufio.NewReader(client), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body, err := io.ReadAll(response.Body)
-			response.Body.Close()
-			if err != nil || string(body) != "new route" {
-				t.Fatalf("stream payload changed: %q %v", body, err)
-			}
+		client.SetDeadline(time.Now().Add(3 * time.Second))
+		_, err := io.WriteString(client, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.ReadResponse(bufio.NewReader(client), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || string(body) != "new route" {
+			t.Fatalf("stream payload changed: %q %v", body, err)
 		}
 	}
 	check()
@@ -164,23 +133,15 @@ func TestStreamServicesThroughTransitWithoutUDP(t *testing.T) {
 			t.Fatalf("unknown service %d accepted", service)
 		}
 	}
-	if _, err := server.streamTarget("other-route", nodepolicy.StreamReality); err == nil {
-		t.Fatal("foreign route accepted")
-	}
-	snapshot.Engines[0].TrojanPort = 0
-	_, _, err = nodepolicy.UpdateSnapshot(filepath.Join(dir, "node-active.json"), snapshot, signer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := server.streamTarget("new-route", nodepolicy.StreamTrojan); err == nil {
+	if _, err := server.streamTarget("new-route", 2); err == nil {
 		t.Fatal("disabled service accepted")
 	}
-	conn, err := dialStream(t.Context(), gateway, path.tls.Load(), "new-route", nodepolicy.StreamTrojan)
+	conn, err := dialStream(t.Context(), gateway, path.tls.Load(), "new-route", 3)
 	if err == nil {
 		conn.Close()
 		t.Fatal("disabled service accepted on the wire")
 	}
-	conn, err = dialStream(t.Context(), gateway, path.tls.Load(), "other-route", nodepolicy.StreamReality)
+	conn, err = dialStream(t.Context(), gateway, path.tls.Load(), "other-route", nodepolicy.StreamNaive)
 	if err == nil {
 		conn.Close()
 		t.Fatal("certificate authorized a different route")
@@ -188,7 +149,7 @@ func TestStreamServicesThroughTransitWithoutUDP(t *testing.T) {
 	anonymous := path.tls.Load().Clone()
 	anonymous.Certificates = nil
 	anonymous.GetClientCertificate = nil
-	conn, err = dialStream(t.Context(), gateway, anonymous, "new-route", nodepolicy.StreamReality)
+	conn, err = dialStream(t.Context(), gateway, anonymous, "new-route", nodepolicy.StreamNaive)
 	if err == nil {
 		conn.Close()
 		t.Fatal("anonymous peer reached gateway service")
@@ -286,9 +247,9 @@ func TestStreamMigrationFailureKeepsOldListener(t *testing.T) {
 }
 
 func TestTCPRestoreDoesNotDependOnFailedUDPResources(t *testing.T) {
-	before := nodepolicy.Snapshot{Registry: "same-grants", OptionalLinks: true, Forwards: []nodepolicy.Forward{{Route: "path", Service: nodepolicy.StreamReality}, {Route: "path", UDP: true}}, Engines: []nodepolicy.Engine{{Route: "path", LoopbackTCP: true, RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, {Route: "direct", Bind: netip.MustParseAddr("192.0.2.1"), HysteriaPort: 31000}}}
+	before := nodepolicy.Snapshot{Registry: "same-grants", OptionalLinks: true, Forwards: []nodepolicy.Forward{{Route: "path", Service: nodepolicy.StreamNaive}, {Route: "path", UDP: true}}, Engines: []nodepolicy.Engine{{Route: "path", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, {Route: "direct", Bind: netip.MustParseAddr("192.0.2.1"), HysteriaPort: 31000}}}
 	tcp := tcpResources(before)
-	if len(tcp.Forwards) != 1 || tcp.Forwards[0].Service != nodepolicy.StreamReality || tcp.Engines[0].HysteriaPort != 0 || tcp.Engines[0].RealityPort != 30000 || tcp.Engines[0].TrojanPort != 30001 || tcp.Registry != before.Registry || tcp.Engines[1] != before.Engines[1] {
+	if len(tcp.Forwards) != 0 || tcp.Registry != before.Registry || len(tcp.Engines) != 1 || tcp.Engines[0] != before.Engines[1] {
 		t.Fatal("UDP repair changed independent TCP or public direct resources")
 	}
 	if before.Engines[0].HysteriaPort != 30000 || len(before.Forwards) != 2 {

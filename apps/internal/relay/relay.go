@@ -14,7 +14,6 @@ import (
 	"github.com/keshon/orem/apps/internal/gateway"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -297,9 +296,6 @@ func (r tcpRelay) forward(front net.Conn) {
 		return
 	}
 	defer upstream.Close()
-	if service != 0 && r.exit && service != nodepolicy.StreamNaive {
-		route = ""
-	}
 	if (r.exit || service == 0) && !prepareStream(upstream, r.route, route) {
 		return
 	}
@@ -362,37 +358,7 @@ func (r tcpRelay) streamTarget(route string, service nodepolicy.StreamService) (
 	if !service.Valid() || route == "" {
 		return "", errors.New("invalid stream service")
 	}
-	if service == nodepolicy.StreamNaive {
-		return *r.upstream.Load(), nil
-	}
-	policy, err := r.policy.Read()
-	if err != nil {
-		return "", err
-	}
-	for _, engine := range policy.Engines {
-		if engine.Route != route {
-			continue
-		}
-		port := engine.RealityPort
-		if service == nodepolicy.StreamTrojan {
-			port = engine.TrojanPort
-		}
-		if port == 0 {
-			break
-		}
-		address := netip.MustParseAddr("127.0.0.1")
-		if !engine.LoopbackTCP {
-			address = engine.Bind
-			if !address.IsValid() && policy.Links != nil {
-				address = policy.Links.Address
-			}
-		}
-		if !address.IsValid() {
-			break
-		}
-		return netip.AddrPortFrom(address, port).String(), nil
-	}
-	return "", errors.New("stream service is not assigned to this route")
+	return *r.upstream.Load(), nil
 }
 
 // dialStream completes route/service authorization before exposing the stream.

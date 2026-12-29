@@ -1,9 +1,7 @@
 # OREM
 
 OREM is an experimental self-hosted multi-hop proxy orchestrator for managing
-relay and exit nodes across multiple servers. It supports [Naive Proxy](https://github.com/klzgrad/naiveproxy),
-[VLESS with REALITY](https://github.com/XTLS/Xray-core),
-[Trojan](https://github.com/trojan-gfw/trojan) and
+relay and exit nodes across multiple servers. It supports [Naive Proxy](https://github.com/klzgrad/naiveproxy) and
 [Hysteria 2](https://github.com/HyNetworks/hysteria), with direct connections
 or chains of relays.
 
@@ -27,7 +25,7 @@ Setup asks for your hostname and a contact email for Let's Encrypt, then
 starts Caddy and Traefik and creates the `default` account.
 
 To manage more servers, enable the [web panel](docs/users-panel.md) and add
-nodes from Setup. Managed nodes can serve all four protocols. The
+nodes from Setup. Managed nodes can serve both protocols. The
 [managed node guide](docs/exit-nodes.md) explains private links and the ports
 to open on each host.
 
@@ -57,5 +55,5 @@ by Innokentiy Sokolov, originally released under MIT in 2025.
 
 The panel uses qrcode-generator 2.0.4 for QR codes, copyright (c) 2009
 Kazuhiko Arase. Its MIT license is included in [qrcode.js](apps/internal/panel/web/scripts/qrcode.js).
-Caddy, Traefik, klzgrad/forwardproxy, sing-box, Xray and Hysteria retain their
+Caddy, Traefik, klzgrad/forwardproxy, sing-box and Hysteria retain their
 respective upstream licenses. The OREM license covers OREM-owned material.

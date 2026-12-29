@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
@@ -35,17 +33,11 @@ func (p *exitPolicies) protocolPaths() (map[string]controller.ProtocolPath, erro
 		return nil, err
 	}
 	for route, path := range paths {
-		path.TCPUpstream = netip.AddrPort{}
-		if len(path.Hops) > 0 && p.mtlsDownstreamReady(route, path.Nodes) && p.mtlsApplied(path.Nodes[0], route) {
-			exit, loadErr := p.load(path.Exit)
-			if loadErr != nil {
-				return nil, loadErr
-			}
-			path.TCPUpstream = netip.AddrPortFrom(exit.Node.Address, exit.Node.GatewayPort)
-			if len(path.Hops) > 1 {
-				path.TCPUpstream = path.Hops[1]
-			}
+		// Old reservations contain two TCP forwards alongside each UDP hop.
+		for id, plans := range path.Forwards {
+			path.Forwards[id] = slices.DeleteFunc(plans, func(plan nodepolicy.Forward) bool { return !plan.UDP })
 		}
+		path.Engine.RealityPort, path.Engine.TrojanPort = 0, 0
 		paths[route] = path
 	}
 	return paths, nil
@@ -60,7 +52,7 @@ func (p *exitPolicies) saveProtocolPaths(paths map[string]controller.ProtocolPat
 }
 
 // reserveProtocols owns private engine ports and public relay listeners for this path.
-// A retry reuses its keys and all previously reserved sockets.
+// A retry reuses the saved UDP port on each hop.
 func (p *exitPolicies) reserveProtocols(reservation controller.ProtocolReservation, prepare bool) (controller.ProtocolPath, error) {
 	route, nodes, hops := reservation.ID, reservation.Nodes, reservation.Hops
 	p.mu.Lock()
@@ -266,7 +258,7 @@ func (p *exitPolicies) protocolPortReserved(node string, port uint16, route stri
 }
 
 func protocolArgs(p stackstate.ProtocolProfiles) []string {
-	return []string{strconv.Itoa(int(p.RealityPort)), strconv.Itoa(int(p.TrojanPort)), strconv.Itoa(int(p.HysteriaPort)), p.RealityPublic, p.ShortID}
+	return []string{p.String()}
 }
 
 // cleanupPublishedReplacements uses the catalog as the commit record, so a

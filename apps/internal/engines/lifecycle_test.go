@@ -14,28 +14,14 @@ import (
 )
 
 func TestProtocolSwitchesReleaseEngineSockets(t *testing.T) {
-	xray, tcpPorts := startListenerFixture(t, "tcp", 2)
 	hysteria, udpPorts := startListenerFixture(t, "udp", 1)
 	engine := &routeEngine{
-		plan:        nodepolicy.Engine{Route: "test", RealityPort: tcpPorts[0], TrojanPort: tcpPorts[1], HysteriaPort: udpPorts[0]},
-		xrayProcess: xray, hysteriaProcess: hysteria,
+		plan:            nodepolicy.Engine{Route: "test", HysteriaPort: udpPorts[0]},
+		hysteriaProcess: hysteria,
 	}
 	defer engine.close()
-	plan := engine.plan
-	plan.TrojanPort = 0
-	engine.switchProtocols(plan)
-	if xray.alive() || !hysteria.alive() || engine.xrayProcess != nil || engine.hysteriaProcess != hysteria {
-		t.Fatal("changing the TCP protocols must leave Hysteria running")
-	}
-	for _, port := range tcpPorts {
-		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
-		if err != nil {
-			t.Fatal("retired Xray process still owns a TCP port", err)
-		}
-		listener.Close()
-	}
-	plan.HysteriaPort = 0
-	engine.switchProtocols(plan)
+	routes := Routes{active: map[string]*routeEngine{"test": engine}}
+	routes.Commit(nodepolicy.Snapshot{})
 	if hysteria.alive() || engine.hysteriaProcess != nil {
 		t.Fatal("disabled Hysteria process is still running")
 	}
@@ -48,7 +34,7 @@ func TestProtocolSwitchesReleaseEngineSockets(t *testing.T) {
 }
 
 // TestListenerFixture runs in a child test process so closing a process must
-// release real sockets, just as when Xray or Hysteria is terminated.
+// release real sockets when Hysteria is terminated.
 func TestListenerFixture(t *testing.T) {
 	args := os.Args
 	if len(args) < 4 || args[len(args)-4] != "orem-listener-fixture" {

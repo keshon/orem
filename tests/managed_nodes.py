@@ -65,7 +65,6 @@ def network(stack, prefix):
         run("ip", "-n", fabric, "link", "set", peer, "master", "bridge0")
         run("ip", "-n", fabric, "link", "set", peer, "up")
     # Globally scoped address contained entirely inside the isolated fabric.
-    # Xray rejects private/special destination ranges by default.
     run("ip", "-n", result["controller"], "addr", "add", "93.184.216.34/32", "dev", "lo")
     run("ip", "-n", result["exit"], "route", "add", "93.184.216.34/32", "via", HOSTS["controller"])
     run("ip", "-n", result["exit"], "addr", "add", "1.1.1.1/32", "dev", "lo")
@@ -163,8 +162,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             stack.callback(remove_installation)
         for name, source in (("orem-caddy",args.caddy),("orem-auth",args.authorizer),("orem-uot",args.sing_box),("connect.caddy",ROOT/"deploy/exit/caddy/connect.caddy"),("egress.json",ROOT/"deploy/exit/managed/egress.json")):
             shutil.copy(source,directory/name)
-        if args.xray and args.hysteria:
-            shutil.copy(args.xray,directory/"orem-xray")
+        if args.hysteria:
             shutil.copy(args.hysteria,directory/"orem-hysteria")
         env = {**os.environ, "SSL_CERT_FILE": str(directory / "tls.pem"), "OREM_PROBE_BIN": str(args.sing_box), "XDG_DATA_HOME": str(directory / "data"), "XDG_CONFIG_HOME": str(directory / "config")}
 
@@ -202,15 +200,13 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
             features = run("curl", "--version")
             for link in profiles:
                 profile = urllib.parse.urlsplit(link)
-                if profile.scheme not in ("vless", "trojan", "hysteria2"):
+                if profile.scheme not in ("hysteria2",):
                     continue
                 if profile.scheme == "hysteria2" and "HTTP3" not in features:
                     continue
                 host = urllib.parse.parse_qs(profile.query)["sni"][0]
                 resolve = [] if profile.hostname == host else ["--resolve", f"{host}:{profile.port}:{profile.hostname}"]
-                versions = ["--http3-only"] if profile.scheme == "hysteria2" else ["--http1.1"]
-                if profile.scheme != "hysteria2" and "HTTP2" in features:
-                    versions.append("--http2")
+                versions = ["--http3-only"]
                 for version in versions:
                     base = ["ip", "netns", "exec", ns["controller"], "curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", "10", "--cacert", str(directory/"tls.pem"), *resolve, version]
                     url = f"https://{host}:{profile.port}"
@@ -317,7 +313,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 status,body=api("/setup/routes",{"action":"adopt-master","exitId":exit_id})
                 assert status==204,(status,body)
                 direct=run("sh",str(checkout/"ctl"),"user","link","default","direct").splitlines()
-                assert len(direct)==4 and direct[0]==direct_before[0]
+                assert len(direct)==2 and direct[0]==direct_before[0]
                 assert run("sh",str(checkout/"ctl"),"user","link","default","pilot").splitlines()==pilot_before
                 assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
                 feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
@@ -330,7 +326,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 for link in direct: verify_master_link(link,True)
                 for link in pilot_before: verify_master_link(link)
                 assert run("sh",str(checkout/"ctl"),"user","subscription","default")==subscription
-                print("PASS: staged master adoption preserved Direct and relay identity, published four profiles, verified subscription and single-route revocation")
+                print("PASS: staged master adoption preserved Direct and relay identity, published two profiles, verified subscription and single-route revocation")
                 return
             failed_route = {**route, "id":"pilot-fail", "label":"Second route", "hop":HOSTS["entry"]+":29446", "transits":[{"node":"middle","hop":HOSTS["middle"]+":29446"}]}
             status, body = api("/setup/relays/entry/listener/prepare",failed_route)
@@ -367,7 +363,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 def verify(profiles, denied=False):
                     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                         list(pool.map(lambda link:probe(link,denied),profiles))
-                assert {link.split(":",1)[0] for link in profile.splitlines()} == {"naive+https","vless","trojan","hysteria2"}
+                assert {link.split(":",1)[0] for link in profile.splitlines()} == {"naive+https","hysteria2"}
                 feed=run("ip","netns","exec",ns["controller"],"curl","--fail","--silent","--cacert",str(directory/"tls.pem"),subscription)
                 assert destinations(profile.splitlines()) <= destinations(base64.b64decode(feed).decode().splitlines())
                 run("sh",str(checkout/"ctl"),"user","add","control")
@@ -378,7 +374,7 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                 verify(control)
                 verify(profile.splitlines())
                 direct_profiles=links("default","archive")
-                assert len(direct_profiles)==4
+                assert len(direct_profiles)==2
                 verify(direct_profiles)
                 # The namespace rule blocks only the inter-node WireGuard port.
                 rule=["iptables","-I","INPUT","-i","eth0","-p","udp","--dport","443","-j","DROP"]
@@ -421,22 +417,19 @@ ExecStart={install_dir}/orem-node run -config {install_dir}/registration.json -i
                             listening[role, transport] = {line.split()[3].rsplit(":", 1)[-1] for line in sockets.splitlines()}
                     for path in reserved.values():
                         for role, forwards in path["forwards"].items():
-                            for protocol, forward in zip(("vless", "trojan", "hysteria2"), forwards, strict=True):
+                            for protocol, forward in zip(("hysteria2",), forwards, strict=True):
                                 port = forward["bind"].rsplit(":", 1)[-1]
                                 transport = "udp" if forward.get("udp") else "tcp"
                                 expected = protocol not in disabled and (transport == "udp" or role == "entry")
                                 assert (port in listening[role, transport]) == expected, (role, protocol, port)
                         engine = path["engine"]
-                        for protocol, field, transport in (("vless", "realityPort", "tcp"), ("trojan", "trojanPort", "tcp"), ("hysteria2", "hysteriaPort", "udp")):
-                            assert (str(engine[field]) in listening["exit", transport]) == (protocol not in disabled), ("exit", protocol)
+                        assert (str(engine["hysteriaPort"]) in listening["exit", "udp"]) == ("hysteria2" not in disabled), "exit UDP listener"
                     current_links = links("default", "pilot")
-                    assert {link.split(":", 1)[0] for link in current_links} == {"naive+https", "vless", "trojan", "hysteria2"} - set(disabled)
+                    assert {link.split(":", 1)[0] for link in current_links} == {"naive+https", "hysteria2"} - set(disabled)
                     feed = run("ip", "netns", "exec", ns["controller"], "curl", "--fail", "--silent", "--cacert", str(directory/"tls.pem"), subscription)
                     assert all(line.split(":", 1)[0] not in disabled for line in base64.b64decode(feed).decode().splitlines())
 
-                switch_protocols(["trojan"])
-                verify(links("default", "pilot"))
-                switch_protocols(["vless", "trojan", "hysteria2"])
+                switch_protocols(["hysteria2"])
                 verify(links("default", "pilot"))
                 status, result = api("/setup/routes/pilot/latency", {})
                 assert status == 200 and set(json.loads(result)["protocols"]) == {"naive"}, result
@@ -491,7 +484,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                     if any(p.poll() is not None for p,_,_ in streams):
                         raise RuntimeError("a persistent stream ended during TLS renewal")
                     for link in direct_profiles:
-                        if not link.startswith(("trojan:","hysteria2:")): continue
+                        if not link.startswith("hysteria2:"): continue
                         pinned={**env,"OREM_TEST_PROFILE":link,"OREM_TEST_CONTINUITY_TARGET":f"93.184.216.34:{echo_port}","OREM_TEST_CONTINUITY_SERVER_NAME":"example.com","OREM_TEST_PUBLIC_KEY_PIN":pin}
                         try:
                             result=subprocess.run(["ip","netns","exec",ns["controller"],str(args.probe_test),"-test.run","^TestPublishedProfileContinuity$","-test.v"],env=pinned,capture_output=True,timeout=20)
@@ -499,7 +492,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                             return False
                         if result.returncode!=0: return False
                     return True
-                wait(check_new_key,"Trojan and Hysteria did not load the renewed key",100)
+                wait(check_new_key,"Hysteria did not load the renewed key",100)
                 expected=subprocess.check_output(["openssl","x509","-in",renewed_cert,"-serial","-noout"]).strip()
                 handshake=subprocess.run(["ip","netns","exec",ns["controller"],"openssl","s_client","-connect",HOSTS["exit"]+":443","-servername","exit.test","-showcerts"],input=b"",capture_output=True,timeout=10,check=True)
                 served=subprocess.check_output(["openssl","x509","-serial","-noout"],input=handshake.stdout).strip()
@@ -508,16 +501,11 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 for process,_,log in streams:
                     assert process.wait(timeout=10)==0,log.name
                 verify(direct_profiles)
-                print("PASS: all four existing streams survived certificate rotation; fresh TLS handshakes use the renewed certificate")
+                print("PASS: both existing streams survived certificate rotation; fresh TLS handshakes use the renewed certificate")
                 neighbor=links("default","pilot-fail")
                 run("sh",str(checkout/"ctl"),"user","routes","default","pilot-fail","archive")
                 time.sleep(4)
                 verify(profile.splitlines(),True)
-                # A regular TLS handshake on REALITY must not reach the direct Naive gateway.
-                naive=urllib.parse.urlsplit(next(link for link in profile.splitlines() if link.startswith("naive+https:")))
-                reality=urllib.parse.urlsplit(next(link for link in profile.splitlines() if link.startswith("vless:")))
-                bypass=naive._replace(netloc=naive.netloc.rsplit(":",1)[0]+":"+str(reality.port)).geturl()
-                verify([bypass],True)
                 verify(control)
                 verify(neighbor)
                 verify(direct_profiles)
@@ -526,11 +514,11 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 assert not destinations(profile.splitlines()) & destinations(base64.b64decode(feed).decode().splitlines())
                 run("sh",str(checkout/"ctl"),"user","routes","default","--all")
                 time.sleep(3)
-                print("PASS: four public profiles HTTPS/UDP, one-route revocation of all old profiles, control user and neighbor remain healthy, stable subscription URL")
+                print("PASS: both public profiles HTTPS/UDP, one-route revocation of all old profiles, control user and neighbor remain healthy, stable subscription URL")
                 # Separate credentials establish that each engine contributes
                 # independently to the controller's durable user counter.
                 traffic_users = {}
-                for protocol in ("naive+https", "vless", "trojan", "hysteria2"):
+                for protocol in ("naive+https", "hysteria2"):
                     name = "traffic-" + protocol.split("+")[0]
                     run("sh", str(checkout/"ctl"), "user", "add", name)
                     run("sh", str(checkout/"ctl"), "user", "routes", name, "archive")
@@ -542,7 +530,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                     if status != 200: return {}
                     return {row["name"]:row.get("trafficBytes",0) for row in json.loads(body)["users"] if row["name"] in traffic_users}
                 try:
-                    wait(lambda: len(traffic_totals()) == 4 and all(value > 0 for value in traffic_totals().values()), "one or more protocol traffic counters did not report", 50)
+                    wait(lambda: len(traffic_totals()) == 2 and all(value > 0 for value in traffic_totals().values()), "one or more protocol traffic counters did not report", 50)
                 except RuntimeError:
                     print("Controller traffic totals:",traffic_totals(),file=sys.stderr)
                     login_names={row.split(":")[1]:row.split(":")[0] for row in (checkout/".state/users").read_text().splitlines() if row.split(":")[0] in traffic_users}
@@ -563,7 +551,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 before_traffic = traffic_totals()
                 time.sleep(4)
                 assert traffic_totals() == before_traffic, "repeated reports duplicated user traffic"
-                print("PASS: all four protocol traffic counters reached the controller without duplication")
+                print("PASS: both protocol traffic counters reached the controller without duplication")
             def healthy(route_id):
                 status,body=api("/setup/routes/"+route_id+"/latency",{})
                 if status != 200: return False
@@ -589,7 +577,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                         if time.monotonic()>deadline: raise
                         time.sleep(.5)
                 assert all(traffic_totals().get(name,0) >= total for name,total in before_traffic.items()), "exit restart lost account traffic"
-                print("PASS: all four profiles and durable traffic totals remain usable after the exit restart")
+                print("PASS: both profiles and durable traffic totals remain usable after the exit restart")
                 # Break only the exit's controller connection. All public and
                 # private traffic remains usable while local engine processes recover.
                 firewall = ["ip", "netns", "exec", ns["exit"], "iptables"]
@@ -597,7 +585,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 run(*firewall, "-A", *rule)
                 try:
                     def engine_pids():
-                        pids = {"orem-xray": set(), "orem-hysteria": set()}
+                        pids = {"orem-caddy": set(), "orem-hysteria": set()}
                         for pid in run("ip", "netns", "pids", ns["exit"]).split():
                             try:
                                 binary = Path(os.readlink(f"/proc/{pid}/exe")).name
@@ -606,25 +594,25 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                             if binary in pids:
                                 pids[binary].add(int(pid))
                         return pids
-                    for failed, surviving in (("orem-xray", "orem-hysteria"), ("orem-hysteria", "orem-xray")):
-                        before = engine_pids()
-                        assert before[failed] and before[surviving]
-                        for pid in before[failed]:
-                            os.kill(pid, signal.SIGKILL)
-                        deadline = time.monotonic() + 55
-                        while True:
-                            try:
-                                verify(control)
-                                verify(direct_profiles)
-                                break
-                            except AssertionError:
-                                if time.monotonic() > deadline:
-                                    raise
-                                time.sleep(.5)
-                        after = engine_pids()
-                        assert after[surviving] == before[surviving], "a healthy protocol engine was restarted"
-                        assert len(after[failed]) == len(before[failed]) and after[failed].isdisjoint(before[failed]), "failed engine was not repaired"
-                    print("PASS: each failed engine recovered without restarting the healthy protocol while the controller was unreachable")
+                    failed, surviving = "orem-hysteria", "orem-caddy"
+                    before = engine_pids()
+                    assert before[failed] and before[surviving]
+                    for pid in before[failed]:
+                        os.kill(pid, signal.SIGKILL)
+                    deadline = time.monotonic() + 55
+                    while True:
+                        try:
+                            verify(control)
+                            verify(direct_profiles)
+                            break
+                        except AssertionError:
+                            if time.monotonic() > deadline:
+                                raise
+                            time.sleep(.5)
+                    after = engine_pids()
+                    assert after[surviving] == before[surviving], "a healthy protocol engine was restarted"
+                    assert len(after[failed]) == len(before[failed]) and after[failed].isdisjoint(before[failed]), "failed engine was not repaired"
+                    print("PASS: Hysteria recovered without restarting the healthy protocol while the controller was unreachable")
                 finally:
                     run(*firewall, "-D", *rule)
                 # Reconfigure the same logical route with a separate physical generation.
@@ -640,7 +628,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 status,body=api("/setup/relays/middle/listener/publish",replacement)
                 assert status==204,(status,body)
                 after=links("default","pilot")
-                assert len(after)==4 and after!=before
+                assert len(after)==2 and after!=before
                 def secrets_by_protocol(profiles):
                     return {urllib.parse.urlsplit(link).scheme:(urllib.parse.urlsplit(link).username,urllib.parse.urlsplit(link).password) for link in profiles}
                 assert secrets_by_protocol(before)==secrets_by_protocol(after),"replacement rotated stable route credentials"
@@ -678,7 +666,7 @@ with socketserver.ThreadingTCPServer(('93.184.216.34', 24443), Echo) as server:
                 shutil.copy(previous, installer)
                 with installer.open("ab") as binary:
                     binary.write(b"\nOREM fixture upgrade revision\n")
-                for name in ("orem-caddy", "orem-auth", "orem-uot", "orem-xray", "orem-hysteria", "connect.caddy", "egress.json"):
+                for name in ("orem-caddy", "orem-auth", "orem-uot", "orem-hysteria", "connect.caddy", "egress.json"):
                     shutil.copy(previous.parent/name, release/name)
                 result = subprocess.run(["ip", "netns", "exec", ns["exit"], str(installer), "install"], input=(install_dir/"registration.json").read_bytes(), env=env, capture_output=True, timeout=220)
                 assert result.returncode == 0, (result.stdout, result.stderr)
@@ -790,7 +778,6 @@ if __name__=="__main__":
     parser.add_argument("--all-protocols", action="store_true")
     parser.add_argument("--master-adoption", action="store_true")
     parser.add_argument("--probe-test",type=Path)
-    parser.add_argument("--xray", type=Path)
     parser.add_argument("--hysteria", type=Path)
     args=parser.parse_args()
     if os.geteuid()!=0: parser.error("network namespace lab requires root")

@@ -45,13 +45,13 @@ uses existing routes; identical names produce a warning but can be saved.
 
 | Variable | Value |
 | --- | --- |
-| `{protocol}` | `Naive`, `VLESS`, `Trojan` or `Hysteria2` |
+| `{protocol}` | `Naive` or `Hysteria2` |
 | `{path}` | Relay and exit codes using the selected order and separator; just the exit for direct profiles |
 
 For example, separator ` → ` and format `{protocol} · {path}` produce
-`VLESS · HCH → ABS → GER`. Direct profiles become `VLESS · GER`.
+`Hysteria2 · HCH → ABS → GER`. Direct profiles become `Hysteria2 · GER`.
 Choose **Exit → relays** to display the full sequence in reverse:
-`VLESS · GER → ABS → HCH`. This changes names only, never traffic direction.
+`Hysteria2 · GER → ABS → HCH`. This changes names only, never traffic direction.
 The separator is literal text of up to 16 characters, including spaces; it may
 be empty. Only `{protocol}` and `{path}` are substituted in the full name.
 Unknown or unmatched braces are
@@ -110,8 +110,8 @@ project links, not an unrelated app with the same name.
 
 Import the share link, or enter the same hostname, port and credentials manually.
 Use HTTPS rather than QUIC for this stack, then enable Android VPN mode and grant
-the system VPN permission. Native managed routes can also publish VLESS with
-REALITY, Trojan and Hysteria 2 profiles. Choose a client that supports the
+the system VPN permission. Native managed routes can also publish
+Hysteria 2 profiles. Choose a client that supports the
 profile's protocol. The following Exclave instructions apply to Naive Proxy.
 
 For voice, open About and long-press the app version to enable developer mode.

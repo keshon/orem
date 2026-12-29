@@ -1,10 +1,7 @@
 package stackstate
 
 import (
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -13,18 +10,10 @@ import (
 // DisabledProtocols is zero for the historical all-enabled configuration.
 type DisabledProtocols uint8
 
-const (
-	disableReality DisabledProtocols = 1 << iota
-	disableTrojan
-	disableHysteria
-)
+const disableHysteria DisabledProtocols = 1
 
 func (d DisabledProtocols) Enabled(protocol Protocol) bool {
 	switch protocol {
-	case VLESS:
-		return d&disableReality == 0
-	case Trojan:
-		return d&disableTrojan == 0
 	case Hysteria2:
 		return d&disableHysteria == 0
 	default:
@@ -33,13 +22,10 @@ func (d DisabledProtocols) Enabled(protocol Protocol) bool {
 }
 
 func (d DisabledProtocols) List() []Protocol {
-	disabled := []Protocol{}
-	for _, protocol := range []Protocol{VLESS, Trojan, Hysteria2} {
-		if !d.Enabled(protocol) {
-			disabled = append(disabled, protocol)
-		}
+	if !d.Enabled(Hysteria2) {
+		return []Protocol{Hysteria2}
 	}
-	return disabled
+	return []Protocol{}
 }
 
 func ParseDisabledProtocols(value string) (DisabledProtocols, error) {
@@ -50,10 +36,9 @@ func ParseDisabledProtocols(value string) (DisabledProtocols, error) {
 	for _, name := range strings.Split(value, ",") {
 		var flag DisabledProtocols
 		switch Protocol(name) {
-		case VLESS:
-			flag = disableReality
-		case Trojan:
-			flag = disableTrojan
+		case "vless", "trojan":
+			// Transition releases persist retired names in the disabled list.
+			continue
 		case Hysteria2:
 			flag = disableHysteria
 		default:
@@ -101,34 +86,24 @@ func ReadProtocolSwitches(path string) (DisabledProtocols, error) {
 
 // ProtocolProfiles holds the verified public ingress parameters of a route.
 type ProtocolProfiles struct {
-	RealityPort   uint16 `json:"realityPort"`
-	TrojanPort    uint16 `json:"trojanPort"`
-	HysteriaPort  uint16 `json:"hysteriaPort"`
-	RealityPublic string `json:"realityPublic"`
-	ShortID       string `json:"shortId"`
+	HysteriaPort uint16 `json:"hysteriaPort"`
 }
 
 func ParseProtocolProfiles(value string) (ProtocolProfiles, error) {
 	fields := strings.Fields(value)
-	if len(fields) != 5 {
+	if len(fields) == 5 {
+		fields = fields[2:3]
+	}
+	if len(fields) != 1 {
 		return ProtocolProfiles{}, errors.New("invalid protocol profile parameters")
 	}
-	var ports [3]uint16
-	for i := range ports {
-		port, err := strconv.ParseUint(fields[i], 10, 16)
-		if err != nil || port < 1024 {
-			return ProtocolProfiles{}, errors.New("invalid protocol entry port")
-		}
-		ports[i] = uint16(port)
+	port, err := strconv.ParseUint(fields[0], 10, 16)
+	if err != nil || port < 1024 {
+		return ProtocolProfiles{}, errors.New("invalid protocol entry port")
 	}
-	key, keyErr := base64.RawURLEncoding.DecodeString(fields[3])
-	short, shortErr := hex.DecodeString(fields[4])
-	if keyErr != nil || len(key) != 32 || shortErr != nil || len(short) != 8 || ports[0] == ports[1] {
-		return ProtocolProfiles{}, errors.New("invalid REALITY public identity")
-	}
-	return ProtocolProfiles{RealityPort: ports[0], TrojanPort: ports[1], HysteriaPort: ports[2], RealityPublic: fields[3], ShortID: fields[4]}, nil
+	return ProtocolProfiles{HysteriaPort: uint16(port)}, nil
 }
 
 func (p ProtocolProfiles) String() string {
-	return fmt.Sprintf("%d %d %d %s %s", p.RealityPort, p.TrojanPort, p.HysteriaPort, p.RealityPublic, p.ShortID)
+	return strconv.Itoa(int(p.HysteriaPort))
 }

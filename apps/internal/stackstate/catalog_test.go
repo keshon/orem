@@ -2,7 +2,7 @@ package stackstate
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
+
 	"fmt"
 	"slices"
 	"strings"
@@ -59,7 +59,7 @@ func TestAutomaticPathsUseNodeNamesAndPreserveCredentials(t *testing.T) {
 	if !ok || after.ID != before.ID || !slices.Equal(after.Hops, before.Hops) || !account.Allows(after) || updated.Names["stable"].Caption != "New name › Finland" {
 		t.Fatal("changing a node name changed route identity or access")
 	}
-	for _, protocol := range []Protocol{Naive, VLESS, Trojan, Hysteria2} {
+	for _, protocol := range []Protocol{Naive, Hysteria2} {
 		first, err := account.CredentialFor(before, protocol)
 		if err != nil {
 			t.Fatal(err)
@@ -115,8 +115,8 @@ func TestAdoptMasterPreservesLegacyRouteIdentity(t *testing.T) {
 	}
 	account := Account{Login: "u1111111111111111", Password: strings.Repeat("a", 64), Status: "enabled", Token: strings.Repeat("b", 64), Routes: "direct,relay,first"}
 	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(c.Topology())))
-	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-	next, err := c.Change([]Account{account}, "adopt-master", []string{"direct", "master", c.Host, revision, "30000", "30001", "30000", key, "0123456789abcdef"})
+
+	next, err := c.Change([]Account{account}, "adopt-master", []string{"direct", "master", c.Host, revision, "30000"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestAdoptMasterPreservesLegacyRouteIdentity(t *testing.T) {
 	if migrated.Direct().Protocols == nil || migrated.Label("direct") != c.Label("direct") {
 		t.Fatal("direct protocols or route label missing")
 	}
-	if _, err := c.Change(nil, "adopt-master", []string{"direct", "master", c.Host, "stale", "30000", "30001", "30000", key, "0123456789abcdef"}); err == nil {
+	if _, err := c.Change(nil, "adopt-master", []string{"direct", "master", c.Host, "stale", "30000"}); err == nil {
 		t.Fatal("stale adoption accepted")
 	}
 }
@@ -155,8 +155,8 @@ func TestReplaceLegacyRelayPreservesGrantAndIdentity(t *testing.T) {
 	account := Account{Login: "u1111111111111111", Password: strings.Repeat("a", 64), Status: "enabled", Token: strings.Repeat("b", 64), Routes: "relay"}
 	before, _ := catalog.Route("relay")
 	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(catalog.Topology())))
-	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-	next, err := catalog.Change([]Account{account}, "replace-protocols", []string{"relay", "master", "path-next", revision, "31001", "31002", "31001", key, "0123456789abcdef", "192.0.2.10:31000"})
+
+	next, err := catalog.Change([]Account{account}, "replace-protocols", []string{"relay", "master", "path-next", revision, "31001", "192.0.2.10:31000"})
 	if err != nil {
 		t.Fatal(err)
 	}

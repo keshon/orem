@@ -47,17 +47,12 @@ func ForAccount(c stackstate.Catalog, a stackstate.Account, id string) ([]Profil
 				return nil, err
 			}
 			out = append(out, Profile{Route: route.ID, Protocol: stackstate.Naive, Endpoint: endpoint, Link: naiveLink(c, a.Name, credential, route)})
-			if route.Protocols != nil {
-				for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
-					if !c.Disabled.Enabled(protocol) {
-						continue
-					}
-					credential, err := a.CredentialFor(route, protocol)
-					if err != nil {
-						return nil, err
-					}
-					out = append(out, protocolProfile(c, route, protocol, credential))
+			if protocol := stackstate.Hysteria2; route.Protocols != nil && c.Disabled.Enabled(protocol) {
+				credential, err := a.CredentialFor(route, protocol)
+				if err != nil {
+					return nil, err
 				}
+				out = append(out, protocolProfile(c, route, protocol, credential))
 			}
 		}
 	}
@@ -111,26 +106,8 @@ func Links(profiles []Profile) string {
 func protocolProfile(c stackstate.Catalog, r stackstate.Route, protocol stackstate.Protocol, credential stackstate.Credential) Profile {
 	p := r.Protocols
 	query := url.Values{"sni": {r.Host}}
-	port := p.RealityPort
-	name := "REALITY"
-	switch protocol {
-	case stackstate.VLESS:
-		query.Set("security", "reality")
-		query.Set("type", "tcp")
-		query.Set("encryption", "none")
-		query.Set("flow", "xtls-rprx-vision")
-		query.Set("fp", "chrome")
-		query.Set("pbk", p.RealityPublic)
-		query.Set("sid", p.ShortID)
-	case stackstate.Trojan:
-		name = "Trojan"
-		port = p.TrojanPort
-		query.Set("security", "tls")
-		query.Set("type", "tcp")
-	case stackstate.Hysteria2:
-		name = "Hysteria 2"
-		port = p.HysteriaPort
-	}
+	port := p.HysteriaPort
+	name := "Hysteria 2"
 	label := r.ID
 	if code := c.Names[r.ID].Caption; code != "" {
 		label = code

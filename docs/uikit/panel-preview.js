@@ -14,7 +14,7 @@
     { id: 'remote', hops: [], exitId: 'remote', host },
   ];
   routes.push(
-    { id: 'east-to-remote', hops: ['192.0.2.10:28443'], exitId: 'remote', host, protocols: { realityPort: 28444, trojanPort: 28445, hysteriaPort: 28444 } },
+    { id: 'east-to-remote', hops: ['192.0.2.10:28443'], exitId: 'remote', host, protocols: { hysteriaPort: 28444 } },
     { id: 'east-through-west', hops: ['198.51.100.10:29451', '192.0.2.20:443'], exitId: 'local' },
   );
   const topology = {
@@ -141,7 +141,7 @@
       const address = hop.replace(/:\d+$/, '');
       return topology.nodeIDs?.['relay:' + address] || topology.nodeLabels?.['relay:' + address] || topology.nodeLabels?.['relay:' + hop] || address;
     });
-    return { protocol: { 'naive+https': 'Naive', vless: 'VLESS', trojan: 'Trojan', hysteria2: 'Hysteria2' }[protocol], nodes: [...codes, exit] };
+    return { protocol: { 'naive+https': 'Naive', hysteria2: 'Hysteria2' }[protocol], nodes: [...codes, exit] };
   }
   const reply = (value, status = 200) => Response.json(value, { status });
   const empty = () => new Response(null, { status: 204 });
@@ -180,7 +180,7 @@
     if (path === 'setup/subscription-appearance') {
       if (post) { appearance = inputData; return empty(); }
       const examples = [{ id: 'direct', hops: [], host: topology.exit }, ...routes].flatMap(route =>
-        ['naive+https', ...(route.protocols ? ['vless', 'trojan', 'hysteria2'].filter(protocol => !topology.disabledProtocols.includes(protocol)) : [])].map(protocol => appearanceExample(route, protocol)));
+        ['naive+https', ...(route.protocols ? ['hysteria2'].filter(protocol => !topology.disabledProtocols.includes(protocol)) : [])].map(protocol => appearanceExample(route, protocol)));
       return reply({ settings: appearance, examples });
     }
     if (path === 'setup/health') return reply({});
@@ -216,7 +216,7 @@
     if (post && path === 'setup/routes' && inputData.action === 'enable-protocols') {
       const route = routes.find(route => route.id === inputData.id);
       if (!route) return new Response('Unknown route.', { status: 404 });
-      route.protocols = { realityPort: 30000, trojanPort: 30001, hysteriaPort: 30000 };
+      route.protocols = { hysteriaPort: 30000 };
       return empty();
     }
     if (post && /^setup\/relays\/[^/]+\/listener\/(prepare|publish|discard)$/.test(path)) {
@@ -233,7 +233,7 @@
       if (params.has('probe-failure')) return new Response('UoT did not return a DNS response through the new route.', { status: 409 });
       const exit = routes.find(route => route.exitId === exitId && !route.hops.length);
       const hops = [hop, ...(inputData.transits ?? (transit ? [transit] : [])).map(item => item.hop)];
-      const protocols = inputData.allProtocols ? { realityPort: 30000, trojanPort: 30001, hysteriaPort: 30000 } : undefined;
+      const protocols = inputData.allProtocols ? { hysteriaPort: 30000 } : undefined;
       const replacement = routes.find(route => route.id === inputData.replace);
       if (replacement) Object.assign(replacement, { hops, exitId, host: exit?.host, generation: id, protocols });
       else routes.push({ id, hops, exitId, host: exit?.host, protocols });
@@ -307,7 +307,7 @@
         .flatMap(route => {
           const endpoint = route.hops[0] ?? (route.host ?? topology.exit) + ':443';
           const profiles = [{ route: route.id, protocol: 'naive+https', endpoint, link: profile(route.id).link }];
-          if (route.protocols) for (const [protocol, port] of [['vless', route.protocols.realityPort], ['trojan', route.protocols.trojanPort], ['hysteria2', route.protocols.hysteriaPort]]) {
+          if (route.protocols) for (const [protocol, port] of [['hysteria2', route.protocols.hysteriaPort]]) {
             const address = endpoint.replace(/:\d+$/, ':' + port);
             profiles.push({ route: route.id, protocol, endpoint: address, link: protocol + '://preview@' + address + '#' + route.id });
           }

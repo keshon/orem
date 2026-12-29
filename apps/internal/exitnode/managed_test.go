@@ -38,15 +38,15 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	if !strings.Contains(string(caddy), ":443, exit.example.com") || !strings.Contains(string(caddy), "https://exit.example.com:9444") {
 		t.Fatal("exit must manage the same public hostname on both TLS listeners")
 	}
-	if !strings.Contains(string(caddy), "https://exit.example.com:9445") || !strings.Contains(string(caddy), "respond @connect 405") {
-		t.Fatal("REALITY fallback must reject proxy CONNECT")
+	if strings.Contains(string(caddy), ":9445") || !strings.Contains(string(caddy), "respond @connect 405") {
+		t.Fatal("Hysteria fallback must reject proxy CONNECT")
 	}
 	if !strings.Contains(string(caddy), "http://:9446 {\n bind 127.0.0.1\n import cover_web") ||
 		!strings.Contains(string(caddy), "servers 127.0.0.1:9446 {\n  protocols h1 h2c") {
-		t.Fatal("Trojan and Hysteria must use a private HTTP fallback")
+		t.Fatal("Hysteria must use a private HTTP fallback")
 	}
-	if !strings.Contains(string(caddy), "respond @control 404") || strings.Count(string(caddy), "import cover_web") != 2 {
-		t.Fatal("both fallback listeners must reject private control routes")
+	if !strings.Contains(string(caddy), "respond @control 404") || strings.Count(string(caddy), "import cover_web") != 1 {
+		t.Fatal("the fallback listener must reject private control routes")
 	}
 	egress, err := os.ReadFile(filepath.Join(dir, "egress.json"))
 	if err != nil {
@@ -171,7 +171,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(caddy), "issuer acme") || strings.Count(string(caddy), "get_certificate orem_file") != 3 {
+	if strings.Contains(string(caddy), "issuer acme") || strings.Count(string(caddy), "get_certificate orem_file") != 2 {
 		t.Fatal("external certificates must not enable an ACME issuer")
 	}
 

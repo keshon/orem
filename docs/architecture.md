@@ -24,13 +24,12 @@ flowchart LR
 ```
 
 Naive Proxy uses Caddy, the Go authorizer, and sing-box for UDP over TCP.
-Xray handles VLESS with REALITY and Trojan, and Hysteria handles Hysteria 2.
-Relay agents carry Naive, VLESS and Trojan through one route-authenticated
+Hysteria serves the optional UDP profile.
+Relay agents carry Naive through one route-authenticated
 TCP/mTLS stream from entry to exit. Intermediate relays forward that encrypted
 stream to a fixed next hop and accept it only from the configured previous
 node's public or private address. The exit selects a signed local service;
-only the Naive adapter injects its route-specific PROXY header. Xray's relayed
-TCP listeners bind to loopback. Native Hysteria datagrams use adjacent
+the Naive adapter injects its route-specific PROXY header. Native Hysteria datagrams use adjacent
 WireGuard links and private UDP listeners. A WireGuard outage therefore does
 not interrupt the route's TCP profiles, including Naive UDP-over-TCP.
 Each exit receives route-specific credentials and only publishes a new route
@@ -53,8 +52,7 @@ an installed node policy require firewall restrictions on their gateway port.
 Transport migration proceeds from exit toward entry. Until the entry confirms
 its new mTLS listener after authenticated end-to-end preflight, transit relays
 retain the old fixed downstream for TLS without the new ALPN. The new ALPN
-uses the candidate TCP path. VLESS/Trojan forwarding and engine binding switch
-only after entry acknowledgement. A failed candidate handshake therefore leaves
+uses the candidate TCP path. A failed candidate handshake therefore leaves
 the established route available; this temporary dispatch disappears after
 acknowledgement. Derived TCP endpoints are not saved as port reservations.
 

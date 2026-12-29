@@ -457,7 +457,7 @@ const $ = s => document.querySelector(s);
 const svg = BM.icon, toast = BM.toast, flash = BM.flash;
 const groupedDemoGroups = ['Direct', 'Via North', 'Via West', 'East to remote'].map(label => ({
   label,
-  options: (label === 'Direct' ? ['NaiveProxy'] : ['NaiveProxy', 'VLESS REALITY', 'Trojan', 'Hysteria 2']).map(protocol => ({
+  options: (label === 'Direct' ? ['NaiveProxy'] : ['NaiveProxy', 'Hysteria 2']).map(protocol => ({
     label: protocol, value: protocol + ' / ' + label, display: protocol + ' · ' + label,
   })),
 }));

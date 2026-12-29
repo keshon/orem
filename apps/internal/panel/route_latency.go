@@ -112,18 +112,15 @@ func (p *panel) checkRoute(ctx context.Context, route stackstate.Route, disabled
 		probeCA = p.enrollment.probeCA
 	}
 	account := stackstate.Account{Login: probe.login, Password: probe.password, Routes: route.ID, Status: "enabled"}
-	for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
-		if !disabled.Enabled(protocol) {
-			continue
-		}
+	if protocol := stackstate.Hysteria2; disabled.Enabled(protocol) {
 		credential, err := account.CredentialFor(route, protocol)
 		if err == nil {
 			err = health.VerifyProtocol(ctx, probeCA, route.Host, endpoint.Addr(), *route.Protocols, protocol, credential.Secret)
 		}
 		if err != nil {
 			result.Status = "Traffic check failed"
-			result.Protocols[string(protocol)] = fmt.Sprintf("%s", err)
-			continue
+			result.Protocols[string(protocol)] = err.Error()
+			return result
 		}
 		result.Protocols[string(protocol)] = "HTTPS and UDP passed"
 	}

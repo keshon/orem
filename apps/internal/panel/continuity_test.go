@@ -66,9 +66,9 @@ func TestPublishedProfileContinuity(t *testing.T) {
 			t.Fatal(err)
 		}
 	} else {
-		plan := stackstate.ProtocolProfiles{RealityPort: entry.Port(), TrojanPort: entry.Port(), HysteriaPort: entry.Port(), RealityPublic: link.Query().Get("pbk"), ShortID: link.Query().Get("sid")}
+		plan := stackstate.ProtocolProfiles{HysteriaPort: entry.Port()}
 		var pins []string
-		if pin := os.Getenv("OREM_TEST_PUBLIC_KEY_PIN"); pin != "" && protocol != stackstate.VLESS {
+		if pin := os.Getenv("OREM_TEST_PUBLIC_KEY_PIN"); pin != "" {
 			pins = []string{pin}
 		}
 		local, closeClient, err := health.StartClient(ctx, os.Getenv("SSL_CERT_FILE"), host, entry.Addr(), plan, protocol, link.User.Username(), pins)

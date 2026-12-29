@@ -1,12 +1,9 @@
 package controller
 
 import (
-	"encoding/json"
-	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/stackstate"
 	"net/netip"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -23,12 +20,12 @@ func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path.Engine.CredentialRoute != "stable" || path.Public.RealityPort == first.Port() || path.Public.RealityPort == path.Public.TrojanPort {
+	if path.Engine.CredentialRoute != "stable" || path.Public.HysteriaPort == first.Port() {
 		t.Fatal("invalid public protocol allocation")
 	}
 	for _, id := range []string{"first", "second"} {
 		f := path.Forwards[id]
-		if len(f) != 3 || !f[2].UDP || f[0].Bind != f[2].Bind || f[0].Target != f[2].Target {
+		if len(f) != 1 || !f[0].UDP {
 			t.Fatalf("invalid transport forwarding for %s", id)
 		}
 	}
@@ -39,26 +36,20 @@ func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {
 		name  string
 		count int
 	}{
-		{"none", 3}, {"vless", 2}, {"trojan", 2}, {"hysteria2", 2}, {"vless,trojan,hysteria2", 0},
+		{"none", 1}, {"hysteria2", 0},
 	} {
 		disabled, err := stackstate.ParseDisabledProtocols(test.name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		engine := path.ActiveEngine(disabled)
-		if engine.Enabled() != (test.count != 0) || (engine.RealityPort != 0) != disabled.Enabled(stackstate.VLESS) ||
-			(engine.TrojanPort != 0) != disabled.Enabled(stackstate.Trojan) || (engine.HysteriaPort != 0) != disabled.Enabled(stackstate.Hysteria2) {
+		if engine.Enabled() != (test.count != 0) {
 			t.Fatal("exit listeners do not match global switches")
 		}
 		for _, id := range []string{"first", "second"} {
 			active := path.ActiveForwards(id, disabled)
 			if len(active) != test.count {
 				t.Fatal("incorrect relay listener count")
-			}
-			for index, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
-				if slices.Contains(active, path.Forwards[id][index]) != disabled.Enabled(protocol) {
-					t.Fatalf("incorrect %s forwarding on %s", protocol, id)
-				}
 			}
 		}
 	}
@@ -82,7 +73,7 @@ func TestProtocolPlanSkipsHostPorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path.Engine.RealityPort != 30001 || path.Engine.TrojanPort != 30003 || path.Public.RealityPort != 31003 || path.Public.TrojanPort != 31004 {
+	if path.Engine.HysteriaPort != 30001 || path.Public.HysteriaPort != 31003 {
 		t.Fatalf("occupied host port allocated: engine=%+v public=%+v", path.Engine, path.Public)
 	}
 	relay := caps["relay"]
@@ -99,42 +90,5 @@ func TestProtocolPlanSkipsHostPorts(t *testing.T) {
 	caps["exit"] = exit
 	if _, err := PlanProtocols(ProtocolReservation{ID: "full", Nodes: []string{"exit"}}, caps, nil); err == nil {
 		t.Fatal("allocated a port when the engine range was exhausted")
-	}
-}
-
-func TestStreamServicesAreIndependentOfSavedForwardOrder(t *testing.T) {
-	reality := netip.MustParseAddrPort("192.0.2.1:31001")
-	trojan := netip.MustParseAddrPort("192.0.2.1:31002")
-	plans := []nodepolicy.Forward{{Route: "path", Bind: reality, Target: netip.MustParseAddrPort("10.247.1.3:30000")}, {Route: "path", Bind: trojan, Target: netip.MustParseAddrPort("10.247.1.3:30001")}, {Route: "path", Bind: reality, Target: netip.MustParseAddrPort("10.247.1.3:30000"), UDP: true}}
-	for _, order := range [][]int{{0, 1, 2}, {1, 0, 2}, {2, 1, 0}} {
-		path := ProtocolPath{Nodes: []string{"entry", "exit"}, TCPUpstream: netip.MustParseAddrPort("192.0.2.2:17442"), Forwards: map[string][]nodepolicy.Forward{"entry": {plans[order[0]], plans[order[1]], plans[order[2]]}}}
-		for _, plan := range path.ActiveForwards("entry", 0) {
-			if plan.UDP {
-				continue
-			}
-			want := nodepolicy.StreamReality
-			if plan.Bind == trojan {
-				want = nodepolicy.StreamTrojan
-			}
-			if plan.Service != want {
-				t.Fatalf("order %v port %d: service %d, want %d", order, plan.Bind.Port(), plan.Service, want)
-			}
-		}
-		disabled, err := stackstate.ParseDisabledProtocols("vless")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, plan := range path.ActiveForwards("entry", disabled) {
-			if !plan.UDP && plan.Service != nodepolicy.StreamTrojan {
-				t.Fatal("selector and protocol switches disagree")
-			}
-		}
-		raw, err := json.Marshal(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(raw), "17442") || strings.Contains(string(raw), "streamGateway") || strings.Contains(string(raw), "TCPUpstream") {
-			t.Fatal("derived TCP upstream persisted with reservations")
-		}
 	}
 }
