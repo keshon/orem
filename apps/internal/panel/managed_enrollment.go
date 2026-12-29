@@ -84,6 +84,13 @@ func (x relayExit) hasPeer(ctx context.Context, route string) (bool, error) {
 	return err == nil && peer.Route == route, err
 }
 
+// Older controllers allowed IPv4 literals on existing exit routes.
+// New registrations and route changes still require DNS names.
+func storedExitHost(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	return stackstate.ValidExitHost(host) || err == nil && addr.Is4()
+}
+
 // retireListenerIdentity runs under the policy lock. A remote exit must
 // have applied the route removal before its issuer will retire the key.
 func (p *panel) retireListenerIdentity(ctx context.Context, id, route string) error {
@@ -99,7 +106,7 @@ func (p *panel) retireListenerIdentity(ctx context.Context, id, route string) er
 	}
 	host := routes[id].Host
 	record, err := fleet.Load(p.policies.dir, id)
-	if err != nil || !stackstate.ValidExitHost(host) || record.RelayControl == "" {
+	if err != nil || !storedExitHost(host) || record.RelayControl == "" {
 		return errors.New("remote relay enrollment is unavailable")
 	}
 	target := relayExit{host: host, controlToken: record.RelayControl}
@@ -115,7 +122,7 @@ func (p *panel) relayExit(id string) (relayExit, error) {
 		return relayExit{}, errors.New("could not read exit routes")
 	}
 	route := routes[id]
-	if !stackstate.ValidExitHost(route.Host) {
+	if !storedExitHost(route.Host) {
 		return relayExit{}, errors.New("attach a direct route to set the exit hostname first")
 	}
 	p.policies.mu.Lock()

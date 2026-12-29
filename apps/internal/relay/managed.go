@@ -14,7 +14,7 @@ type Managed struct {
 	forwards map[netip.AddrPort]*forwardSocket
 }
 
-func NewManaged(source *nodepolicy.Source, allowedPorts string) (*Managed, error) {
+func NewManaged(source nodepolicy.Source, allowedPorts string) (*Managed, error) {
 	entries, err := managedListeners(allowedPorts, make(chan struct{}, 256))
 	if err != nil {
 		return nil, err
@@ -22,15 +22,16 @@ func NewManaged(source *nodepolicy.Source, allowedPorts string) (*Managed, error
 
 	target := new(atomic.Pointer[string])
 	target.Store(new(string))
-	source.Unified = true
-	source.RelayRoute = source.Node
 
 	source.ListenerPorts = entries.advertisedPorts()
 	source.MultiListener = true
 	source.OccupiedPorts = occupiedPorts
 
-	return &Managed{relay: relayRuntime{source: *source, target: target, entries: entries}}, nil
+	return &Managed{relay: relayRuntime{source: source, target: target, entries: entries}}, nil
 }
+
+// Source returns the policy source with the listener capabilities used for restoration.
+func (r *Managed) Source() nodepolicy.Source { return r.relay.source }
 
 func (r *Managed) Close() {
 	for _, socket := range r.forwards {

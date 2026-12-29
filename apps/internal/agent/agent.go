@@ -16,10 +16,15 @@ import (
 	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
+type linkDevice interface {
+	Apply(context.Context, nodepolicy.LinkConfig) error
+	Remove(context.Context) error
+}
+
 type nodeRuntime struct {
 	source      nodepolicy.Source
 	relay       *relay.Managed
-	links       *wireguard.Device
+	links       linkDevice
 	activeLinks *nodepolicy.LinkConfig
 	exit        ExitRuntime
 }
@@ -41,11 +46,14 @@ func Run(ctx context.Context, source nodepolicy.Source, allowedPorts string, int
 		return err
 	}
 	source.LinkKey = device.PublicKey
-	forwarder, err := relay.NewManaged(&source, allowedPorts)
+	source.Unified = true
+	source.RelayRoute = source.Node
+	forwarder, err := relay.NewManaged(source, allowedPorts)
 	if err != nil {
 		return err
 	}
 	defer forwarder.Close()
+	source = forwarder.Source()
 	runtime := &nodeRuntime{source: source, links: device, exit: exit, relay: forwarder}
 	nodepolicy.Poll(ctx, source, runtime, interval)
 	return nil
@@ -103,8 +111,8 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 				// There is no committed policy on a fresh node. Retire any
 				// candidate listeners and engines before retrying enrollment.
 				r.relay.Close()
-				if r.exit != nil && r.activeLinks != nil {
-					recoveryErr = r.exit.Reconcile(ctx, r.activeLinks.Address, nodepolicy.Snapshot{})
+				if r.exit != nil {
+					recoveryErr = r.exit.Reconcile(ctx, linkAddress(r.activeLinks), nodepolicy.Snapshot{})
 				}
 			}
 			err = errors.Join(err, recoveryErr)
@@ -131,6 +139,9 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		if err != nil {
 			return err
 		}
+	}
+	if err = ctx.Err(); err != nil {
+		return err
 	}
 	err = r.source.Commit(candidate)
 	if err != nil {
