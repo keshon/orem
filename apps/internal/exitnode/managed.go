@@ -5,8 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/keshon/orem/apps/internal/exitnode/naive"
-	"github.com/keshon/orem/apps/internal/gateway"
 	"log"
 	"net"
 	"net/netip"
@@ -20,6 +18,8 @@ import (
 
 	"github.com/keshon/orem/apps/internal/certificates"
 	"github.com/keshon/orem/apps/internal/exitnode/hysteria"
+	"github.com/keshon/orem/apps/internal/exitnode/naive"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/registration"

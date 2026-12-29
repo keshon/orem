@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
+	"github.com/keshon/orem/apps/internal/controller/routing"
 )
 
 func TestParseOccupiedPorts(t *testing.T) {
@@ -28,16 +29,16 @@ func TestParseOccupiedPorts(t *testing.T) {
 }
 
 func TestHysteriaReservationRequiresFreshPortReport(t *testing.T) {
-	p := &exitPolicies{dir: t.TempDir(), seen: map[string]time.Time{"exit": time.Now()}}
-	record := registeredExit{Protocols: true, Node: &registeredNode{Address: netip.MustParseAddr("192.0.2.1"), PrivateAddress: netip.MustParseAddr("10.0.0.1"), ExitHost: "exit.example.com"}}
+	p := &policyService{dir: t.TempDir(), seen: map[string]time.Time{"exit": time.Now()}}
+	record := fleet.Record{Protocols: true, Node: &fleet.Node{Address: netip.MustParseAddr("192.0.2.1"), PrivateAddress: netip.MustParseAddr("10.0.0.1"), ExitHost: "exit.example.com"}}
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p.registration("exit"), raw, 0600); err != nil {
+	if err := os.WriteFile(fleet.RecordPath(p.dir, "exit"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	reservation := controller.HysteriaReservation{ID: "test", Nodes: []string{"exit"}}
+	reservation := routing.HysteriaReservation{ID: "test", Nodes: []string{"exit"}}
 	if _, err := p.reserveProtocols(reservation, true); err == nil {
 		t.Fatal("allocated ports without a report")
 	}

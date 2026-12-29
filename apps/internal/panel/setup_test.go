@@ -37,7 +37,7 @@ func TestSetupNodesPreserveRouteEndpointsAndUnattachedRegistration(t *testing.T)
 			{ID: "chain", Hops: []string{"192.0.2.20:443", "192.0.2.10:443"}, ExitID: "remote", Host: "exit.example.com"},
 		},
 	}
-	nodes := topology.nodes([]exitStatus{{ID: "remote", RelayPort: 17442}, {ID: "pending"}})
+	nodes := topology.nodes([]nodeStatus{{ID: "remote", RelayPort: 17442}, {ID: "pending"}})
 	ids := make([]string, 0, len(nodes))
 	for _, node := range nodes {
 		ids = append(ids, node.ID)

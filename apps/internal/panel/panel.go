@@ -38,7 +38,7 @@ type panel struct {
 	sessions       sessions
 	changes        changes
 	enrollment     *relayEnrollment
-	exits          *exitPolicies
+	policies       *policyService
 	healthMu       sync.Mutex
 	healthRevision string
 	health         map[string]routeHealth
@@ -94,14 +94,14 @@ func Run(args []string) error {
 	if enrollment != nil {
 		enrollment.probeCA = *probeCA
 	}
-	exits, err := configureExitPolicies(rootPath, *exitSigner, *publicHost)
+	exits, err := configurePolicies(rootPath, *exitSigner, *publicHost)
 	if err != nil {
 		return err
 	}
 	if exits != nil {
 		exits.releaseRepository = *nodeImage
 	}
-	app := &panel{root: rootPath, enrollment: enrollment, exits: exits}
+	app := &panel{root: rootPath, enrollment: enrollment, policies: exits}
 	server := &http.Server{
 		Handler:           app.handler(net.JoinHostPort("127.0.0.1", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)), *publicHost),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -164,20 +164,20 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /setup/node-label", p.renameNode)
 	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
-	if p.exits != nil {
-		mux.HandleFunc("GET /setup/exits", p.exits.list)
-		mux.HandleFunc("GET /setup/upgrades", p.exits.getUpgrades)
-		mux.HandleFunc("GET /setup/releases", p.exits.listPublishedVersions)
-		mux.HandleFunc("GET /setup/releases/{version}", p.exits.getPublishedDigest)
-		mux.HandleFunc("POST /setup/upgrades", p.exits.startUpgrades)
-		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
+	if p.policies != nil {
+		mux.HandleFunc("GET /setup/exits", p.policies.list)
+		mux.HandleFunc("GET /setup/upgrades", p.policies.getUpgrades)
+		mux.HandleFunc("GET /setup/releases", p.policies.listPublishedVersions)
+		mux.HandleFunc("GET /setup/releases/{version}", p.policies.getPublishedDigest)
+		mux.HandleFunc("POST /setup/upgrades", p.policies.startUpgrades)
+		mux.HandleFunc("POST /setup/exits/{id}", p.policies.register)
 		mux.HandleFunc("POST /setup/nodes/{id}", p.registerNode)
-		mux.HandleFunc("GET /setup/exits/{id}", p.exits.status)
-		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)
-		mux.HandleFunc("POST /exit-policy/{id}/enroll", p.exits.enrollNode)
-		mux.HandleFunc("POST /exit-policy/{id}/traffic", p.exits.receiveTraffic)
+		mux.HandleFunc("GET /setup/exits/{id}", p.policies.status)
+		mux.HandleFunc("GET /exit-policy/{id}", p.policies.serve)
+		mux.HandleFunc("POST /exit-policy/{id}/enroll", p.policies.enrollNode)
+		mux.HandleFunc("POST /exit-policy/{id}/traffic", p.policies.receiveTraffic)
 		mux.HandleFunc("POST /setup/relays/{id}", p.registerRelay)
-		mux.HandleFunc("POST /setup/relays/{id}/upstream", p.exits.setRelayUpstream)
+		mux.HandleFunc("POST /setup/relays/{id}/upstream", p.policies.setRelayUpstream)
 		mux.HandleFunc("POST /setup/relays/{id}/listener/{action}", p.manageListener)
 	}
 	mux.HandleFunc("GET /users", p.users)
@@ -291,8 +291,8 @@ func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	traffic := map[string]uint64(nil)
-	if p.exits != nil && p.exits.traffic != nil {
-		report, updated := p.exits.traffic.Snapshot()
+	if p.policies != nil && p.policies.traffic != nil {
+		report, updated := p.policies.traffic.Snapshot()
 		if !updated.IsZero() {
 			traffic = report.Bytes
 		}
@@ -330,9 +330,9 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to read stack configuration.", http.StatusServiceUnavailable)
 		return
 	}
-	var statuses []exitStatus
-	if p.exits != nil {
-		statuses, err = p.exits.statuses()
+	var statuses []nodeStatus
+	if p.policies != nil {
+		statuses, err = p.policies.statuses()
 		topology.NodeRegistration = true
 		topology.NodeStatusUnavailable = err != nil
 		for _, status := range statuses {

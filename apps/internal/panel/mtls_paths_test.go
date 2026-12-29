@@ -7,24 +7,24 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-
 	"slices"
 	"testing"
 
-	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
+	"github.com/keshon/orem/apps/internal/controller/routing"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 func TestTCPNeighborsAdoptedMasterDoesNotUsePolicyHostname(t *testing.T) {
 	dir := t.TempDir()
-	p := &exitPolicies{dir: dir, registry: filepath.Join(dir, "users"), publicHost: "controller.test"}
-	record := registeredExit{Node: &registeredNode{ExitHost: "exit.test", LegacyRoot: "/opt/orem/controller"}}
+	p := &policyService{dir: dir, registry: filepath.Join(dir, "users"), publicHost: "controller.test"}
+	record := fleet.Record{Node: &fleet.Node{ExitHost: "exit.test", LegacyRoot: "/opt/orem/controller"}}
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := nodepolicy.WritePrivate(p.registration("master"), raw); err != nil {
+	if err := nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "master"), raw); err != nil {
 		t.Fatal(err)
 	}
 	for _, binding := range []string{"", "# master-exit master exit.test\n"} {
@@ -44,18 +44,18 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &exitPolicies{dir: dir, registry: filepath.Join(dir, "users"), key: keyPair}
+	p := &policyService{dir: dir, registry: filepath.Join(dir, "users"), key: keyPair}
 	ids := []string{"entry", "middle", "exit"}
 	public := []string{"192.0.2.10", "192.0.2.20", "192.0.2.30"}
 	private := []string{"10.247.1.2", "10.247.1.3", "10.247.1.4"}
 	key := "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	for i, id := range ids {
-		record := registeredExit{Applied: 1, Published: 1, SupportsMTLS: true, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}, Node: &registeredNode{Address: netip.MustParseAddr(public[i]), PrivateAddress: netip.MustParseAddr(private[i]), LinkPort: 29546, GatewayPort: 17442, PublicKey: key}}
+		record := fleet.Record{Applied: 1, Published: 1, SupportsMTLS: true, Relay: &nodepolicy.RelayConfig{Route: id, Listeners: []nodepolicy.RelayListenerPlan{{Route: "path", Identity: nodepolicy.RelayIdentityPlan{ID: "generation"}}}}, Node: &fleet.Node{Address: netip.MustParseAddr(public[i]), PrivateAddress: netip.MustParseAddr(private[i]), LinkPort: 29546, GatewayPort: 17442, PublicKey: key}}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = nodepolicy.WritePrivate(p.registration(id), raw)
+		err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +67,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		}
 	}
 	for _, id := range ids[:2] {
-		r, err := p.load(id)
+		r, err := fleet.Load(p.dir, id)
 		if err != nil || !p.acknowledgeMTLS(id, &r, 1) {
 			t.Fatalf("acknowledgement for %s: %v", id, err)
 		}
@@ -75,7 +75,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = nodepolicy.WritePrivate(p.registration(id), raw); err != nil {
+		if err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,7 +84,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	hops := []netip.AddrPort{netip.MustParseAddrPort("192.0.2.10:31000"), netip.MustParseAddrPort("192.0.2.20:31000")}
-	path := controller.HysteriaPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, Public: stackstate.HysteriaConfig{HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
+	path := routing.HysteriaPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, Public: stackstate.HysteriaConfig{HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
 	for i, id := range ids[:2] {
 		bind := netip.MustParseAddr(private[i])
 		if i == 0 {
@@ -97,7 +97,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 			{Route: "path", Bind: netip.AddrPortFrom(bind, 31001), Target: netip.AddrPortFrom(target, 30000), UDP: true},
 		}
 	}
-	err = p.saveHysteriaPaths(map[string]controller.HysteriaPath{"path": path})
+	err = routing.SavePaths(p.dir, map[string]routing.HysteriaPath{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths, err := p.protocolPaths()
+	paths, err := routing.LoadPaths(p.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal("transit conversion changed identity or retained a private TCP dependency")
 	}
 	// An entry's extra TCP listeners cannot precede its mTLS identity assignment.
-	entryRecord, err := p.load("entry")
+	entryRecord, err := fleet.Load(p.dir, "entry")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = nodepolicy.WritePrivate(p.registration("entry"), entryRaw)
+	err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "entry"), entryRaw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = nodepolicy.WritePrivate(p.registration("entry"), entryRaw)
+	err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "entry"), entryRaw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := p.load("middle")
+	record, err := fleet.Load(p.dir, "middle")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	// transit's legacy downstream, even when the candidate TCP socket opens.
 	entryRecord.MTLSGenerations = nil
 	entryRaw, _ = json.Marshal(entryRecord)
-	if err := nodepolicy.WritePrivate(p.registration("entry"), entryRaw); err != nil {
+	if err := nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "entry"), entryRaw); err != nil {
 		t.Fatal(err)
 	}
 	pendingRelay, err := p.mtlsRelayPlan("middle", config)
@@ -185,7 +185,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	}
 	entryRecord.MTLSGenerations = map[string]string{"path": "generation"}
 	entryRaw, _ = json.Marshal(entryRecord)
-	if err := nodepolicy.WritePrivate(p.registration("entry"), entryRaw); err != nil {
+	if err := nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "entry"), entryRaw); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.ReadFile(filepath.Join(dir, "protocol-paths.json"))
@@ -198,7 +198,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = nodepolicy.WritePrivate(p.registration("middle"), rawRevision)
+	err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "middle"), rawRevision)
 	if err != nil || !p.mtlsDownstreamReady("path", ids) {
 		t.Fatal("ordinary policy update reverted the stream path", err)
 	}
@@ -208,7 +208,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = nodepolicy.WritePrivate(p.registration("middle"), raw)
+	err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "middle"), raw)
 	if err != nil {
 		t.Fatal(err)
 	}

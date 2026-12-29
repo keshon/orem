@@ -2,13 +2,13 @@ package exitnode
 
 import (
 	"encoding/json"
-	"github.com/keshon/orem/apps/internal/exitnode/naive"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/keshon/orem/apps/internal/exitnode/naive"
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/registration"
 )

@@ -2,14 +2,14 @@ package panel
 
 import (
 	"context"
-	"github.com/keshon/orem/apps/internal/imageregistry"
 	"net/http"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/imageregistry"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
-func (p *exitPolicies) listPublishedVersions(w http.ResponseWriter, r *http.Request) {
+func (p *policyService) listPublishedVersions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	versions, err := imageregistry.Versions(ctx, imageregistry.HTTPClient(), p.releaseRepository)
@@ -19,7 +19,7 @@ func (p *exitPolicies) listPublishedVersions(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusOK, versions)
 }
-func (p *exitPolicies) getPublishedDigest(w http.ResponseWriter, r *http.Request) {
+func (p *policyService) getPublishedDigest(w http.ResponseWriter, r *http.Request) {
 	version := r.PathValue("version")
 	if !nodepolicy.ValidVersion(version) {
 		http.Error(w, "Invalid release version.", http.StatusBadRequest)

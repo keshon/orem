@@ -8,11 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
+	"github.com/keshon/orem/apps/internal/controller/routing"
 )
 
 func (p *panel) enableDirectProtocols(w http.ResponseWriter, r *http.Request, id string) {
-	if p.exits == nil || p.enrollment == nil || !routeID.MatchString(id) {
+	if p.policies == nil || p.enrollment == nil || !routeID.MatchString(id) {
 		http.Error(w, "Choose a managed direct route.", http.StatusBadRequest)
 		return
 	}
@@ -33,20 +34,20 @@ func (p *panel) enableDirectProtocols(w http.ResponseWriter, r *http.Request, id
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	p.exits.mu.Lock()
-	record, err := p.exits.load(route.ExitID)
-	online := p.exits.online(route.ExitID)
-	p.exits.mu.Unlock()
+	p.policies.mu.Lock()
+	record, err := fleet.Load(p.policies.dir, route.ExitID)
+	online := p.policies.online(route.ExitID)
+	p.policies.mu.Unlock()
 	if err != nil || !online || record.Node == nil || !record.Protocols || record.Node.ExitHost != route.Host {
 		http.Error(w, "The native exit must be online and support all protocols.", http.StatusConflict)
 		return
 	}
-	path, err := p.exits.reserveProtocols(controller.HysteriaReservation{ID: id, Nodes: []string{route.ExitID}}, true)
+	path, err := p.policies.reserveProtocols(routing.HysteriaReservation{ID: id, Nodes: []string{route.ExitID}}, true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	if err = p.exits.waitProtocols(ctx, path); err != nil {
+	if err = p.policies.waitProtocols(ctx, path); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
@@ -58,7 +59,7 @@ func (p *panel) enableDirectProtocols(w http.ResponseWriter, r *http.Request, id
 	// The existing HTTP gateway calls this route 'direct'; the new engines use its stable ID.
 	probe.registry = strings.TrimSuffix(probe.registry, "\n") + ",direct\n"
 	stage := &stagedReconnect{exitID: route.ExitID, probeRegistry: probe.registry, direct: true}
-	release, err := p.exits.stagePolicy(ctx, stage)
+	release, err := p.policies.stagePolicy(ctx, stage)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

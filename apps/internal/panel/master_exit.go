@@ -11,7 +11,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
+	"github.com/keshon/orem/apps/internal/controller/routing"
 	"github.com/keshon/orem/apps/internal/profiles"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
@@ -19,7 +20,7 @@ import (
 // adoptMaster verifies the existing public ingress against the registered
 // agent with a temporary identity before transferring catalog ownership.
 func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
-	if p.exits == nil || p.enrollment == nil || !exitID.MatchString(id) || id == "local" {
+	if p.policies == nil || p.enrollment == nil || !exitID.MatchString(id) || id == "local" {
 		http.Error(w, "Choose a registered master exit.", http.StatusBadRequest)
 		return
 	}
@@ -31,26 +32,26 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "Master exit is already managed or catalog is unavailable.", http.StatusConflict)
 		return
 	}
-	p.exits.mu.Lock()
-	record, err := p.exits.load(id)
-	online := p.exits.online(id)
-	p.exits.mu.Unlock()
+	p.policies.mu.Lock()
+	record, err := fleet.Load(p.policies.dir, id)
+	online := p.policies.online(id)
+	p.policies.mu.Unlock()
 	if err != nil || record.Node == nil || record.Node.ExitHost != catalog.Host || record.Node.WebUpstream == "" || !online || !record.Protocols {
 		http.Error(w, "Register the native agent with the master hostname and wait for its policy.", http.StatusConflict)
 		return
 	}
-	path, err := p.exits.reserveProtocols(controller.HysteriaReservation{ID: "direct", Nodes: []string{id}}, true)
+	path, err := p.policies.reserveProtocols(routing.HysteriaReservation{ID: "direct", Nodes: []string{id}}, true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	err = p.exits.waitProtocols(ctx, path)
+	err = p.policies.waitProtocols(ctx, path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	probe := p.exits.healthProbe("direct", "direct")
-	err = p.exits.waitHealthProbe(ctx, id, probe)
+	probe := p.policies.healthProbe("direct", "direct")
+	err = p.policies.waitHealthProbe(ctx, id, probe)
 	if err != nil {
 		http.Error(w, "Master agent did not acknowledge the probe policy.", http.StatusConflict)
 		return
@@ -65,8 +66,8 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 			break
 		}
 		if route.ExitID == "local" {
-			relayProbe := p.exits.healthProbe(route.ID, route.ID)
-			err = p.exits.waitHealthProbe(ctx, id, relayProbe)
+			relayProbe := p.policies.healthProbe(route.ID, route.ID)
+			err = p.policies.waitHealthProbe(ctx, id, relayProbe)
 			if err == nil {
 				err = p.enrollment.verifyRouteTraffic(ctx, catalog.Host, route.Hops[0], relayProbe)
 			}
@@ -88,7 +89,7 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (p *panel) verifyMasterSubscription(ctx context.Context, catalog stackstate.Catalog, address netip.Addr) error {
-	accounts, err := stackstate.LoadAccounts(p.exits.registry)
+	accounts, err := stackstate.LoadAccounts(p.policies.registry)
 	if err != nil {
 		return err
 	}

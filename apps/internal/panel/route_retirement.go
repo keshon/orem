@@ -11,10 +11,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
-func (p *exitPolicies) retirements() (map[string]string, error) {
+func (p *policyService) retirements() (map[string]string, error) {
 	records := make(map[string]string)
 	raw, err := os.ReadFile(filepath.Join(p.dir, "retirements.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -30,7 +31,7 @@ func (p *exitPolicies) retirements() (map[string]string, error) {
 	return records, err
 }
 
-func (p *exitPolicies) saveRetirements(records map[string]string) error {
+func (p *policyService) saveRetirements(records map[string]string) error {
 	raw, err := json.Marshal(records)
 	if err != nil {
 		return err
@@ -40,7 +41,7 @@ func (p *exitPolicies) saveRetirements(records map[string]string) error {
 
 // Record the issuer retirement before releasing a superseded path. All callers
 // hold the policy lock, so recovery after a failed write is idempotent.
-func (p *exitPolicies) recordRetirement(route, exit string) error {
+func (p *policyService) recordRetirement(route, exit string) error {
 	records, err := p.retirements()
 	if err != nil {
 		return err
@@ -54,7 +55,7 @@ func (p *exitPolicies) recordRetirement(route, exit string) error {
 
 // A node must acknowledge the policy that removes a generation before its
 // issuer can retire the enrolled key. Keep the network request outside the lock.
-func (p *exitPolicies) scheduleRetirements(record registeredExit, snapshot nodepolicy.Snapshot) {
+func (p *policyService) scheduleRetirements(record fleet.Record, snapshot nodepolicy.Snapshot) {
 	if record.Node == nil || record.Node.ExitHost == "" || record.RelayControl == "" {
 		return
 	}
@@ -76,7 +77,7 @@ func (p *exitPolicies) scheduleRetirements(record registeredExit, snapshot nodep
 	}
 }
 
-func (p *exitPolicies) retireGeneration(target relayExit, route, exit string) {
+func (p *policyService) retireGeneration(target relayExit, route, exit string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	err := target.control(ctx, http.MethodPost, "retire", route, &struct{}{})

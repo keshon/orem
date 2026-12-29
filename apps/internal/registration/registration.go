@@ -4,14 +4,15 @@ package registration
 import (
 	"encoding/hex"
 	"errors"
-	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/stackstate"
 	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)

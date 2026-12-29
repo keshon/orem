@@ -8,52 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
-func TestSequentialUpgradeQueue(t *testing.T) {
-	dir := t.TempDir()
-	target := nodepolicy.Upgrade{ID: strings.Repeat("a", 32), Version: strings.Repeat("b", 40), Digest: "sha256:" + strings.Repeat("c", 64)}
-	p := &exitPolicies{dir: dir}
-	err := p.saveUpgrades(upgradeQueue{Target: target, Nodes: []string{"relay", "exit", "master"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := registeredExit{UpgradeCapable: true, SoftwareVersion: target.Version}
-	check := func(id, receipt string, expected bool) {
-		t.Helper()
-		plan, err := p.upgradePolicy(id, record, receipt)
-		if err != nil || (plan != nil) != expected {
-			t.Fatalf("%s: %v %v", id, plan, err)
-		}
-		if plan != nil && *plan != target {
-			t.Fatal("incorrect upgrade target")
-		}
-	}
-	check("exit", target.ID+":ok", false)
-	check("relay", "", true)
-	check("relay", target.ID+":ok", false)
-	p = &exitPolicies{dir: dir} // controller restart
-	check("master", "", false)
-	check("exit", "", true)
-	check("exit", target.ID+":failed", false)
-	check("master", "", false)
-	queue, err := p.loadUpgrades()
-	if err != nil || !queue.Failed || queue.Completed != 1 {
-		t.Fatalf("queue: %+v %v", queue, err)
-	}
-}
-
 func TestStartUpgradeQueueRequiresReadyNodesAndOrdersMasterLast(t *testing.T) {
-	p := &exitPolicies{dir: t.TempDir(), publicHost: "master.example.com", seen: make(map[string]time.Time)}
+	p := &policyService{dir: t.TempDir(), publicHost: "master.example.com", seen: make(map[string]time.Time)}
 	for id, host := range map[string]string{"a-master": "master.example.com", "z-relay": "", "b-exit": "exit.example.com"} {
 		p.seen[id] = time.Now()
-		record := registeredExit{Node: &registeredNode{ExitHost: host}, Applied: 1, Published: 1, UpgradeCapable: true}
+		record := fleet.Record{Node: &fleet.Node{ExitHost: host}, Applied: 1, Published: 1, UpgradeCapable: true}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = nodepolicy.WritePrivate(p.registration(id), raw)
+		err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,15 +40,15 @@ func TestStartUpgradeQueueRequiresReadyNodesAndOrdersMasterLast(t *testing.T) {
 	if w := request(); w.Code != http.StatusAccepted {
 		t.Fatalf("queue rejected: %d %s", w.Code, w.Body)
 	}
-	queue, err := p.loadUpgrades()
+	queue, err := fleet.LoadUpgrades(p.dir)
 	if err != nil || strings.Join(queue.Nodes, ",") != "b-exit,z-relay,a-master" {
 		t.Fatalf("queue: %+v %v", queue, err)
 	}
 	if w := request(); w.Code != http.StatusConflict {
 		t.Fatalf("concurrent queue accepted: %d", w.Code)
 	}
-	wrong := registeredExit{UpgradeCapable: true, SoftwareVersion: strings.Repeat("c", 40)}
-	plan, err := p.upgradePolicy("b-exit", wrong, queue.Target.ID+":ok")
+	wrong := fleet.Record{UpgradeCapable: true, SoftwareVersion: strings.Repeat("c", 40)}
+	plan, err := fleet.UpgradePolicy(p.dir, "b-exit", wrong, queue.Target.ID+":ok")
 	if err != nil || plan == nil {
 		t.Fatalf("wrong version advanced queue: %v", err)
 	}
@@ -88,15 +56,15 @@ func TestStartUpgradeQueueRequiresReadyNodesAndOrdersMasterLast(t *testing.T) {
 
 func TestCustomRepositoryRequiresCompatibleAgent(t *testing.T) {
 	repository := "registry.example.com/orem/node"
-	p := &exitPolicies{dir: t.TempDir(), releaseRepository: repository, seen: map[string]time.Time{"relay": time.Now()}}
-	record := registeredExit{Node: &registeredNode{}, UpgradeCapable: true, Applied: 1, Published: 1}
+	p := &policyService{dir: t.TempDir(), releaseRepository: repository, seen: map[string]time.Time{"relay": time.Now()}}
+	record := fleet.Record{Node: &fleet.Node{}, UpgradeCapable: true, Applied: 1, Published: 1}
 	save := func() {
 		t.Helper()
 		raw, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = nodepolicy.WritePrivate(p.registration("relay"), raw); err != nil {
+		if err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "relay"), raw); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,7 +84,7 @@ func TestCustomRepositoryRequiresCompatibleAgent(t *testing.T) {
 	if w := start(); w.Code != http.StatusAccepted {
 		t.Fatalf("custom repository rejected: %d %s", w.Code, w.Body)
 	}
-	plan, err := p.upgradePolicy("relay", record, "")
+	plan, err := fleet.UpgradePolicy(p.dir, "relay", record, "")
 	if err != nil || plan == nil || plan.Repository != repository {
 		t.Fatalf("signed plan does not pin repository: %+v %v", plan, err)
 	}

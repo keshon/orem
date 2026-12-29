@@ -9,18 +9,19 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 // supportsMTLS keeps mixed-version paths on their existing transport until every
 // participant understands the authenticated service selector.
-func (p *exitPolicies) supportsMTLS(path []string) bool {
+func (p *policyService) supportsMTLS(path []string) bool {
 	if len(path) < 2 {
 		return false
 	}
 	for _, id := range path {
-		record, err := p.load(id)
+		record, err := fleet.Load(p.dir, id)
 		if err != nil || record.Node == nil || !record.SupportsMTLS {
 			return false
 		}
@@ -30,7 +31,7 @@ func (p *exitPolicies) supportsMTLS(path []string) bool {
 
 // mtlsDownstreamReady switches the entry only after the downstream transit listeners
 // have applied their public TCP endpoints. A blocked candidate keeps the old path.
-func (p *exitPolicies) mtlsDownstreamReady(route string, path []string) bool {
+func (p *policyService) mtlsDownstreamReady(route string, path []string) bool {
 	if !p.supportsMTLS(path) {
 		return false
 	}
@@ -42,8 +43,8 @@ func (p *exitPolicies) mtlsDownstreamReady(route string, path []string) bool {
 	return true
 }
 
-func (p *exitPolicies) mtlsApplied(id, route string) bool {
-	record, err := p.load(id)
+func (p *policyService) mtlsApplied(id, route string) bool {
+	record, err := fleet.Load(p.dir, id)
 	if err != nil || record.Relay == nil {
 		return false
 	}
@@ -59,7 +60,7 @@ func (p *exitPolicies) mtlsApplied(id, route string) bool {
 	return false
 }
 
-func (p *exitPolicies) acknowledgeMTLS(id string, record *registeredExit, ack uint64) bool {
+func (p *policyService) acknowledgeMTLS(id string, record *fleet.Record, ack uint64) bool {
 	if ack == 0 || ack != record.Published || len(p.key) != ed25519.PrivateKeySize {
 		return false
 	}
@@ -83,7 +84,7 @@ func (p *exitPolicies) acknowledgeMTLS(id string, record *registeredExit, ack ui
 
 // mtlsRelayPlan derives TCP endpoints without rewriting the saved reservations,
 // enrollment generations or client-facing listener ports.
-func (p *exitPolicies) mtlsRelayPlan(id string, config *nodepolicy.RelayConfig) (*nodepolicy.RelayConfig, error) {
+func (p *policyService) mtlsRelayPlan(id string, config *nodepolicy.RelayConfig) (*nodepolicy.RelayConfig, error) {
 	paths, err := p.linkRoutes()
 	if err != nil {
 		return nil, err
@@ -108,14 +109,14 @@ func (p *exitPolicies) mtlsRelayPlan(id string, config *nodepolicy.RelayConfig) 
 		if !ready {
 			continue
 		}
-		downstream, err := p.load(path[index+1])
+		downstream, err := fleet.Load(p.dir, path[index+1])
 		if err != nil {
 			return nil, err
 		}
 		target := plan.Identity.Gateway
 		if index > 0 {
 			target = plan.ForwardTo
-			previous, err := p.load(path[index-1])
+			previous, err := fleet.Load(p.dir, path[index-1])
 			if err != nil {
 				return nil, err
 			}
@@ -141,7 +142,7 @@ func (p *exitPolicies) mtlsRelayPlan(id string, config *nodepolicy.RelayConfig) 
 
 // tcpNeighbors includes staged paths and the saved catalog, independently of
 // WireGuard peers or Hysteria's enabled state. Call under the policy lock.
-func (p *exitPolicies) tcpNeighbors(id string) ([]netip.Addr, error) {
+func (p *policyService) tcpNeighbors(id string) ([]netip.Addr, error) {
 	paths, err := p.linkRoutes()
 	if err != nil {
 		return nil, err
@@ -151,7 +152,7 @@ func (p *exitPolicies) tcpNeighbors(id string) ([]netip.Addr, error) {
 		if len(path) < 2 || path[len(path)-1] != id {
 			continue
 		}
-		previous, err := p.load(path[len(path)-2])
+		previous, err := fleet.Load(p.dir, path[len(path)-2])
 		if err != nil {
 			return nil, err
 		}
@@ -172,7 +173,7 @@ func (p *exitPolicies) tcpNeighbors(id string) ([]netip.Addr, error) {
 	if err != nil {
 		return nil, err
 	}
-	record, err := p.load(id)
+	record, err := fleet.Load(p.dir, id)
 	if err != nil {
 		return nil, err
 	}

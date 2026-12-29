@@ -6,103 +6,67 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
+	"github.com/keshon/orem/apps/internal/controller/routing"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
-func (p *exitPolicies) protocolPaths() (map[string]controller.HysteriaPath, error) {
-	paths := make(map[string]controller.HysteriaPath)
-	raw, err := os.ReadFile(filepath.Join(p.dir, "protocol-paths.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return paths, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	err = json.Unmarshal(raw, &paths)
-	if paths == nil {
-		paths = make(map[string]controller.HysteriaPath)
-	}
-	if err != nil {
-		return nil, err
-	}
-	for route, path := range paths {
-		// Old reservations contain two TCP forwards alongside each UDP hop.
-		for id, plans := range path.Forwards {
-			path.Forwards[id] = slices.DeleteFunc(plans, func(plan nodepolicy.Forward) bool { return !plan.UDP })
-		}
-		path.Engine.RealityPort, path.Engine.TrojanPort = 0, 0
-		paths[route] = path
-	}
-	return paths, nil
-}
-
-func (p *exitPolicies) saveHysteriaPaths(paths map[string]controller.HysteriaPath) error {
-	raw, err := json.Marshal(paths)
-	if err != nil {
-		return err
-	}
-	return nodepolicy.WritePrivate(filepath.Join(p.dir, "protocol-paths.json"), raw)
-}
-
-// reserveProtocols owns private engine ports and public relay listeners for this path.
-// A retry reuses the saved UDP port on each hop.
-func (p *exitPolicies) reserveProtocols(reservation controller.HysteriaReservation, prepare bool) (controller.HysteriaPath, error) {
+func (p *policyService) reserveProtocols(reservation routing.HysteriaReservation, prepare bool) (routing.HysteriaPath, error) {
 	route, nodes, hops := reservation.ID, reservation.Nodes, reservation.Hops
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	paths, err := p.protocolPaths()
+	paths, err := routing.LoadPaths(p.dir)
 	if err != nil {
-		return controller.HysteriaPath{}, err
+		return routing.HysteriaPath{}, err
 	}
 	if previous, ok := paths[route]; ok {
 		if !slices.Equal(previous.Nodes, nodes) || !slices.Equal(previous.Hops, hops) || previous.Engine.CredentialRoute != reservation.StableID || previous.Replaces != reservation.Replaces {
-			return controller.HysteriaPath{}, errors.New("protocol route already reserved for another path")
+			return routing.HysteriaPath{}, errors.New("protocol route already reserved for another path")
 		}
 		return previous, nil
 	}
 	if !prepare {
-		return controller.HysteriaPath{}, errors.New("prepare protocol listeners first")
+		return routing.HysteriaPath{}, errors.New("prepare protocol listeners first")
 	}
-	capabilities := make(map[string]controller.HysteriaNode)
+	capabilities := make(map[string]routing.HysteriaNode)
 	for _, id := range nodes {
-		record, err := p.load(id)
+		record, err := fleet.Load(p.dir, id)
 		if err != nil || record.Node == nil || !record.Protocols {
-			return controller.HysteriaPath{}, errors.New("upgrade all nodes to the protocol-capable agent")
+			return routing.HysteriaPath{}, errors.New("upgrade all nodes to the protocol-capable agent")
 		}
 		node := record.Node
 		ports, reported := p.portReports[id]
 		if !reported || !p.online(id) {
-			return controller.HysteriaPath{}, fmt.Errorf("node %s has no current occupied-port report; update its agent and wait for it to reconnect", id)
+			return routing.HysteriaPath{}, fmt.Errorf("node %s has no current occupied-port report; update its agent and wait for it to reconnect", id)
 		}
-		capability := controller.HysteriaNode{Address: node.Address, PrivateAddress: node.PrivateAddress, FirstPort: node.FirstPort, LastPort: node.LastPort, GatewayPort: node.GatewayPort, LinkPort: node.LinkPort, ExitHost: node.ExitHost}
+		capability := routing.HysteriaNode{Address: node.Address, PrivateAddress: node.PrivateAddress, FirstPort: node.FirstPort, LastPort: node.LastPort, GatewayPort: node.GatewayPort, LinkPort: node.LinkPort, ExitHost: node.ExitHost}
 		capability.OccupiedPorts = ports
 		if record.Relay != nil {
 			capability.Listeners = record.Relay.ListenerPlans()
 		}
 		capabilities[id] = capability
 	}
-	path, err := controller.PlanHysteria(reservation, capabilities, paths)
+	path, err := routing.PlanHysteria(reservation, capabilities, paths)
 	if err != nil {
-		return controller.HysteriaPath{}, err
+		return routing.HysteriaPath{}, err
 	}
 	paths[route] = path
-	err = p.saveHysteriaPaths(paths)
+	err = routing.SavePaths(p.dir, paths)
 	if err != nil {
-		return controller.HysteriaPath{}, err
+		return routing.HysteriaPath{}, err
 	}
-	paths, err = p.protocolPaths()
+	paths, err = routing.LoadPaths(p.dir)
 	return paths[route], err
 }
 
-func (p *exitPolicies) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepolicy.Engine, error) {
-	paths, err := p.protocolPaths()
+func (p *policyService) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepolicy.Engine, error) {
+	paths, err := routing.LoadPaths(p.dir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -110,8 +74,8 @@ func (p *exitPolicies) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepo
 	if err != nil {
 		return nil, nil, err
 	}
-	forwards, engines := effectiveProtocolPolicy(paths, id, disabled)
-	record, err := p.load(id)
+	forwards, engines := routing.EffectivePolicy(paths, id, disabled)
+	record, err := fleet.Load(p.dir, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -131,34 +95,13 @@ func (p *exitPolicies) protocolPolicy(id string) ([]nodepolicy.Forward, []nodepo
 	return forwards, engines, nil
 }
 
-func effectiveProtocolPolicy(paths map[string]controller.HysteriaPath, id string, disabled stackstate.DisabledProtocols) ([]nodepolicy.Forward, []nodepolicy.Engine) {
-	var ids []string
-	for route := range paths {
-		ids = append(ids, route)
-	}
-	slices.Sort(ids)
-	var forwards []nodepolicy.Forward
-	var engines []nodepolicy.Engine
-	for _, route := range ids {
-		path := paths[route]
-		forwards = append(forwards, path.ActiveForwards(id, disabled)...)
-		if path.Exit == id {
-			engine := path.ActiveEngine(disabled)
-			if engine.Enabled() {
-				engines = append(engines, engine)
-			}
-		}
-	}
-	return forwards, engines
-}
-
-func (p *exitPolicies) waitProtocols(ctx context.Context, path controller.HysteriaPath) error {
+func (p *policyService) waitProtocols(ctx context.Context, path routing.HysteriaPath) error {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		pending := ""
 		p.mu.Lock()
-		paths, err := p.protocolPaths()
+		paths, err := routing.LoadPaths(p.dir)
 		if err != nil {
 			p.mu.Unlock()
 			return err
@@ -175,7 +118,7 @@ func (p *exitPolicies) waitProtocols(ctx context.Context, path controller.Hyster
 			return err
 		}
 		for index, id := range path.Nodes {
-			record, err := p.load(id)
+			record, err := fleet.Load(p.dir, id)
 			saved, readErr := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
 			engine := path.ActiveEngine(disabled)
 			wantEngine := id == path.Exit && engine.Enabled()
@@ -191,8 +134,8 @@ func (p *exitPolicies) waitProtocols(ctx context.Context, path controller.Hyster
 					pending = id
 					break
 				}
-				listener, _ := record.listenerAt(path.Hops[index].Port())
-				if listener == nil || listener.Route != path.Route || !listenerApplied(record, listener) {
+				listener, _ := record.ListenerAt(path.Hops[index].Port())
+				if listener == nil || listener.Route != path.Route || !fleet.ListenerApplied(record, listener) {
 					pending = id
 					break
 				}
@@ -220,8 +163,8 @@ func matchesRouteForwards(have, want []nodepolicy.Forward, route string) bool {
 	return slices.Equal(actual, want)
 }
 
-func (p *exitPolicies) removeProtocols(route string) error {
-	paths, err := p.protocolPaths()
+func (p *policyService) removeProtocols(route string) error {
+	paths, err := routing.LoadPaths(p.dir)
 	if err != nil {
 		return err
 	}
@@ -229,11 +172,11 @@ func (p *exitPolicies) removeProtocols(route string) error {
 		return nil
 	}
 	delete(paths, route)
-	return p.saveHysteriaPaths(paths)
+	return routing.SavePaths(p.dir, paths)
 }
 
-func (p *exitPolicies) protocolPortReserved(node string, port uint16, route string) bool {
-	paths, err := p.protocolPaths()
+func (p *policyService) protocolPortReserved(node string, port uint16, route string) bool {
+	paths, err := routing.LoadPaths(p.dir)
 	if err != nil {
 		return true
 	}
@@ -264,12 +207,12 @@ func protocolArgs(p stackstate.HysteriaConfig) []string {
 // cleanupPublishedReplacements uses the catalog as the commit record, so a
 // controller restart after publication also retires the superseded generation.
 // The policy lock must be held by the caller.
-func (p *exitPolicies) cleanupPublishedReplacements() error {
-	paths, err := p.protocolPaths()
+func (p *policyService) cleanupPublishedReplacements() error {
+	paths, err := routing.LoadPaths(p.dir)
 	if err != nil {
 		return err
 	}
-	var pending []controller.HysteriaPath
+	var pending []routing.HysteriaPath
 	for _, path := range paths {
 		if path.Replaces != "" {
 			pending = append(pending, path)
@@ -292,13 +235,13 @@ func (p *exitPolicies) cleanupPublishedReplacements() error {
 				return err
 			}
 		}
-		paths, err = p.protocolPaths()
+		paths, err = routing.LoadPaths(p.dir)
 		if err != nil {
 			return err
 		}
 		path.Replaces = ""
 		paths[path.Route] = path
-		err = p.saveHysteriaPaths(paths)
+		err = routing.SavePaths(p.dir, paths)
 		if err != nil {
 			return err
 		}
@@ -308,7 +251,7 @@ func (p *exitPolicies) cleanupPublishedReplacements() error {
 
 // Retire the desired resources before requesting removal of the remote issuer key.
 // A retry after a partial write can safely use the same path reservation.
-func (p *exitPolicies) retireHysteriaPath(path controller.HysteriaPath) error {
+func (p *policyService) retireHysteriaPath(path routing.HysteriaPath) error {
 	if len(path.Hops) > 0 {
 		err := p.recordRetirement(path.Route, path.Exit)
 		if err != nil {
@@ -316,7 +259,7 @@ func (p *exitPolicies) retireHysteriaPath(path controller.HysteriaPath) error {
 		}
 	}
 	for _, id := range path.Nodes {
-		record, err := p.load(id)
+		record, err := fleet.Load(p.dir, id)
 		if err != nil {
 			return err
 		}
@@ -326,7 +269,7 @@ func (p *exitPolicies) retireHysteriaPath(path controller.HysteriaPath) error {
 		changed := false
 		for _, listener := range record.Relay.ListenerPlans() {
 			if listener.Route == path.Route {
-				record.clearListener(listener.Port)
+				record.ClearListener(listener.Port)
 				changed = true
 			}
 		}
@@ -337,7 +280,7 @@ func (p *exitPolicies) retireHysteriaPath(path controller.HysteriaPath) error {
 		if err != nil {
 			return err
 		}
-		err = nodepolicy.WritePrivate(p.registration(id), raw)
+		err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw)
 		if err != nil {
 			return err
 		}

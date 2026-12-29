@@ -3,7 +3,6 @@ package relay
 import (
 	"context"
 	"errors"
-
 	"net/netip"
 	"sync/atomic"
 

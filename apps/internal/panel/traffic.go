@@ -7,11 +7,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/stackstate"
 	"github.com/keshon/orem/apps/internal/telemetry"
 )
 
-func (p *exitPolicies) receiveTraffic(w http.ResponseWriter, r *http.Request) {
+func (p *policyService) receiveTraffic(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	auth := r.Header.Values("Authorization")
 	if !exitID.MatchString(id) || len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") {
@@ -19,10 +20,10 @@ func (p *exitPolicies) receiveTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.mu.Lock()
-	record, err := p.load(id)
+	record, err := fleet.Load(p.dir, id)
 	p.mu.Unlock()
 	presented := hashExitToken(strings.TrimPrefix(auth[0], "Bearer "))
-	if err != nil || record.Node == nil || !record.isExit() || subtle.ConstantTimeCompare([]byte(record.TokenHash), []byte(presented)) != 1 {
+	if err != nil || record.Node == nil || !record.IsExit() || subtle.ConstantTimeCompare([]byte(record.TokenHash), []byte(presented)) != 1 {
 		http.Error(w, "Forbidden.", http.StatusForbidden)
 		return
 	}

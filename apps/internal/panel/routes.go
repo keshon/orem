@@ -12,6 +12,8 @@ import (
 	"unicode"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
+	"github.com/keshon/orem/apps/internal/controller/routing"
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
@@ -79,16 +81,16 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 
 	if input.Action == "exit" {
 		host := strings.ToLower(strings.TrimSpace(input.Host))
-		if p.exits == nil || !exitID.MatchString(input.ExitID) || input.ExitID == "local" ||
+		if p.policies == nil || !exitID.MatchString(input.ExitID) || input.ExitID == "local" ||
 			len(input.Hops) != 0 || !stackstate.ValidExitHost(host) {
 			http.Error(w, "Choose a registered exit and enter its DNS hostname.", http.StatusBadRequest)
 			return
 		}
-		p.exits.mu.Lock()
-		record, err := p.exits.load(input.ExitID)
-		online := p.exits.online(input.ExitID)
-		p.exits.mu.Unlock()
-		if err != nil || !record.isExit() || len(record.Logins) == 0 {
+		p.policies.mu.Lock()
+		record, err := fleet.Load(p.policies.dir, input.ExitID)
+		online := p.policies.online(input.ExitID)
+		p.policies.mu.Unlock()
+		if err != nil || !record.IsExit() || len(record.Logins) == 0 {
 			http.Error(w, "Register the exit and grant access first.", http.StatusConflict)
 			return
 		}
@@ -113,8 +115,8 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
-	if p.exits != nil && input.Action == "create" {
-		listener, err := p.exits.hasManagedListener(input.ID)
+	if p.policies != nil && input.Action == "create" {
+		listener, err := p.policies.hasManagedListener(input.ID)
 		if err != nil {
 			http.Error(w, "Could not read the node registry.", http.StatusServiceUnavailable)
 			return
@@ -140,8 +142,8 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.exits != nil && input.Action == "edit" {
-		routes, err := controller.ReadExitRoutes(p.exits.registry)
+	if p.policies != nil && input.Action == "edit" {
+		routes, err := controller.ReadExitRoutes(p.policies.registry)
 		if err != nil {
 			http.Error(w, "Could not read the current exit assignment.", http.StatusServiceUnavailable)
 			return
@@ -185,14 +187,14 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 		http.Error(w, "Choose a named relay route.", http.StatusBadRequest)
 		return
 	}
-	if p.exits == nil {
+	if p.policies == nil {
 		p.writeRoute(w, []string{"route", "remove", id})
 		return
 	}
 
-	p.exits.mu.Lock()
-	defer p.exits.mu.Unlock()
-	if stage := p.exits.staged; stage != nil {
+	p.policies.mu.Lock()
+	defer p.policies.mu.Unlock()
+	if stage := p.policies.staged; stage != nil {
 		busy := slices.Contains(stage.routes, id)
 		for _, logical := range stage.logicalIDs {
 			busy = busy || logical == id
@@ -202,18 +204,18 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 			return
 		}
 	}
-	paths, err := p.exits.protocolPaths()
+	paths, err := routing.LoadPaths(p.policies.dir)
 	if err != nil {
 		http.Error(w, "Could not read the protocol reservations.", http.StatusServiceUnavailable)
 		return
 	}
-	var retire []controller.HysteriaPath
+	var retire []routing.HysteriaPath
 	for _, path := range paths {
 		if path.Route == id || path.Engine.CredentialRoute == id {
 			retire = append(retire, path)
 		}
 	}
-	nodes, err := p.exits.statusesLocked()
+	nodes, err := p.policies.statusesLocked()
 	if err != nil {
 		http.Error(w, "Could not read the node registry.", http.StatusServiceUnavailable)
 		return
@@ -228,7 +230,7 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 
 	if len(retire) > 0 {
 		for _, path := range retire {
-			err = p.exits.retireHysteriaPath(path)
+			err = p.policies.retireHysteriaPath(path)
 			if err != nil {
 				http.Error(w, "Route removed but a protocol reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
 				return
@@ -247,7 +249,7 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 			return
 		}
 	}
-	err = p.exits.removeLinks(id)
+	err = p.policies.removeLinks(id)
 	if err != nil {
 		http.Error(w, "Route removed but private link reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
 		return

@@ -45,11 +45,11 @@ type setupNode struct {
 	Name            string      `json:"name"`
 	Role            string      `json:"role"`
 	Address         string      `json:"address,omitempty"`
-	Policy          *exitStatus `json:"policy,omitempty"`
+	Policy          *nodeStatus `json:"policy,omitempty"`
 	MasterCandidate bool        `json:"masterCandidate,omitempty"`
 }
 
-func (t stackTopology) nodes(exits []exitStatus) []setupNode {
+func (t stackTopology) nodes(exits []nodeStatus) []setupNode {
 	nodes := map[string]setupNode{
 		"device": {ID: "device", Name: "Device", Role: "client"},
 	}

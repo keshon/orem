@@ -11,7 +11,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/keshon/orem/apps/internal/gateway"
 	"io"
 	"net"
 	"os"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/keshon/orem/apps/internal/alerts"
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/transport"
 )

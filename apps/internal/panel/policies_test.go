@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
@@ -28,15 +29,15 @@ func TestMTLSCapabilityLossDoesNotReplaceActivePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &exitPolicies{dir: dir, key: key, registry: filepath.Join(dir, "users")}
+	p := &policyService{dir: dir, key: key, registry: filepath.Join(dir, "users")}
 	const id = "exit-a"
 	const linkKey = "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	record := registeredExit{TokenHash: hashExitToken("token"), SupportsMTLS: true, Published: 1, Node: &registeredNode{Address: netip.MustParseAddr("192.0.2.1"), PublicKey: linkKey}}
+	record := fleet.Record{TokenHash: hashExitToken("token"), SupportsMTLS: true, Published: 1, Node: &fleet.Node{Address: netip.MustParseAddr("192.0.2.1"), PublicKey: linkKey}}
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := nodepolicy.WritePrivate(p.registration(id), raw); err != nil {
+	if err := nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw); err != nil {
 		t.Fatal(err)
 	}
 	policyFile := filepath.Join(dir, id+".policy")
@@ -64,7 +65,7 @@ func TestMTLSCapabilityLossDoesNotReplaceActivePolicy(t *testing.T) {
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("capability loss replaced signed policy", err)
 	}
-	saved, err := os.ReadFile(p.registration(id))
+	saved, err := os.ReadFile(fleet.RecordPath(p.dir, id))
 	if err != nil || !bytes.Equal(raw, saved) {
 		t.Fatal("capability loss modified registration", err)
 	}
@@ -77,8 +78,8 @@ func TestRegisterNodeLinkPort(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			exits := &exitPolicies{dir: t.TempDir(), publicHost: "master.example.com", key: private}
-			p := &panel{exits: exits, enrollment: &relayEnrollment{Image: "orem-test:local"}}
+			exits := &policyService{dir: t.TempDir(), publicHost: "master.example.com", key: private}
+			p := &panel{policies: exits, enrollment: &relayEnrollment{Image: "orem-test:local"}}
 			body := fmt.Sprintf(`{"address":"192.0.2.10","linkPort":%d,"firstPort":29443,"lastPort":29450}`, port)
 			r := httptest.NewRequest(http.MethodPost, "/setup/nodes/relay", strings.NewReader(body))
 			r.SetPathValue("id", "relay")
@@ -95,7 +96,7 @@ func TestRegisterNodeLinkPort(t *testing.T) {
 			if w.Code != http.StatusCreated {
 				t.Fatalf("registration: %d %s", w.Code, w.Body)
 			}
-			record, err := exits.load("relay")
+			record, err := fleet.Load(exits.dir, "relay")
 			if err != nil || record.Node.LinkPort != uint16(port) {
 				t.Fatalf("saved port: %v", err)
 			}
@@ -121,7 +122,7 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 	if err = os.WriteFile(key, []byte(hex.EncodeToString(private)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	exits, err := configureExitPolicies(root, key, "master.example.com")
+	exits, err := configurePolicies(root, key, "master.example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,10 +136,10 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	logins := []string{login, "u2222222222222222"}
-	if _, err = exits.newRegistration(id, registeredExit{Logins: logins, RelayPort: 17442}); err != nil {
+	if _, err = exits.newRegistration(id, fleet.Record{Logins: logins, RelayPort: 17442}); err != nil {
 		t.Fatal(err)
 	}
-	p := &panel{exits: exits, enrollment: &relayEnrollment{Image: "orem-test:local", Gateway: "master.example.com:17442", GatewayName: "master.internal"}}
+	p := &panel{policies: exits, enrollment: &relayEnrollment{Image: "orem-test:local", Gateway: "master.example.com:17442", GatewayName: "master.internal"}}
 	register := func(port int, origin string) *httptest.ResponseRecorder {
 		t.Helper()
 		body, err := json.Marshal(map[string]any{"address": "192.0.2.11", "linkPort": 29546, "gatewayPort": port, "exitHost": "archive.example.com", "gatewayName": "archive.example.com", "legacyRoot": "/opt/old", "tlsDir": "/etc/certs", "webUpstream": origin, "ingress": "traefik", "users": []string{"allowed"}})
@@ -160,7 +161,7 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 	if w := register(17442, "http://127.0.0.1:13000"); w.Code != http.StatusCreated {
 		t.Fatalf("legacy migration failed: %d %s", w.Code, w.Body)
 	}
-	record, err := exits.load(id)
+	record, err := fleet.Load(exits.dir, id)
 	if err != nil || record.Node == nil || record.Node.GatewayName != "archive.example.com" || record.Node.WebUpstream != "http://127.0.0.1:13000" || !slices.Equal(record.Logins, logins) {
 		t.Fatal("legacy registration binding changed")
 	}
@@ -188,7 +189,7 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exits, err := configureExitPolicies(root, key, "example.test")
+	exits, err := configurePolicies(root, key, "example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +205,7 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	update("enabled")
 
 	const id = "exit-b"
-	handler := (&panel{exits: exits}).handler("example.test", "")
+	handler := (&panel{policies: exits}).handler("example.test", "")
 	unauthed := httptest.NewRequest(http.MethodPost, "http://example.test/setup/exits/"+id, strings.NewReader(`{"users":["allowed"]}`))
 	unauthed.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -270,13 +271,13 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 		bytes.Contains(registry, []byte("other-secret")) || bytes.Contains(registry, []byte("feed-token")) {
 		t.Fatal("wrong exit registry")
 	}
-	record, err := exits.load(id)
+	record, err := fleet.Load(exits.dir, id)
 	if err != nil || record.Applied != 2 || record.TokenHash == selected.Token {
 		t.Fatal("wrong persisted registration state")
 	}
 	relayPort = "17442"
 	apply("2", 3)
-	record, err = exits.load(id)
+	record, err = fleet.Load(exits.dir, id)
 	if err != nil || record.RelayPort != 17442 || record.RelayVersion != 3 || record.Applied != 2 {
 		t.Fatal("relay capability must wait for the signed policy acknowledgement")
 	}
@@ -295,12 +296,12 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	stage := &stagedReconnect{exitID: id, routes: []string{"entry-a"}, grants: map[string]string{"entry-a": "*"}}
 	exits.staged = stage
 	apply("3", 4)
-	record, err = exits.load(id)
+	record, err = fleet.Load(exits.dir, id)
 	if err != nil || record.Applied != 3 || stage.version != 4 {
 		t.Fatal("publishing prepared policy must not count as acknowledgement")
 	}
 	apply("4", 4)
-	record, err = exits.load(id)
+	record, err = fleet.Load(exits.dir, id)
 	if err != nil || record.Applied != 4 {
 		t.Fatal("exit did not acknowledge the staged policy")
 	}
@@ -314,11 +315,11 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	if err = nodepolicy.WritePrivate(marker, []byte("interrupted")); err != nil {
 		t.Fatal(err)
 	}
-	exits, err = configureExitPolicies(root, key, "example.test")
+	exits, err = configurePolicies(root, key, "example.test")
 	if err != nil || !exits.recovering[id] || exits.staged != nil {
 		t.Fatal("interrupted Setup verification was not recovered safely", err)
 	}
-	handler = (&panel{exits: exits}).handler("example.test", "")
+	handler = (&panel{policies: exits}).handler("example.test", "")
 	apply("4", 5)
 	snapshot, err = reader.Read()
 	if err != nil || len(snapshot.RelayRoutes) != 0 {
@@ -336,11 +337,11 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	if err = nodepolicy.WritePrivate(filepath.Join(exits.dir, controller.PolicyRecoveryFile), []byte(`{"exit-b":true}`)); err != nil {
 		t.Fatal(err)
 	}
-	exits, err = configureExitPolicies(root, key, "example.test")
+	exits, err = configurePolicies(root, key, "example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler = (&panel{exits: exits}).handler("example.test", "")
+	handler = (&panel{policies: exits}).handler("example.test", "")
 	reportedFloor, reportedDigest = "9", strings.Repeat("a", 64)
 	recovered := apply("9", 10)
 	reportedFloor, reportedDigest = "10", nodepolicy.Digest(recovered)
@@ -356,16 +357,16 @@ func TestRelayPolicyKeepsAccessRegistryPrivateAndTracksAppliedUpstream(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes := &exitPolicies{dir: dir, key: key, registry: filepath.Join(dir, "users")}
+	nodes := &policyService{dir: dir, key: key, registry: filepath.Join(dir, "users")}
 	const id = "relay-server"
 	const token = "relay-only-token"
 	config := &nodepolicy.RelayConfig{Route: "via-a", Upstream: "before.example.test:17442"}
-	record := registeredExit{TokenHash: hashExitToken(token), Relay: config}
+	record := fleet.Record{TokenHash: hashExitToken(token), Relay: config}
 	data, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = os.WriteFile(nodes.registration(id), data, 0600)
+	err = os.WriteFile(fleet.RecordPath(nodes.dir, id), data, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +432,7 @@ func TestRelayPolicyKeepsAccessRegistryPrivateAndTracksAppliedUpstream(t *testin
 	}
 	poll("2")
 
-	record, err = nodes.load(id)
+	record, err = fleet.Load(nodes.dir, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +442,7 @@ func TestRelayPolicyKeepsAccessRegistryPrivateAndTracksAppliedUpstream(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = os.WriteFile(nodes.registration(id), data, 0600)
+	err = os.WriteFile(fleet.RecordPath(nodes.dir, id), data, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,10 +469,10 @@ func TestListenerPolicyRequiresRelayPortCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes := &exitPolicies{dir: t.TempDir(), key: key}
+	nodes := &policyService{dir: t.TempDir(), key: key}
 	const id = "relay-server"
 	const token = "relay-only-token"
-	record := registeredExit{TokenHash: hashExitToken(token), Relay: &nodepolicy.RelayConfig{
+	record := fleet.Record{TokenHash: hashExitToken(token), Relay: &nodepolicy.RelayConfig{
 		Route: "via-a", Upstream: "primary.example.test:17442",
 		Listener: &nodepolicy.RelayListenerPlan{Route: "via-b", Port: 18443},
 	}}
@@ -479,7 +480,7 @@ func TestListenerPolicyRequiresRelayPortCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(nodes.registration(id), data, 0600); err != nil {
+	if err := os.WriteFile(fleet.RecordPath(nodes.dir, id), data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	poll := func(ports string) int {
@@ -505,14 +506,14 @@ func TestManagedListenerStageOnlyGrantsProbeAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes := &exitPolicies{dir: dir, key: key, registry: filepath.Join(dir, "users")}
+	nodes := &policyService{dir: dir, key: key, registry: filepath.Join(dir, "users")}
 	const id = "remote"
-	record := registeredExit{TokenHash: hashExitToken("fixture-token")}
+	record := fleet.Record{TokenHash: hashExitToken("fixture-token")}
 	data, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(nodes.registration(id), data, 0600); err != nil {
+	if err := os.WriteFile(fleet.RecordPath(nodes.dir, id), data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	const user = "regular:u1111111111111111:example:enabled:::\n"
@@ -575,9 +576,9 @@ func TestManagedListenerRenewsExpiredInvitationAndReleasesIdentity(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	exits := &exitPolicies{dir: dir, seen: map[string]time.Time{"relay-node": now}}
-	record := registeredExit{MultiListener: true, ListenerPorts: "29451", Relay: &nodepolicy.RelayConfig{}}
-	record.addListener(nodepolicy.RelayListenerPlan{
+	exits := &policyService{dir: dir, seen: map[string]time.Time{"relay-node": now}}
+	record := fleet.Record{MultiListener: true, ListenerPorts: "29451", Relay: &nodepolicy.RelayConfig{}}
+	record.AddListener(nodepolicy.RelayListenerPlan{
 		Route: "test-route", Port: 29451,
 		Identity: nodepolicy.RelayIdentityPlan{ID: "existing-generation", Gateway: "exit.example:8443", Token: oldToken},
 	}, "local")
@@ -585,7 +586,7 @@ func TestManagedListenerRenewsExpiredInvitationAndReleasesIdentity(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := nodepolicy.WritePrivate(exits.registration("relay-node"), data); err != nil {
+	if err := nodepolicy.WritePrivate(fleet.RecordPath(exits.dir, "relay-node"), data); err != nil {
 		t.Fatal(err)
 	}
 	local := &relayEnrollment{store: store}
@@ -594,11 +595,11 @@ func TestManagedListenerRenewsExpiredInvitationAndReleasesIdentity(t *testing.T)
 	if err := exits.queueListener(t.Context(), "relay-node", 29451, draft, target, "exit.example:8443"); err != nil {
 		t.Fatal(err)
 	}
-	current, err := exits.load("relay-node")
+	current, err := fleet.Load(exits.dir, "relay-node")
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, _ := current.listenerAt(29451)
+	listener, _ := current.ListenerAt(29451)
 	if listener == nil || listener.Identity.ID != "existing-generation" || listener.Identity.Token == oldToken {
 		t.Fatal("renewing an invitation must keep the listener generation and change its token")
 	}
@@ -609,13 +610,13 @@ func TestManagedListenerRenewsExpiredInvitationAndReleasesIdentity(t *testing.T)
 	if err := store.Register(draft.ID, key); err != nil {
 		t.Fatal(err)
 	}
-	app := &panel{exits: exits, enrollment: local}
+	app := &panel{policies: exits, enrollment: local}
 	for range 2 {
 		if err := app.releaseRouteListeners(t.Context(), "relay-node", draft.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	current, err = exits.load("relay-node")
+	current, err = fleet.Load(exits.dir, "relay-node")
 	if err != nil || len(current.Relay.ListenerPlans()) != 0 || store.Check(draft.ID, key) {
 		t.Fatalf("release retained a reservation or peer: %v", err)
 	}

@@ -1,10 +1,11 @@
-package controller
+package routing
 
 import (
-	"github.com/keshon/orem/apps/internal/stackstate"
 	"net/netip"
 	"slices"
 	"testing"
+
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {

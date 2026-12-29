@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/health"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/stackstate"
@@ -67,12 +68,12 @@ func (p *panel) checkRoute(ctx context.Context, route stackstate.Route, disabled
 	var release func()
 	if route.ExitID == "local" {
 		release, err = p.stageLocalRouteProbe(physical, probe)
-	} else if p.exits != nil && len(p.exits.probeKey) != 0 {
-		probe = p.exits.healthProbe(route.ID, physical)
-		err = p.exits.waitHealthProbe(ctx, route.ExitID, probe)
+	} else if p.policies != nil && len(p.policies.probeKey) != 0 {
+		probe = p.policies.healthProbe(route.ID, physical)
+		err = p.policies.waitHealthProbe(ctx, route.ExitID, probe)
 		release = func() {}
-	} else if p.exits != nil {
-		release, err = p.exits.stagePolicy(ctx, &stagedReconnect{exitID: route.ExitID, direct: true, probeRegistry: probe.registry})
+	} else if p.policies != nil {
+		release, err = p.policies.stagePolicy(ctx, &stagedReconnect{exitID: route.ExitID, direct: true, probeRegistry: probe.registry})
 	} else {
 		result.Status = "Policy unavailable"
 		return result
@@ -143,7 +144,7 @@ func loadProbeKey(dir string) ([]byte, error) {
 	return raw, nil
 }
 
-func (p *exitPolicies) healthProbe(id, physical string) routeProbe {
+func (p *policyService) healthProbe(id, physical string) routeProbe {
 	mac := hmac.New(sha256.New, p.probeKey)
 	fmt.Fprint(mac, "orem health login v1:", id)
 	login := "u" + hex.EncodeToString(mac.Sum(nil)[:8])
@@ -157,7 +158,7 @@ func (p *exitPolicies) healthProbe(id, physical string) routeProbe {
 	return routeProbe{login: login, password: password, registry: "probe-" + login + ":" + login + ":" + password + ":enabled:::" + grants + "\n"}
 }
 
-func (p *exitPolicies) healthProbeRows(route controller.ExitRoute) string {
+func (p *policyService) healthProbeRows(route controller.ExitRoute) string {
 	if len(p.probeKey) == 0 || route.ID == "" {
 		return ""
 	}
@@ -173,14 +174,14 @@ func (p *exitPolicies) healthProbeRows(route controller.ExitRoute) string {
 	return rows.String()
 }
 
-func (p *exitPolicies) waitHealthProbe(ctx context.Context, id string, probe routeProbe) error {
+func (p *policyService) waitHealthProbe(ctx context.Context, id string, probe routeProbe) error {
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		p.mu.Lock()
-		r, err := p.load(id)
+		r, err := fleet.Load(p.dir, id)
 		snapshot, readErr := nodepolicy.ReadVerified(filepath.Join(p.dir, id+".policy"), id, p.key.Public().(ed25519.PublicKey))
 		ready := err == nil && readErr == nil && p.online(id) && r.Applied == snapshot.Version && strings.Contains(snapshot.Registry, probe.registry)
 		p.mu.Unlock()

@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
+	"github.com/keshon/orem/apps/internal/controller/routing"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
@@ -20,9 +21,9 @@ func TestProtocolSwitchesPendingUntilAcknowledged(t *testing.T) {
 	}
 	dir := t.TempDir()
 	const node = "exit-b"
-	policy := &exitPolicies{dir: dir, registry: filepath.Join(dir, "users"), key: key, seen: map[string]time.Time{node: time.Now()}}
+	policy := &policyService{dir: dir, registry: filepath.Join(dir, "users"), key: key, seen: map[string]time.Time{node: time.Now()}}
 	engine := nodepolicy.Engine{Route: "direct", HysteriaPort: 30000}
-	err = policy.saveHysteriaPaths(map[string]controller.HysteriaPath{
+	err = routing.SavePaths(policy.dir, map[string]routing.HysteriaPath{
 		"direct": {Route: "direct", Exit: node, Nodes: []string{node}, Engine: engine},
 	})
 	if err != nil {
@@ -39,12 +40,12 @@ func TestProtocolSwitchesPendingUntilAcknowledged(t *testing.T) {
 	}
 	register := func(applied, published uint64, supportsSwitches bool) {
 		t.Helper()
-		record := registeredExit{Node: &registeredNode{ExitHost: "exit.example.com"}, Applied: applied, Published: published, Protocols: true, ProtocolSwitches: supportsSwitches}
+		record := fleet.Record{Node: &fleet.Node{ExitHost: "exit.example.com"}, Applied: applied, Published: published, Protocols: true, ProtocolSwitches: supportsSwitches}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = os.WriteFile(policy.registration(node), raw, 0600)
+		err = os.WriteFile(fleet.RecordPath(policy.dir, node), raw, 0600)
 		if err != nil {
 			t.Fatal(err)
 		}

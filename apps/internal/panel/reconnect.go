@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
@@ -68,7 +69,7 @@ func reconnectRevision(revision, hop, exitID string, target relayExit, transitPo
 }
 
 func (p *panel) reconnectRelay(w http.ResponseWriter, r *http.Request) {
-	if p.enrollment == nil || p.exits == nil {
+	if p.enrollment == nil || p.policies == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -126,7 +127,7 @@ func (p *panel) reconnectRelay(w http.ResponseWriter, r *http.Request) {
 		if len(paths[index].Hops) > 1 {
 			gateway = paths[index].Hops[1]
 		}
-		err = p.exits.prepareRelay(ctx, input.Route, gateway, target)
+		err = p.policies.prepareRelay(ctx, input.Route, gateway, target)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -150,10 +151,10 @@ func (p *panel) reconnectRelay(w http.ResponseWriter, r *http.Request) {
 			Token string `json:"token"`
 		}
 		if action == "replace" {
-			p.exits.mu.Lock()
-			defer p.exits.mu.Unlock()
-			pending := p.exits.staged != nil && p.exits.staged.exitID == input.ExitID &&
-				slices.Contains(p.exits.staged.routes, input.Route)
+			p.policies.mu.Lock()
+			defer p.policies.mu.Unlock()
+			pending := p.policies.staged != nil && p.policies.staged.exitID == input.ExitID &&
+				slices.Contains(p.policies.staged.routes, input.Route)
 			if pending {
 				http.Error(w, "The exit is applying this route. Refresh Setup and retry.", http.StatusConflict)
 				return
@@ -215,10 +216,10 @@ func (p *panel) stageReconnect(ctx context.Context, exitID string, args []string
 		stage.routes = append(stage.routes, path.ID)
 		stage.grants[path.ID] = route.RelayMembers[path.ID]
 	}
-	return p.exits.stagePolicy(ctx, stage)
+	return p.policies.stagePolicy(ctx, stage)
 }
 
-func (p *exitPolicies) stagePolicy(ctx context.Context, stage *stagedReconnect) (func(), error) {
+func (p *policyService) stagePolicy(ctx context.Context, stage *stagedReconnect) (func(), error) {
 	p.mu.Lock()
 	if p.staged != nil {
 		p.mu.Unlock()
@@ -251,7 +252,7 @@ func (p *exitPolicies) stagePolicy(ctx context.Context, stage *stagedReconnect) 
 			return nil, errors.New("the exit did not acknowledge the prepared route policy")
 		case <-ticker.C:
 			p.mu.Lock()
-			record, err := p.load(stage.exitID)
+			record, err := fleet.Load(p.dir, stage.exitID)
 			applied := err == nil && stage.version > 0 && record.Applied >= stage.version && p.online(stage.exitID)
 			p.mu.Unlock()
 			if applied {

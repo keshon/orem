@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/keshon/orem/apps/internal/stackstate"
 	"io"
 	"net"
 	"net/http"
@@ -16,7 +15,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 func validRelayUpstream(upstream string) bool {
@@ -61,26 +62,26 @@ func (p *panel) registerRelay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	p.exits.mu.Lock()
-	defer p.exits.mu.Unlock()
-	_, err = os.Stat(p.exits.registration(id))
+	p.policies.mu.Lock()
+	defer p.policies.mu.Unlock()
+	_, err = os.Stat(fleet.RecordPath(p.policies.dir, id))
 	if !errors.Is(err, os.ErrNotExist) {
 		http.Error(w, "This node ID is already registered or the registry is unavailable.", http.StatusConflict)
 		return
 	}
-	nodes, err := p.exits.statusesLocked()
+	nodes, err := p.policies.statusesLocked()
 	if err != nil {
 		http.Error(w, "Node registry unavailable.", http.StatusServiceUnavailable)
 		return
 	}
-	if slices.ContainsFunc(nodes, func(node exitStatus) bool { return node.Relay != nil && node.Relay.Route == config.Route }) {
+	if slices.ContainsFunc(nodes, func(node nodeStatus) bool { return node.Relay != nil && node.Relay.Route == config.Route }) {
 		http.Error(w, "This route or node ID already has a managed entry.", http.StatusConflict)
 		return
 	}
-	p.exits.issueRegistration(w, id, registeredExit{Relay: &config})
+	p.policies.issueRegistration(w, id, fleet.Record{Relay: &config})
 }
 
-func (p *exitPolicies) setRelayUpstream(w http.ResponseWriter, r *http.Request) {
+func (p *policyService) setRelayUpstream(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var input struct {
 		Expected string `json:"expected"`
@@ -94,7 +95,7 @@ func (p *exitPolicies) setRelayUpstream(w http.ResponseWriter, r *http.Request) 
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	record, err := p.load(id)
+	record, err := fleet.Load(p.dir, id)
 	if err != nil || record.Relay == nil {
 		http.NotFound(w, r)
 		return
@@ -113,28 +114,28 @@ func (p *exitPolicies) setRelayUpstream(w http.ResponseWriter, r *http.Request) 
 	}
 	record.Relay.Upstream = input.Upstream
 	data, err := json.Marshal(record)
-	if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
+	if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), data) != nil {
 		http.Error(w, "Could not publish relay configuration.", http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (p *exitPolicies) prepareRelay(ctx context.Context, route, gateway string, target relayExit) error {
+func (p *policyService) prepareRelay(ctx context.Context, route, gateway string, target relayExit) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	nodes, err := p.statusesLocked()
 	if err != nil {
 		return errors.New("node registry unavailable")
 	}
-	index := slices.IndexFunc(nodes, func(node exitStatus) bool {
+	index := slices.IndexFunc(nodes, func(node nodeStatus) bool {
 		return node.Relay != nil && node.Relay.Route == route
 	})
 	if index < 0 || !nodes[index].Online || nodes[index].Pending {
 		return errors.New("the route needs an online managed entry with an acknowledged upstream")
 	}
 	id := nodes[index].ID
-	record, err := p.load(id)
+	record, err := fleet.Load(p.dir, id)
 	if err != nil {
 		return errors.New("could not load the managed relay")
 	}
@@ -166,5 +167,5 @@ func (p *exitPolicies) prepareRelay(ctx context.Context, route, gateway string, 
 	if err != nil {
 		return err
 	}
-	return nodepolicy.WritePrivate(p.registration(id), data)
+	return nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), data)
 }

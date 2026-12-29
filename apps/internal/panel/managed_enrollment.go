@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/keshon/orem/apps/internal/stackstate"
 	"net"
 	"net/http"
 	"net/netip"
@@ -14,7 +13,9 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
+	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 type relayExit struct {
@@ -92,12 +93,12 @@ func (p *panel) retireListenerIdentity(ctx context.Context, id, route string) er
 		}
 		return p.enrollment.store.Retire(route)
 	}
-	routes, err := controller.ReadExitRoutes(p.exits.registry)
+	routes, err := controller.ReadExitRoutes(p.policies.registry)
 	if err != nil {
 		return err
 	}
 	host := routes[id].Host
-	record, err := p.exits.load(id)
+	record, err := fleet.Load(p.policies.dir, id)
 	if err != nil || !stackstate.ValidExitHost(host) || record.RelayControl == "" {
 		return errors.New("remote relay enrollment is unavailable")
 	}
@@ -106,10 +107,10 @@ func (p *panel) retireListenerIdentity(ctx context.Context, id, route string) er
 }
 
 func (p *panel) relayExit(id string) (relayExit, error) {
-	if p.exits == nil || !exitID.MatchString(id) || id == "local" {
+	if p.policies == nil || !exitID.MatchString(id) || id == "local" {
 		return relayExit{}, errors.New("choose a registered exit with an active relay gateway")
 	}
-	routes, err := controller.ReadExitRoutes(p.exits.registry)
+	routes, err := controller.ReadExitRoutes(p.policies.registry)
 	if err != nil {
 		return relayExit{}, errors.New("could not read exit routes")
 	}
@@ -117,10 +118,10 @@ func (p *panel) relayExit(id string) (relayExit, error) {
 	if !stackstate.ValidExitHost(route.Host) {
 		return relayExit{}, errors.New("attach a direct route to set the exit hostname first")
 	}
-	p.exits.mu.Lock()
-	record, err := p.exits.load(id)
-	online := p.exits.online(id)
-	p.exits.mu.Unlock()
+	p.policies.mu.Lock()
+	record, err := fleet.Load(p.policies.dir, id)
+	online := p.policies.online(id)
+	p.policies.mu.Unlock()
 	if err != nil || !online {
 		return relayExit{}, errors.New("the exit has not checked in recently")
 	}
@@ -171,7 +172,7 @@ func (x relayExit) control(ctx context.Context, method, operation, route string,
 	return json.NewDecoder(http.MaxBytesReader(nil, response.Body, 4096)).Decode(dst)
 }
 
-func (p *panel) verifyExitIngress(ctx context.Context, node *registeredNode) error {
+func (p *panel) verifyExitIngress(ctx context.Context, node *fleet.Node) error {
 	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", node.ExitHost)
 	if err != nil || !slices.ContainsFunc(addresses, func(address netip.Addr) bool { return address.Unmap() == node.Address }) {
 		return errors.New("the exit hostname does not resolve to the registered VPS")

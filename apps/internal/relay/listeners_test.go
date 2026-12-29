@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
-	"github.com/keshon/orem/apps/internal/gateway"
 	"io"
 	"math/big"
 	"net"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/gateway"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/transport"
 )
