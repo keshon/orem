@@ -1,3 +1,4 @@
+// Package panel serves the administration UI and coordinates controller requests.
 package panel
 
 import (

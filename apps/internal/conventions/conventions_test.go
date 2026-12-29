@@ -80,16 +80,36 @@ func allowedImport(owner, dependency string) bool {
 	if !strings.HasPrefix(dependency, module) {
 		return true
 	}
-	return owner == "profiles" && dependency == module+"internal/stackstate"
+	switch owner {
+	case "profiles":
+		return dependency == module+"internal/stackstate"
+	case "stackstate", "nodepolicy", "transport":
+		return false
+	}
+	if strings.HasPrefix(owner, "controller/") || owner == "controller" {
+		return dependency != module+"internal/panel" && !strings.HasPrefix(dependency, module+"internal/panel/")
+	}
+	if owner == "relay" || owner == "exitnode" || strings.HasPrefix(owner, "exitnode/") {
+		return dependency != module+"internal/agent" && !strings.HasPrefix(dependency, module+"internal/agent/")
+	}
+	return true
 }
 
 func TestFoundationImports(t *testing.T) {
 	root := repositoryRoot(t)
-	for _, owner := range []string{"stackstate", "nodepolicy", "transport", "profiles"} {
-		path := filepath.Join(root, "apps", "internal", owner)
+	base := filepath.Join(root, "apps", "internal")
+	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		owner, err := filepath.Rel(base, path)
+		if err != nil {
+			return err
+		}
+		owner = filepath.ToSlash(owner)
 		entries, err := os.ReadDir(path)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		for _, entry := range entries {
 			if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
@@ -109,6 +129,49 @@ func TestFoundationImports(t *testing.T) {
 					t.Errorf("%s imports %s: update the documented boundary before adding an application dependency", file, dependency)
 				}
 			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPackageEntryFiles(t *testing.T) {
+	for _, module := range []string{"apps", "caddy"} {
+		err := filepath.WalkDir(filepath.Join(repositoryRoot(t), module), func(dir string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return err
+			}
+			if d.Name() == "vendor" || strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+			if err != nil {
+				return err
+			}
+			count := 0
+			entry := ""
+			found := false
+			for _, file := range files {
+				if strings.HasSuffix(file, "_test.go") {
+					continue
+				}
+				source, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly)
+				if err != nil {
+					return err
+				}
+				count++
+				entry = source.Name.Name + ".go"
+				found = found || filepath.Base(file) == entry
+			}
+			if count > 1 && !found {
+				t.Errorf("%s needs %s as its entry point", dir, entry)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -153,6 +216,10 @@ func TestCheckersRejectViolations(t *testing.T) {
 		if err != nil || ok != sample.want {
 			t.Errorf("formatting %q: got %t, %v; want %t", sample.source, ok, err, sample.want)
 		}
+	}
+	const internal = "github.com/keshon/orem/apps/internal/"
+	if allowedImport("controller/fleet", internal+"panel") || allowedImport("exitnode/naive", internal+"agent") || !allowedImport("agent", internal+"relay") {
+		t.Error("wrong dependency direction")
 	}
 	const state = "github.com/keshon/orem/apps/internal/stackstate"
 	if !allowedImport("profiles", state) || allowedImport("transport", state) || allowedImport("profiles", state+"extra") {

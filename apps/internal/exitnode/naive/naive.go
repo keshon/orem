@@ -1,3 +1,4 @@
+// Package naive configures Caddy, the authorizer and UDP over TCP.
 package naive
 
 import "path/filepath"

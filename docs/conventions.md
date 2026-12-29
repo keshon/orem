@@ -12,18 +12,21 @@ Rules below distinguish **Enforced** (a named automatic check), **Invariant**
 (a behavior contract verified by review and relevant tests), and **Practice**
 (a maintainability preference). Do not describe a practice as a build guarantee.
 
-**Enforced — `TestGoFormatting`:** all Go files under `apps/` and `caddy/`
+**Enforced — `TestGoFormatting`:** Go files under `apps/` and `caddy/`
 must match gofmt, including tests and build-tagged files. Vendor and hidden
-directories are excluded; Windows checkout line endings are accepted.
+directories are excluded. Windows checkout line endings are accepted.
 
-**Enforced — `TestFoundationImports`:** production Go files in `stackstate`,
-`nodepolicy` and `transport` have no imports from the application module.
-`profiles` may import `stackstate`, but no other application package. These
-packages provide record decoding, signed-policy installation, TCP transport
-and profile rendering to their callers; controller and HTTP coordination stay
-outside them. The check reads imports in every immediate Go file regardless
-of build tags, excludes tests, and does not inspect transitive dependencies.
-Change this contract and its test together if a real dependency is needed.
+**Enforced — `TestPackageEntryFiles`:** every Go package with multiple
+production files has a `<package>.go` entry file. Commands use `main.go`.
+Put the primary type or operation there and keep related details in named
+sibling files. The check verifies the filename. Reviewers check the content.
+
+**Enforced — `TestFoundationImports`:** `stackstate`, `nodepolicy` and
+`transport` use no other application packages. `profiles` may import
+`stackstate`. Controller packages must stay independent of the panel.
+Relay and exit implementations must stay independent of the node agent.
+The check reads direct imports in production Go files under `apps/internal`
+across build tags.
 
 **Enforced — `TestDocumentedChecks`:** the six Go/Node commands listed by the
 test must appear as complete lines in both this guide and `check.yml`. This
@@ -67,14 +70,20 @@ Only the emoji font loads from Google Fonts, with system emoji fallback when
 the service is unavailable. The panel CSP permits its stylesheet and font
 origins without allowing external scripts or API connections.
 
-`apps/cmd/panel/` is the HTTP server entrypoint. `apps/internal/panel/` owns HTTP handlers, sessions, coordination of policy publication. The browser assets are in `apps/internal/panel/web/`, with styles and scripts in their own directories. Account and route transactions, exit grant projection and protocol path planning live in `apps/internal/controller/`. `apps/internal/health/` verifies authenticated HTTPS and UDP through public routes. `apps/cmd/authorizer/` checks new tunnels against the registry.
-`apps/internal/controller/` owns account and route publication and rollback. Go readers share the on-disk account and route record decoder in
-`apps/internal/stackstate/`. Consumers keep their own validation rules.
+See [the package map](architecture.md#package-map) for ownership and entry
+points. Use `stackstate.ValidExitHost` when accepting new exit hosts.
+The catalog reader also accepts historical host records.
+
+Browser features live in `apps/internal/panel/web/scripts/`. Keep deferred
+scripts in dependency order in `index.html`. Register assets in `panel.go`
+and regenerate the kit with `python3 docs/uikit/sync-panel-preview.py`.
+`TestEmbeddedWebRoutes` checks resources linked from the production HTML.
+
 `oremctl` owns setup and commands; it parses `.env` as data and never
 sources it. Keep new settings in its allowlist and document them in `running.md`. The shell entrypoint only locates or builds the binary. The separate `caddy/` Go module registers accounting and certificate extensions for the custom Caddy build.
 The renewal scheduler calls `apps/internal/alerts/` for SMTP and Telegram
-delivery. Relay and exit policy workers share `apps/internal/agent/`, with
-signed policy reception and installation in `apps/internal/nodepolicy/`.
+delivery. The managed node agent and standalone workers share the policy
+polling loop in `apps/internal/nodepolicy/`.
 The relay uses `apps/internal/transport/` for opaque TCP forwarding. `apps/internal/gateway/` owns the gateway CA, signer, issuer, renewal and certificate observations. The
 node executable (`apps/cmd/node`) selects relay operations or exit policy
 commands (`exit` subcommand). Both existing Docker targets use this binary.

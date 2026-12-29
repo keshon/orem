@@ -1,4 +1,4 @@
-// Package links reconciles a dedicated WireGuard interface using the kernel tools.
+// Package wireguard reconciles a dedicated WireGuard interface using the kernel tools.
 package wireguard
 
 import (

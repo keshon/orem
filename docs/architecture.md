@@ -56,6 +56,37 @@ uses the candidate TCP path. A failed candidate handshake therefore leaves
 the established route available; this temporary dispatch disappears after
 acknowledgement. Derived TCP endpoints are not saved as port reservations.
 
+## Package map
+
+Start at `apps/cmd/` for executable flags and `apps/internal/` for behavior.
+Each multi-file package has an entry file named after the package.
+
+| Task | Start here | Responsibility |
+| --- | --- | --- |
+| Serve the panel | `panel/panel.go` | HTTP routes, sessions, embedded assets and coordination of signed policy publication |
+| Apply a change | `controller/controller.go` | Account and route transactions, publication and recovery |
+| Register or upgrade nodes | `controller/fleet/fleet.go` | Registration records, listener ownership, installer commands and sequential upgrades |
+| Plan a route | `controller/routing/routing.go` | Hysteria reservations, transit targets and persisted paths |
+| Resolve an image | `imageregistry/imageregistry.go` | Registry authentication, version listing and manifest digests |
+| Run a managed host | `agent/agent.go` | Enrollment, restoring state and applying signed policies across roles |
+| Poll the controller | `nodepolicy/nodepolicy.go`, `poll.go` | Verification, installation and acknowledgements |
+| Forward traffic | `relay/relay.go`, `managed.go` | Listener and UDP socket staging, activation and cleanup |
+| Run an exit | `exitnode/exitnode.go`, `managed.go` | Process supervision, certificates and readiness |
+| Configure Naive | `exitnode/naive/naive.go` | Caddy, authorizer and UDP-over-TCP process arguments and configuration |
+| Run Hysteria | `exitnode/hysteria/hysteria.go` | Per-route processes, authentication and traffic counters |
+| Configure the private network | `wireguard/wireguard.go` | Device lifecycle and peer configuration |
+| Render subscriptions | `profiles/profiles.go` | Account grants, protocol selection and client links |
+
+`registration.Config` is the installer contract. `fleet.Record` is the
+controller's persisted record for either role. `enrollment` handles relay
+identity invitations and renewals. Keep these identities separate when
+changing registration or recovery.
+
+During a managed update the agent stages relay sockets and prepares the
+exit before committing the signed policy. It then activates listeners and
+retires superseded exit processes. A failed candidate triggers restoration
+from the last committed policy. The agent owns this ordering.
+
 ## Native node updates
 
 CI builds a node image once, transfers the same image to the WireGuard

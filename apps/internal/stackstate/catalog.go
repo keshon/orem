@@ -20,24 +20,6 @@ var nodeLabelKey = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+(:[0-
 var nodeCodeKey = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+)$`)
 var loginPattern = regexp.MustCompile(`^u[0-9a-f]{16}$`)
 
-// Route describes the stable route identity, ordered relay listeners and destination.
-type Route struct {
-	ID         string
-	ExitID     string
-	Host       string
-	Hops       []netip.AddrPort
-	Members    string
-	Protocols  *HysteriaConfig
-	Generation string
-}
-
-func (r Route) ListenerID() string {
-	if r.Generation != "" {
-		return r.Generation
-	}
-	return r.ID
-}
-
 type NamedValue struct{ Key, Value string }
 
 type RouteName struct {

@@ -1,4 +1,4 @@
-// Package nodes defines the installation contract shared by Setup and node agents.
+// Package registration defines the installation contract shared by Setup and node agents.
 package registration
 
 import (

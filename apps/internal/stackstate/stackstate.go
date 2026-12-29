@@ -1,3 +1,4 @@
+// Package stackstate decodes controller state and validates account and route changes.
 package stackstate
 
 import (

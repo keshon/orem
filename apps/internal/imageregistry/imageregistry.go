@@ -1,3 +1,4 @@
+// Package imageregistry resolves published node versions and image digests.
 package imageregistry
 
 import (

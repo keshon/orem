@@ -14,7 +14,6 @@ const disableHysteria DisabledProtocols = 1
 
 func (d DisabledProtocols) Enabled(protocol Protocol) bool {
 	return protocol == Naive || protocol == Hysteria2 && d == 0
-
 }
 
 func (d DisabledProtocols) List() []Protocol {
@@ -30,7 +29,6 @@ func ParseDisabledProtocols(value string) (DisabledProtocols, error) {
 		return disabled, nil
 	}
 	for _, name := range strings.Split(value, ",") {
-
 		switch Protocol(name) {
 		case "vless", "trojan":
 			// Transition releases persist retired names in the disabled list.
@@ -43,7 +41,6 @@ func ParseDisabledProtocols(value string) (DisabledProtocols, error) {
 		default:
 			return 0, errors.New("invalid disabled protocol")
 		}
-
 	}
 	return disabled, nil
 }

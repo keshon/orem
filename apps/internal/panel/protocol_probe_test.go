@@ -48,11 +48,13 @@ func TestPublishedProfileTraffic(t *testing.T) {
 		host = link.Hostname()
 	}
 	switch stackstate.Protocol(link.Scheme) {
+	default:
+		t.Fatal("unexpected profile protocol")
 	case stackstate.Naive:
 		secret, _ := link.User.Password()
 		enrollment := &relayEnrollment{probeCA: ca}
 		err = enrollment.verifyRouteTraffic(ctx, host, endpoint, routeProbe{login: link.User.Username(), password: secret})
-	default:
+	case stackstate.Hysteria2:
 		port, _ := strconv.ParseUint(link.Port(), 10, 16)
 		plan := stackstate.HysteriaConfig{HysteriaPort: uint16(port)}
 		err = health.VerifyHysteria(ctx, ca, host, endpoint.Addr(), plan, link.User.Username())

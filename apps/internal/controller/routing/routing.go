@@ -1,3 +1,4 @@
+// Package routing plans relay paths and reserves Hysteria ports.
 package routing
 
 import (

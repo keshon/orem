@@ -1,3 +1,4 @@
+// Package agent coordinates recovery, policy activation and local node resources.
 package agent
 
 import (
@@ -105,7 +106,6 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 				if r.exit != nil && r.activeLinks != nil {
 					recoveryErr = r.exit.Reconcile(ctx, r.activeLinks.Address, nodepolicy.Snapshot{})
 				}
-
 			}
 			err = errors.Join(err, recoveryErr)
 		}

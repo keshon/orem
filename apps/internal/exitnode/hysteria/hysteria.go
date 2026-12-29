@@ -1,3 +1,4 @@
+// Package hysteria runs an authenticated Hysteria server per route.
 package hysteria
 
 import (

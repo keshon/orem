@@ -1,4 +1,3 @@
-// Package enrollment binds a relay key to a stable route through a single-use invitation.
 package enrollment
 
 import (
