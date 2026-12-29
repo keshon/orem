@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/agent"
 	"log"
 	"net/url"
 	"os"
@@ -139,7 +140,7 @@ func runNode(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	if reg.ExitHost == "" {
-		return relay.RunNode(ctx, source, reg.Ports(), *interval, nil)
+		return agent.Run(ctx, source, reg.Ports(), *interval, nil)
 	}
 	engineCtx, stopEngines := context.WithCancel(ctx)
 	executable, err := os.Executable()
@@ -148,6 +149,6 @@ func runNode(args []string) error {
 		return err
 	}
 	runtime := exitnode.NewManaged(reg, nodeinstall.AssetDirectory(*path, executable), stopEngines)
-	err = relay.RunNode(engineCtx, source, reg.Ports(), *interval, runtime)
+	err = agent.Run(engineCtx, source, reg.Ports(), *interval, runtime)
 	return errors.Join(err, runtime.Close())
 }

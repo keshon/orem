@@ -51,7 +51,7 @@ func TestOnlyUDPForwardsCanBindAndReleaseSockets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := nodeRuntime{relay: relayRuntime{entries: entries}}
+	runtime := Managed{relay: relayRuntime{entries: entries}}
 	defer func() {
 		for _, socket := range runtime.forwards {
 			socket.close()

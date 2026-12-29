@@ -37,7 +37,7 @@ func (s *forwardSocket) close() {
 	}
 }
 
-func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy.Snapshot) error {
+func (r *Managed) reconcileForwards(ctx context.Context, snapshot nodepolicy.Snapshot) error {
 	stage, err := r.stageForwards(snapshot)
 	r.activateForwards(ctx, stage)
 	return err
@@ -45,7 +45,7 @@ func (r *nodeRuntime) reconcileForwards(ctx context.Context, snapshot nodepolicy
 
 // stageForwards reserves new sockets without changing active targets or closing
 // existing sockets. The caller activates them only after policy publication.
-func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage, error) {
+func (r *Managed) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage, error) {
 	for plan, socket := range r.forwards {
 		select {
 		case <-socket.done:
@@ -88,7 +88,7 @@ func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage,
 	return stage, failures
 }
 
-func (r *nodeRuntime) discardForwards(stage forwardStage) {
+func (r *Managed) discardForwards(stage forwardStage) {
 	for key, socket := range stage.sockets {
 		if r.forwards[key] == nil {
 			socket.close()
@@ -96,7 +96,7 @@ func (r *nodeRuntime) discardForwards(stage forwardStage) {
 	}
 }
 
-func (r *nodeRuntime) activateForwards(ctx context.Context, stage forwardStage) {
+func (r *Managed) activateForwards(ctx context.Context, stage forwardStage) {
 	for plan, socket := range r.forwards {
 		if stage.sockets[plan] == nil {
 			socket.close()

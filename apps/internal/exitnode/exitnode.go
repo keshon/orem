@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/agent"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
@@ -96,7 +95,7 @@ func Run(args []string) error {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		source := nodepolicy.Source{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key), RelayPort: uint16(*relayPort)}
-		agent.Run(ctx, source, registryRuntime{source: source}, *interval)
+		nodepolicy.Poll(ctx, source, registryRuntime{source: source}, *interval)
 	default:
 		return errors.New("unknown mode")
 	}

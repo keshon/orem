@@ -1,93 +1,164 @@
-// Package agent coordinates policy restoration, reconciliation and acknowledgements.
 package agent
 
 import (
 	"context"
 	"errors"
-	"fmt"
-	"log"
-	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/registration"
+	"github.com/keshon/orem/apps/internal/relay"
+	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
-// Runtime owns local resources and returns success only after applying a policy.
-type Runtime interface {
-	Restore(context.Context) (uint64, error)
-	Apply(context.Context, nodepolicy.Candidate, uint64) error
+type nodeRuntime struct {
+	source      nodepolicy.Source
+	relay       *relay.Managed
+	links       *wireguard.Device
+	activeLinks *nodepolicy.LinkConfig
+	exit        ExitRuntime
 }
 
-func Run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interval time.Duration) {
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	defer client.CloseIdleConnections()
-	run(ctx, source, runtime, interval, client)
+// ExitRuntime stages candidate engines and retires old engines at publication.
+type ExitRuntime interface {
+	Prepare(context.Context, netip.Addr, nodepolicy.Snapshot) error
+	Reconcile(context.Context, netip.Addr, nodepolicy.Snapshot) error
+	Commit(nodepolicy.Snapshot)
 }
 
-func run(ctx context.Context, source nodepolicy.Source, runtime Runtime, interval time.Duration, client *http.Client) {
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
+func Run(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, exit ExitRuntime) error {
+	device, err := wireguard.Open(ctx, source.Dir, source.Node)
+	if err != nil {
+		return err
+	}
+	source.Token, err = registration.Enroll(ctx, source.URL, source.Token, source.Dir, device.PublicKey)
+	if err != nil {
+		return err
+	}
+	source.LinkKey = device.PublicKey
+	forwarder, err := relay.NewManaged(&source, allowedPorts)
+	if err != nil {
+		return err
+	}
+	defer forwarder.Close()
+	runtime := &nodeRuntime{source: source, links: device, exit: exit, relay: forwarder}
+	nodepolicy.Poll(ctx, source, runtime, interval)
+	return nil
+}
 
-		// Repair local resources even when no controller is reachable. The
-		// acknowledgement describes the state restored during this iteration.
-		applied, err := runtime.Restore(ctx)
+func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
+	saved, err := nodepolicy.ReadVerified(filepath.Join(r.source.Dir, "node-active.json"), r.source.Node, r.source.Key)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if saved.Links == nil && !saved.OptionalLinks {
+		return 0, errors.New("saved node policy has no private links")
+	}
+	var failures error
+	failures = r.applyLinks(ctx, saved)
+	if failures == nil {
+		r.activeLinks = saved.Links
+	} else if saved.OptionalLinks {
+		// Keep the committed TCP resources available while UDP links are repaired.
+		saved = tcpResources(saved)
+	}
+	err = nodepolicy.WriteRegistry(r.source.Dir, saved)
+	if err != nil {
+		return 0, err
+	}
+	if r.exit != nil {
+		failures = errors.Join(failures, r.exit.Reconcile(ctx, linkAddress(saved.Links), saved))
+	}
+	failures = errors.Join(failures, r.relay.Restore(ctx, saved))
+	if failures != nil {
+		return 0, failures
+	}
+	return saved.Version, nil
+}
+
+func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate, applied uint64) (err error) {
+	next, err := r.source.Install(candidate)
+	if err != nil {
+		return err
+	}
+	if next.Version <= applied {
+		return nil
+	}
+	if next.Links == nil && !next.OptionalLinks {
+		return errors.New("node policy has no private links")
+	}
+	// An unsuccessful candidate must not remain the running configuration.
+	defer func() {
 		if err != nil {
-			log.Printf("restore policy for %s: %v", source.Node, err)
-			applied = 0
-		}
-		reportReadiness(source, applied)
-		candidate, err := source.Fetch(ctx, client, applied)
-		if err == nil {
-			err = runtime.Apply(ctx, candidate, applied)
-		}
-		if err != nil {
-			log.Printf("sync policy for %s: %v", source.Node, err)
-			timer.Reset(interval)
-			continue
-		}
-		if candidate.Snapshot.Upgrade != nil && source.ScheduleUpgrade != nil {
-			err = source.ScheduleUpgrade(ctx, *candidate.Snapshot.Upgrade)
-			if err != nil {
-				log.Printf("schedule node upgrade: %v", err)
+			version, recoveryErr := r.Restore(ctx)
+			if version == 0 && recoveryErr == nil {
+				// There is no committed policy on a fresh node. Retire any
+				// candidate listeners and engines before retrying enrollment.
+				r.relay.Close()
+				if r.exit != nil && r.activeLinks != nil {
+					recoveryErr = r.exit.Reconcile(ctx, r.activeLinks.Address, nodepolicy.Snapshot{})
+				}
+
 			}
+			err = errors.Join(err, recoveryErr)
 		}
-		if candidate.Snapshot.Version > applied {
-			reportReadiness(source, candidate.Snapshot.Version)
-			timer.Reset(0)
-			continue
+	}()
+	if !nodepolicy.EqualLinks(r.activeLinks, next.Links) {
+		err = r.applyLinks(ctx, next)
+		if err != nil {
+			return err
 		}
-		timer.Reset(interval)
+		r.activeLinks = next.Links
 	}
+	stage, err := r.relay.Stage(ctx, next)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			stage.Discard()
+		}
+	}()
+	if r.exit != nil {
+		err = r.exit.Prepare(ctx, linkAddress(next.Links), next)
+		if err != nil {
+			return err
+		}
+	}
+	err = r.source.Commit(candidate)
+	if err != nil {
+		return err
+	}
+	stage.Activate(ctx)
+	if r.exit != nil {
+		r.exit.Commit(next)
+	}
+	return nodepolicy.WriteRegistry(r.source.Dir, next)
 }
 
-func reportReadiness(source nodepolicy.Source, version uint64) {
-	if !source.Unified {
-		return
+func linkAddress(config *nodepolicy.LinkConfig) netip.Addr {
+	if config != nil {
+		return config.Address
 	}
-	path := filepath.Join(source.Dir, "node-ready")
-	if version == 0 {
-		err := os.Remove(path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("clear node readiness: %v", err)
-		}
-		return
+	return netip.MustParseAddr("127.0.0.1")
+}
+
+func (r *nodeRuntime) applyLinks(ctx context.Context, policy nodepolicy.Snapshot) error {
+	if policy.OptionalLinks && (policy.Links == nil || len(policy.Links.Peers) == 0) {
+		return r.links.Remove(ctx)
 	}
-	value := fmt.Sprintf("%d:%d\n", os.Getpid(), version)
-	raw, err := os.ReadFile(path)
-	if err == nil && string(raw) == value {
-		return
-	}
-	if err := nodepolicy.WritePrivate(path, []byte(value)); err != nil {
-		log.Printf("publish node readiness: %v", err)
-	}
+	return r.links.Apply(ctx, *policy.Links)
+}
+
+func tcpResources(policy nodepolicy.Snapshot) nodepolicy.Snapshot {
+	policy.Forwards = nil
+	policy.Engines = slices.DeleteFunc(slices.Clone(policy.Engines), func(e nodepolicy.Engine) bool { return !e.Bind.IsValid() })
+	return policy
 }

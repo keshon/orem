@@ -18,7 +18,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/agent"
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
@@ -63,7 +62,7 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 		defer close(done)
 		defer entries.close()
 		runtime := relayRuntime{source: source, active: active, target: target, prepared: prepared, entries: entries, httpsCA: httpsCA}
-		agent.Run(ctx, source, runtime, 15*time.Second)
+		nodepolicy.Poll(ctx, source, runtime, 15*time.Second)
 	}()
 	return func() {
 		cancel()
