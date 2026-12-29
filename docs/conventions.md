@@ -112,11 +112,16 @@ node tests/relay_installer.cjs
 node tests/topology-routing.cjs
 node tests/route-names.cjs
 node tests/subscription-appearance.cjs
+python3 tests/panel_browser.py
 cd apps
 go test ./...
 go vet ./...
 cd ..
 ```
+
+The browser test runs the UI kit panel preview with sample data in headless Chrome.
+Set `CHROME_BIN` if Chrome or Chromium is outside PATH. CI also checks the
+node image against `registration.ExitAssets()` using `OREM_TEST_NODE_IMAGE`.
 
 The shell tests use isolated temporary directories and a Docker command stub.
 They check credential persistence, legacy migration, per-user exports, list/link

@@ -136,4 +136,5 @@ async function loadPanel(view = 'users') {
 
 $('#retry-panel').addEventListener('click', () => loadPanel(retryView));
 
+document.addEventListener('orem:session-expired', () => showSession(false));
 loadPanel();

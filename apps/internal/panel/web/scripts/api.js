@@ -18,7 +18,7 @@ async function request(path, data, id, timeoutMs) {
     if (timer) clearTimeout(timer);
   }
   if (!response.ok) {
-    if (response.status === 401) showSession(false);
+    if (response.status === 401) document.dispatchEvent(new Event('orem:session-expired'));
     const error = new Error((await response.text()).trim() || response.statusText);
     error.status = response.status;
     error.field = response.headers.get('X-OREM-Field');
