@@ -1,4 +1,4 @@
-package nodes
+package registration
 
 import (
 	"bytes"

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/keshon/orem/apps/internal/ingress"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 func TestManagedExitACMEConfig(t *testing.T) {
@@ -27,7 +27,7 @@ func TestManagedExitACMEConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runtime := &Managed{registration: nodes.Registration{ExitHost: "exit.example.com"}, assets: dir}
+	runtime := &Managed{registration: registration.Config{ExitHost: "exit.example.com"}, assets: dir}
 	err := naive.WriteConfigs(dir, runtime.assets, runtime.registration, runtime.entry)
 	if err != nil {
 		t.Fatal(err)

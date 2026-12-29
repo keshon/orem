@@ -22,7 +22,7 @@ import (
 
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 const Base = "/opt/orem/nodes"
@@ -31,14 +31,14 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("node installation requires root on Linux")
 	}
-	var registration nodes.Registration
+	var reg registration.Config
 	decoder := json.NewDecoder(io.LimitReader(input, 8192))
 	decoder.DisallowUnknownFields()
-	err = decoder.Decode(&registration)
+	err = decoder.Decode(&reg)
 	if err != nil || decoder.Decode(new(any)) != io.EOF {
 		return errors.New("invalid node registration document")
 	}
-	err = registration.Validate()
+	err = reg.Validate()
 	if err != nil {
 		return err
 	}
@@ -63,18 +63,18 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 		}
 	}
 
-	dir := filepath.Join(Base, registration.ID)
+	dir := filepath.Join(Base, reg.ID)
 	var entry ingress.Config
-	if registration.Ingress == "traefik" {
+	if reg.Ingress == "traefik" {
 		entry, err = ingress.Discover(ctx)
 		if err != nil {
 			return err
 		}
 	}
-	if registration.ExitHost != "" {
+	if reg.ExitHost != "" {
 		_, err = os.Stat(filepath.Join(dir, "registration.json"))
 		if errors.Is(err, os.ErrNotExist) {
-			err = checkExitPorts(registration.GatewayPort, entry)
+			err = checkExitPorts(reg.GatewayPort, entry)
 		}
 		if err != nil {
 			return err
@@ -89,17 +89,17 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 		return fmt.Errorf("node installation is locked: %w", err)
 	}
 	defer lock.Close()
-	if registration.StateDir == "" {
-		registration.StateDir = filepath.Join(dir, "state")
+	if reg.StateDir == "" {
+		reg.StateDir = filepath.Join(dir, "state")
 	}
-	err = secureDirectory(registration.StateDir)
+	err = secureDirectory(reg.StateDir)
 	if err != nil {
 		return err
 	}
-	policyPath := filepath.Join(registration.StateDir, "node-policy.json")
+	policyPath := filepath.Join(reg.StateDir, "node-policy.json")
 	if _, err = os.Lstat(policyPath); err == nil {
-		key, _ := hex.DecodeString(registration.PublicKey)
-		_, err = nodepolicy.ReadVerified(policyPath, registration.ID, ed25519.PublicKey(key))
+		key, _ := hex.DecodeString(reg.PublicKey)
+		_, err = nodepolicy.ReadVerified(policyPath, reg.ID, ed25519.PublicKey(key))
 		if err != nil {
 			return errors.New("state directory belongs to another node registration")
 		}
@@ -107,17 +107,17 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 		return err
 	}
 
-	config, err := json.Marshal(registration)
+	config, err := json.Marshal(reg)
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(dir, "registration.json")
-	changed, err := preserveRegistration(path, config, registration)
+	changed, err := preserveRegistration(path, config, reg)
 	if err != nil {
 		return err
 	}
-	if registration.LegacyRoot != "" {
-		err = importMasterState(registration)
+	if reg.LegacyRoot != "" {
+		err = importMasterState(reg)
 		if err != nil {
 			return err
 		}
@@ -129,25 +129,25 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 	}
 	binaryPath := filepath.Join(dir, "orem-node")
 	var ingressData []byte
-	if registration.Ingress == "traefik" {
+	if reg.Ingress == "traefik" {
 		ingressData, err = json.Marshal(entry)
 		if err != nil {
 			return err
 		}
-		if registration.LegacyRoot == "" {
-			_, err = entry.Publish(registration)
+		if reg.LegacyRoot == "" {
+			_, err = entry.Publish(reg)
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	unit := "orem-node-" + registration.ID + ".service"
-	next, err := stageRelease(dir, executable, registration.ExitHost != "", ingressData)
+	unit := "orem-node-" + reg.ID + ".service"
+	next, err := stageRelease(dir, executable, reg.ExitHost != "", ingressData)
 	if err != nil {
 		return err
 	}
-	previous, err := currentRelease(dir, registration.ExitHost != "", ingressData)
+	previous, err := currentRelease(dir, reg.ExitHost != "", ingressData)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 					rollbackErr = run(rollbackCtx, "systemctl", "restart", unit)
 				}
 				if rollbackErr == nil {
-					rollbackErr = waitNode(rollbackCtx, registration, unit)
+					rollbackErr = waitNode(rollbackCtx, reg, unit)
 				}
 				return rollbackErr
 			})
@@ -190,7 +190,7 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 		}
 	}
 	unitPath := filepath.Join("/etc/systemd/system", unit)
-	body := fmt.Sprintf("[Unit]\nDescription=OREM node %s\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nExecStart=%s run -config %s\nRestart=always\nRestartSec=5\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n", registration.ID, binaryPath, path)
+	body := fmt.Sprintf("[Unit]\nDescription=OREM node %s\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nExecStart=%s run -config %s\nRestart=always\nRestartSec=5\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n", reg.ID, binaryPath, path)
 	err = preserve(unitPath, []byte(body))
 	if err != nil {
 		return err
@@ -213,33 +213,33 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 			return err
 		}
 	}
-	err = waitNode(ctx, registration, unit)
-	if err != nil || registration.ExitHost == "" {
+	err = waitNode(ctx, reg, unit)
+	if err != nil || reg.ExitHost == "" {
 		return err
 	}
 	endpoint := "127.0.0.1:443"
-	if registration.Ingress == "traefik" {
-		endpoint = net.JoinHostPort(registration.ExitHost, "443")
-		if registration.LegacyRoot != "" {
-			err = waitExit(ctx, registration, entry.TLSAddress())
+	if reg.Ingress == "traefik" {
+		endpoint = net.JoinHostPort(reg.ExitHost, "443")
+		if reg.LegacyRoot != "" {
+			err = waitExit(ctx, reg, entry.TLSAddress())
 			if err != nil {
 				return err
 			}
-			created, err := entry.Publish(registration)
+			created, err := entry.Publish(reg)
 			if err != nil {
 				return err
 			}
-			err = waitExit(ctx, registration, endpoint)
+			err = waitExit(ctx, reg, endpoint)
 			if err != nil {
 				if created {
-					return errors.Join(err, entry.Unpublish(registration))
+					return errors.Join(err, entry.Unpublish(reg))
 				}
 				return err
 			}
 			return nil
 		}
 	}
-	return waitExit(ctx, registration, endpoint)
+	return waitExit(ctx, reg, endpoint)
 }
 
 func preserve(path string, data []byte) error {
@@ -292,7 +292,7 @@ func secureDirectory(path string) error {
 	return nil
 }
 
-func preserveRegistration(path string, data []byte, registration nodes.Registration) (bool, error) {
+func preserveRegistration(path string, data []byte, reg registration.Config) (bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, preserve(path, data)
@@ -307,19 +307,19 @@ func preserveRegistration(path string, data []byte, registration nodes.Registrat
 	if bytes.Equal(raw, data) {
 		return false, nil
 	}
-	var old nodes.Registration
+	var old registration.Config
 	err = json.Unmarshal(raw, &old)
 	if err != nil {
 		return false, err
 	}
-	if old == registration {
+	if old == reg {
 		return false, nil
 	}
-	old.Token = registration.Token
-	if old != registration {
+	old.Token = reg.Token
+	if old != reg {
 		return false, errors.New("existing registration differs")
 	}
-	_, err = os.Lstat(filepath.Join(registration.StateDir, "node-enrolled"))
+	_, err = os.Lstat(filepath.Join(reg.StateDir, "node-enrolled"))
 	if !errors.Is(err, os.ErrNotExist) {
 		return false, errors.New("node already enrolled")
 	}
@@ -343,16 +343,16 @@ func checkExitPorts(gateway uint16, entry ingress.Config) error {
 	return nil
 }
 
-func waitExit(ctx context.Context, registration nodes.Registration, endpoint string) error {
+func waitExit(ctx context.Context, reg registration.Config, endpoint string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	key, _ := hex.DecodeString(registration.PublicKey)
+	key, _ := hex.DecodeString(reg.PublicKey)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		_, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+		_, err := nodepolicy.ReadVerified(filepath.Join(reg.StateDir, "node-active.json"), reg.ID, ed25519.PublicKey(key))
 		if err == nil {
-			conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: registration.ExitHost, MinVersion: tls.VersionTLS12}, NetDialer: &net.Dialer{Timeout: 2 * time.Second}}).DialContext(ctx, "tcp", endpoint)
+			conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: reg.ExitHost, MinVersion: tls.VersionTLS12}, NetDialer: &net.Dialer{Timeout: 2 * time.Second}}).DialContext(ctx, "tcp", endpoint)
 			if err == nil {
 				conn.Close()
 				return nil
@@ -360,23 +360,23 @@ func waitExit(ctx context.Context, registration nodes.Registration, endpoint str
 		}
 		select {
 		case <-ctx.Done():
-			return errors.New("exit has not applied its policy and obtained a trusted TLS certificate; inspect journalctl -u orem-node-" + registration.ID)
+			return errors.New("exit has not applied its policy and obtained a trusted TLS certificate; inspect journalctl -u orem-node-" + reg.ID)
 		case <-ticker.C:
 		}
 	}
 }
 
-func waitNode(ctx context.Context, registration nodes.Registration, unit string) error {
+func waitNode(ctx context.Context, reg registration.Config, unit string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	key, _ := hex.DecodeString(registration.PublicKey)
+	key, _ := hex.DecodeString(reg.PublicKey)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		pid, err := exec.CommandContext(ctx, "systemctl", "show", "-p", "MainPID", "--value", unit).Output()
 		if err == nil {
-			ready, readErr := os.ReadFile(filepath.Join(registration.StateDir, "node-ready"))
-			snapshot, policyErr := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+			ready, readErr := os.ReadFile(filepath.Join(reg.StateDir, "node-ready"))
+			snapshot, policyErr := nodepolicy.ReadVerified(filepath.Join(reg.StateDir, "node-active.json"), reg.ID, ed25519.PublicKey(key))
 			if readErr == nil && policyErr == nil && snapshot.Version > 0 && strings.TrimSpace(string(ready)) == fmt.Sprintf("%s:%d", strings.TrimSpace(string(pid)), snapshot.Version) {
 				return nil
 			}

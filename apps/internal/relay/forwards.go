@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
-	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/transport"
+	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
 type forwardSocket struct {
@@ -58,7 +58,7 @@ func (r *nodeRuntime) stageForwards(snapshot nodepolicy.Snapshot) (forwardStage,
 	stage := forwardStage{sockets: make(map[netip.AddrPort]*forwardSocket, len(plans)), plans: make(map[netip.AddrPort]nodepolicy.Forward, len(plans))}
 	var failures error
 	for _, plan := range plans {
-		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !links.Pool.Contains(plan.Target.Addr()) || !plan.UDP || plan.Service != 0 || plan.Target.Port() == 0 || plan.Bind == plan.Target {
+		if !enrollment.ValidRoute(plan.Route) || !plan.Bind.IsValid() || plan.Bind.Addr().IsUnspecified() || !r.relay.entries.ports[plan.Bind.Port()] || !wireguard.Pool.Contains(plan.Target.Addr()) || !plan.UDP || plan.Service != 0 || plan.Target.Port() == 0 || plan.Bind == plan.Target {
 			failures = errors.Join(failures, errors.New("invalid private protocol forwarding plan"))
 			continue
 		}
@@ -126,7 +126,7 @@ func forwardBind(endpoint netip.AddrPort, snapshot nodepolicy.Snapshot) (netip.A
 	if snapshot.Links != nil && endpoint.Addr() == snapshot.Links.Address {
 		return endpoint, nil
 	}
-	if snapshot.Relay == nil || endpoint.Addr().String() != snapshot.Relay.Address || links.Pool.Contains(endpoint.Addr()) {
+	if snapshot.Relay == nil || endpoint.Addr().String() != snapshot.Relay.Address || wireguard.Pool.Contains(endpoint.Addr()) {
 		return netip.AddrPort{}, errors.New("protocol listener does not belong to this node")
 	}
 	// The public address can be a provider NAT mapping, absent from local interfaces.

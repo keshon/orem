@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 func TestTraefikFileProvider(t *testing.T) {
@@ -26,7 +26,7 @@ func TestTraefikFileProvider(t *testing.T) {
 	if config.HTTPEntry != "web" || config.HTTPSEntry != "websecure" {
 		t.Fatal(config)
 	}
-	r := nodes.Registration{ID: "archive", ExitHost: "archive.example.com"}
+	r := registration.Config{ID: "archive", ExitHost: "archive.example.com"}
 	created, err := config.Publish(r)
 	if err != nil || !created {
 		t.Fatalf("initial publish: created=%t, err=%v", created, err)
@@ -84,7 +84,7 @@ func TestTraefikACMECoexistence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, route, err := config.routeConfig(nodes.Registration{ID: "exit", ExitHost: "exit.example.com"})
+			_, route, err := config.routeConfig(registration.Config{ID: "exit", ExitHost: "exit.example.com"})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -22,11 +22,11 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
-	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 	"github.com/keshon/orem/apps/internal/stackstate"
 	"github.com/keshon/orem/apps/internal/telemetry"
+	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
@@ -179,19 +179,19 @@ func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
 
 // issueRegistration runs under the registry lock and publishes a new identity once.
 func (p *exitPolicies) issueRegistration(w http.ResponseWriter, id string, record registeredExit) {
-	registration, err := p.newRegistration(id, record)
+	reg, err := p.newRegistration(id, record)
 	if err != nil {
 		http.Error(w, "Could not register the node.", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusCreated, registration)
+	writeJSON(w, http.StatusCreated, reg)
 }
 
-func (p *exitPolicies) newRegistration(id string, record registeredExit) (nodes.Registration, error) {
+func (p *exitPolicies) newRegistration(id string, record registeredExit) (registration.Config, error) {
 	random := make([]byte, 32)
 	_, err := rand.Read(random)
 	if err != nil {
-		return nodes.Registration{}, err
+		return registration.Config{}, err
 	}
 	token := hex.EncodeToString(random)
 	if record.Node != nil {
@@ -203,18 +203,18 @@ func (p *exitPolicies) newRegistration(id string, record registeredExit) (nodes.
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
-		return nodes.Registration{}, err
+		return registration.Config{}, err
 	}
 	err = nodepolicy.WritePrivate(p.registration(id), data)
 	if err != nil {
-		return nodes.Registration{}, err
+		return registration.Config{}, err
 	}
 	public := p.key.Public().(ed25519.PublicKey)
 	policyURL := ""
 	if p.publicHost != "" {
 		policyURL = "https://" + p.publicHost + "/exit-policy/" + id
 	}
-	return nodes.Registration{ID: id, Token: token, PublicKey: hex.EncodeToString(public), PolicyURL: policyURL}, nil
+	return registration.Config{ID: id, Token: token, PublicKey: hex.EncodeToString(public), PolicyURL: policyURL}, nil
 }
 
 func (r registeredExit) isExit() bool { return r.Relay == nil || r.Node != nil && len(r.Logins) > 0 }
@@ -381,7 +381,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 	protocolChanged := false
 	if record.Node != nil {
 		key := r.Header.Get("X-OREM-Link-Key")
-		if r.Header.Get("X-OREM-Node") != "1" || !links.ValidKey(key) || record.Node.PublicKey != key {
+		if r.Header.Get("X-OREM-Node") != "1" || !wireguard.ValidKey(key) || record.Node.PublicKey != key {
 			http.Error(w, "Node identity does not match the registration.", http.StatusConflict)
 			return
 		}
@@ -428,7 +428,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 	if record.Relay != nil {
 		ports := r.Header.Get("X-Relay-Listen-Ports")
 		if record.Node != nil {
-			allowed := nodes.Registration{FirstPort: record.Node.FirstPort, LastPort: record.Node.LastPort}
+			allowed := registration.Config{FirstPort: record.Node.FirstPort, LastPort: record.Node.LastPort}
 			if ports != allowed.Ports() {
 				http.Error(w, "Listener ports do not match registration.", http.StatusConflict)
 				return

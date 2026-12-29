@@ -1,4 +1,4 @@
-package nodes
+package registration
 
 import (
 	"strings"
@@ -6,7 +6,7 @@ import (
 )
 
 func TestFreshExitRegistration(t *testing.T) {
-	valid := Registration{ID: "archive", PolicyURL: "https://master.example.com/exit-policy/archive", Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), ExitHost: "archive.example.com", GatewayPort: 17442}
+	valid := Config{ID: "archive", PolicyURL: "https://master.example.com/exit-policy/archive", Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), ExitHost: "archive.example.com", GatewayPort: 17442}
 	err := valid.Validate()
 	if err != nil {
 		t.Fatal(err)
@@ -19,15 +19,15 @@ func TestFreshExitRegistration(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name   string
-		change func(*Registration)
+		change func(*Config)
 	}{
-		{"invalid host", func(r *Registration) { r.ExitHost = "archive.example.com/evil" }},
-		{"no gateway", func(r *Registration) { r.GatewayPort = 0 }},
-		{"gateway conflict", func(r *Registration) { r.GatewayPort = 8081 }},
-		{"website fallback gateway conflict", func(r *Registration) { r.GatewayPort = 9446 }},
-		{"website fallback relay conflict", func(r *Registration) { r.FirstPort = 9446; r.LastPort = 9446 }},
-		{"relay conflict", func(r *Registration) { r.FirstPort = 8080; r.LastPort = 8082 }},
-		{"relative state", func(r *Registration) { r.StateDir = "state" }},
+		{"invalid host", func(r *Config) { r.ExitHost = "archive.example.com/evil" }},
+		{"no gateway", func(r *Config) { r.GatewayPort = 0 }},
+		{"gateway conflict", func(r *Config) { r.GatewayPort = 8081 }},
+		{"website fallback gateway conflict", func(r *Config) { r.GatewayPort = 9446 }},
+		{"website fallback relay conflict", func(r *Config) { r.FirstPort = 9446; r.LastPort = 9446 }},
+		{"relay conflict", func(r *Config) { r.FirstPort = 8080; r.LastPort = 8082 }},
+		{"relative state", func(r *Config) { r.StateDir = "state" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r := valid
@@ -40,7 +40,7 @@ func TestFreshExitRegistration(t *testing.T) {
 }
 
 func TestWebsiteOrigin(t *testing.T) {
-	registration := Registration{ExitHost: "exit.example.com", GatewayPort: 17442, FirstPort: 29443, LastPort: 29450}
+	registration := Config{ExitHost: "exit.example.com", GatewayPort: 17442, FirstPort: 29443, LastPort: 29450}
 	for _, test := range []struct {
 		origin string
 		valid  bool

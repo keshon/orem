@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller"
-	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 	"github.com/keshon/orem/apps/internal/stackstate"
+	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
 type registeredNode struct {
@@ -72,16 +72,16 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	case err != nil || decoder.Decode(new(any)) != io.EOF || p.enrollment == nil || p.exits.publicHost == "":
 		http.Error(w, "Invalid node registration request or enrollment is unavailable.", http.StatusBadRequest)
 		return
-	case !nodes.ValidID(id):
+	case !registration.ValidID(id):
 		fieldError("id", "Use a lowercase letter followed by lowercase letters, digits or hyphens. Local and direct are reserved.")
 		return
-	case !input.Address.Is4() || input.Address.IsUnspecified() || input.Address.IsMulticast() || links.Pool.Contains(input.Address):
+	case !input.Address.Is4() || input.Address.IsUnspecified() || input.Address.IsMulticast() || wireguard.Pool.Contains(input.Address):
 		fieldError("address", "Enter an IPv4 address outside OREM's private link range.")
 		return
-	case !links.ValidPort(input.LinkPort):
+	case !wireguard.ValidPort(input.LinkPort):
 		fieldError("link-port", "Use UDP 443 or a port from 1024 to 65535.")
 		return
-	case input.ExitHost != "" && !nodes.ValidHost(input.ExitHost):
+	case input.ExitHost != "" && !registration.ValidHost(input.ExitHost):
 		fieldError("exit-host", "Enter a valid DNS hostname for this exit.")
 		return
 	case input.GatewayPort != 0 && len(input.Users) == 0:
@@ -89,7 +89,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Validate all installer settings before issuing the one-time registration response.
-	registration := nodes.Registration{ID: id, PolicyURL: "https://" + p.exits.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, LegacyRoot: input.LegacyRoot, GatewayName: input.GatewayName}
+	reg := registration.Config{ID: id, PolicyURL: "https://" + p.exits.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, LegacyRoot: input.LegacyRoot, GatewayName: input.GatewayName}
 	if input.LegacyRoot != "" {
 		if input.ExitHost == p.exits.publicHost {
 			_, port, err := net.SplitHostPort(p.enrollment.Gateway)
@@ -102,14 +102,14 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Remote exit migration must retain the existing gateway certificate name.", http.StatusConflict)
 			return
 		}
-		registration.GatewayName = input.GatewayName
-		registration.PublicGateway = input.Address
+		reg.GatewayName = input.GatewayName
+		reg.PublicGateway = input.Address
 	}
-	if err = registration.ValidateWebUpstream(); err != nil {
+	if err = reg.ValidateWebUpstream(); err != nil {
 		fieldError("web-upstream", err.Error())
 		return
 	}
-	if err = registration.Validate(); err != nil {
+	if err = reg.Validate(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -207,9 +207,9 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not register node.", http.StatusServiceUnavailable)
 		return
 	}
-	registration.Token, registration.PublicKey = identity.Token, identity.PublicKey
-	registration.UpgradeRepository = p.exits.releaseRepository
-	command, err := nodeInstallCommand(registration, p.enrollment)
+	reg.Token, reg.PublicKey = identity.Token, identity.PublicKey
+	reg.UpgradeRepository = p.exits.releaseRepository
+	command, err := nodeInstallCommand(reg, p.enrollment)
 	if err != nil {
 		http.Error(w, "Could not prepare installer.", http.StatusInternalServerError)
 		return
@@ -222,8 +222,8 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 
 func shellWord(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
 
-func nodeInstallCommand(registration nodes.Registration, enrollment *relayEnrollment) (string, error) {
-	data, err := json.Marshal(registration)
+func nodeInstallCommand(reg registration.Config, enrollment *relayEnrollment) (string, error) {
+	data, err := json.Marshal(reg)
 	if err != nil {
 		return "", err
 	}
@@ -236,7 +236,7 @@ func nodeInstallCommand(registration nodes.Registration, enrollment *relayEnroll
 	} else {
 		fmt.Fprintf(&script, "docker image inspect %s >/dev/null 2>&1 || docker pull %s\n", shellWord(enrollment.Image), shellWord(enrollment.Image))
 	}
-	if registration.ExitHost != "" {
+	if reg.ExitHost != "" {
 		for _, asset := range []string{"orem-caddy", "orem-auth", "orem-uot", "orem-hysteria", "connect.caddy", "egress.json"} {
 			fmt.Fprintf(&script, "docker run --rm --network none --entrypoint cat %s /usr/local/share/orem/%s > \"$scratch/%s\"\n", shellWord(enrollment.Image), asset, asset)
 		}
@@ -269,7 +269,7 @@ func (p *exitPolicies) allocateLinkAddress(public netip.Addr) (netip.Addr, error
 		}
 		used[record.Node.PrivateAddress] = true
 	}
-	for address := netip.MustParseAddr("10.247.1.1"); links.Pool.Contains(address); address = address.Next() {
+	for address := netip.MustParseAddr("10.247.1.1"); wireguard.Pool.Contains(address); address = address.Next() {
 		if !used[address] && address != netip.MustParseAddr("10.247.255.255") {
 			return address, nil
 		}
@@ -338,13 +338,13 @@ func (p *exitPolicies) linksFor(id string, record registeredExit) (*nodepolicy.L
 	config := &nodepolicy.LinkConfig{Address: record.Node.PrivateAddress, Port: record.Node.LinkPort}
 	for peer := range peers {
 		other, err := p.load(peer)
-		if err != nil || other.Node == nil || !links.ValidKey(other.Node.PublicKey) {
+		if err != nil || other.Node == nil || !wireguard.ValidKey(other.Node.PublicKey) {
 			return nil, errors.New("private peer identity unavailable")
 		}
 		config.Peers = append(config.Peers, nodepolicy.LinkPeer{Node: peer, Address: other.Node.PrivateAddress, Endpoint: netip.AddrPortFrom(other.Node.Address, other.Node.LinkPort), PublicKey: other.Node.PublicKey})
 	}
 	slices.SortFunc(config.Peers, func(a, b nodepolicy.LinkPeer) int { return strings.Compare(a.Node, b.Node) })
-	return config, links.Validate(*config)
+	return config, wireguard.Validate(*config)
 }
 
 // privatePath returns private addresses for a fully enrolled route. Legacy routes
@@ -369,7 +369,7 @@ func (p *exitPolicies) privatePath(route string, path []string, prepare bool) (m
 		if record.Node == nil {
 			continue
 		}
-		if !p.online(id) || !links.ValidKey(record.Node.PublicKey) {
+		if !p.online(id) || !wireguard.ValidKey(record.Node.PublicKey) {
 			return nil, fmt.Errorf("node %s has not enrolled its private identity", id)
 		}
 		addresses[id] = record.Node.PrivateAddress
@@ -450,7 +450,7 @@ func (p *exitPolicies) removeLinks(route string) error {
 func (p *exitPolicies) enrollNode(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	auth := r.Header.Values("Authorization")
-	if !nodes.ValidID(id) || len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") {
+	if !registration.ValidID(id) || len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") {
 		http.Error(w, "Forbidden.", http.StatusForbidden)
 		return
 	}
@@ -461,7 +461,7 @@ func (p *exitPolicies) enrollNode(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&input)
-	if err != nil || decoder.Decode(new(any)) != io.EOF || !links.ValidKey(input.PublicKey) || !archiveDigest.MatchString(input.TokenHash) {
+	if err != nil || decoder.Decode(new(any)) != io.EOF || !wireguard.ValidKey(input.PublicKey) || !archiveDigest.MatchString(input.TokenHash) {
 		http.Error(w, "Invalid node identity.", http.StatusBadRequest)
 		return
 	}

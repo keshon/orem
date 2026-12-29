@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 const (
@@ -175,19 +175,19 @@ func (c container) ingress() (Config, error) {
 	return config, config.validate()
 }
 
-func (c Config) routeConfig(registration nodes.Registration) (string, string, error) {
+func (c Config) routeConfig(reg registration.Config) (string, string, error) {
 	err := c.validate()
 	if err != nil {
 		return "", "", err
 	}
-	if !nodes.ValidID(registration.ID) || !nodes.ValidHost(registration.ExitHost) {
+	if !registration.ValidID(reg.ID) || !registration.ValidHost(reg.ExitHost) {
 		return "", "", errors.New("invalid exit ingress registration")
 	}
-	name := "orem-" + registration.ID
-	ruleHTTP := "Host(`" + registration.ExitHost + "`)"
-	ruleTLS := "HostSNI(`" + registration.ExitHost + "`)"
+	name := "orem-" + reg.ID
+	ruleHTTP := "Host(`" + reg.ExitHost + "`)"
+	ruleTLS := "HostSNI(`" + reg.ExitHost + "`)"
 	priority := ""
-	if registration.LegacyRoot != "" {
+	if reg.LegacyRoot != "" {
 		priority = "  priority = 10000\n"
 	}
 	config := fmt.Sprintf(`
@@ -212,8 +212,8 @@ func (c Config) routeConfig(registration nodes.Registration) (string, string, er
 }
 
 // Publish owns exactly one dynamic file per registration. A different existing file is a conflict.
-func (c Config) Publish(registration nodes.Registration) (bool, error) {
-	path, config, err := c.routeConfig(registration)
+func (c Config) Publish(reg registration.Config) (bool, error) {
+	path, config, err := c.routeConfig(reg)
 	if err != nil {
 		return false, err
 	}
@@ -242,8 +242,8 @@ func (c Config) Publish(registration nodes.Registration) (bool, error) {
 }
 
 // Unpublish removes only the exact configuration generated for this registration.
-func (c Config) Unpublish(registration nodes.Registration) error {
-	path, config, err := c.routeConfig(registration)
+func (c Config) Unpublish(reg registration.Config) error {
+	path, config, err := c.routeConfig(reg)
 	if err != nil {
 		return err
 	}

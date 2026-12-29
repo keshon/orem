@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 // Exercise the real Traefik routers without contacting a public ACME CA.
@@ -43,7 +43,7 @@ func TestTraefikACMEPassthrough(t *testing.T) {
 
 	dir := t.TempDir()
 	config := Config{Bridge: "172.18.0.1", HTTPEntry: "web", HTTPSEntry: "websecure", Directory: dir}
-	path, route, err := config.routeConfig(nodes.Registration{ID: "exit", ExitHost: "exit.example.com"})
+	path, route, err := config.routeConfig(registration.Config{ID: "exit", ExitHost: "exit.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}

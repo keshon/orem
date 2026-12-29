@@ -20,7 +20,7 @@ import (
 	"github.com/keshon/orem/apps/internal/exitnode"
 	"github.com/keshon/orem/apps/internal/nodeinstall"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 	"github.com/keshon/orem/apps/internal/relay"
 )
 
@@ -103,21 +103,21 @@ func runNode(args []string) error {
 	if err != nil {
 		return err
 	}
-	var registration nodes.Registration
-	err = json.Unmarshal(raw, &registration)
+	var reg registration.Config
+	err = json.Unmarshal(raw, &reg)
 	if err != nil {
 		return err
 	}
-	err = registration.Validate()
+	err = reg.Validate()
 	if err != nil {
 		return err
 	}
-	if registration.StateDir == "" {
+	if reg.StateDir == "" {
 		return errors.New("node registration has no state directory")
 	}
-	endpoint, _ := url.Parse(registration.PolicyURL)
-	key, _ := hex.DecodeString(registration.PublicKey)
-	source := nodepolicy.Source{URL: endpoint, Token: registration.Token, Node: registration.ID, Dir: registration.StateDir, Key: ed25519.PublicKey(key), RelayPort: registration.GatewayPort}
+	endpoint, _ := url.Parse(reg.PolicyURL)
+	key, _ := hex.DecodeString(reg.PublicKey)
+	source := nodepolicy.Source{URL: endpoint, Token: reg.Token, Node: reg.ID, Dir: reg.StateDir, Key: ed25519.PublicKey(key), RelayPort: reg.GatewayPort}
 	// Do not migrate transport while the first capable release can still roll back.
 	source.MTLSCapabilityReady = func() bool {
 		_, err := os.Stat(filepath.Join(filepath.Dir(*path), "release-pending.json"))
@@ -127,19 +127,19 @@ func runNode(args []string) error {
 		if err != nil {
 			return false
 		}
-		saved, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+		saved, err := nodepolicy.ReadVerified(filepath.Join(reg.StateDir, "node-active.json"), reg.ID, ed25519.PublicKey(key))
 		return err == nil && saved.OptionalLinks
 	}
 	source.SoftwareVersion = version
-	source.UpgradeRepository = registration.UpgradeRepository
-	source.UpgradeStatus = func() string { return nodeinstall.UpgradeStatus(registration) }
+	source.UpgradeRepository = reg.UpgradeRepository
+	source.UpgradeStatus = func() string { return nodeinstall.UpgradeStatus(reg) }
 	source.ScheduleUpgrade = func(ctx context.Context, upgrade nodepolicy.Upgrade) error {
-		return nodeinstall.ScheduleUpgrade(ctx, registration, version, upgrade)
+		return nodeinstall.ScheduleUpgrade(ctx, reg, version, upgrade)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	if registration.ExitHost == "" {
-		return relay.RunNode(ctx, source, registration.Ports(), *interval, nil)
+	if reg.ExitHost == "" {
+		return relay.RunNode(ctx, source, reg.Ports(), *interval, nil)
 	}
 	engineCtx, stopEngines := context.WithCancel(ctx)
 	executable, err := os.Executable()
@@ -147,7 +147,7 @@ func runNode(args []string) error {
 		stopEngines()
 		return err
 	}
-	runtime := exitnode.NewManaged(registration, nodeinstall.AssetDirectory(*path, executable), stopEngines)
-	err = relay.RunNode(engineCtx, source, registration.Ports(), *interval, runtime)
+	runtime := exitnode.NewManaged(reg, nodeinstall.AssetDirectory(*path, executable), stopEngines)
+	err = relay.RunNode(engineCtx, source, reg.Ports(), *interval, runtime)
 	return errors.Join(err, runtime.Close())
 }

@@ -13,10 +13,10 @@ import (
 
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
-func WriteConfigs(dir, assets string, r nodes.Registration, entry ingress.Config) error {
+func WriteConfigs(dir, assets string, r registration.Config, entry ingress.Config) error {
 
 	err := os.MkdirAll(filepath.Join(dir, "traffic"), 0700)
 	if err != nil {

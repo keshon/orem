@@ -1,5 +1,5 @@
 // Package links reconciles a dedicated WireGuard interface using the kernel tools.
-package links
+package wireguard
 
 import (
 	"context"

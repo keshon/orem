@@ -10,15 +10,15 @@ import (
 	"testing"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 func TestFailedReleaseRestoresPreviousAndKeepsState(t *testing.T) {
 	dir := t.TempDir()
 	journal := filepath.Join(dir, "release-pending.json")
-	registration := filepath.Join(dir, "registration.json")
+	reg := filepath.Join(dir, "registration.json")
 	state := filepath.Join(dir, "node-token")
-	for path, contents := range map[string]string{journal: "pending", registration: "registration", state: "token"} {
+	for path, contents := range map[string]string{journal: "pending", reg: "registration", state: "token"} {
 		err := os.WriteFile(path, []byte(contents), 0600)
 		if err != nil {
 			t.Fatal(err)
@@ -36,7 +36,7 @@ func TestFailedReleaseRestoresPreviousAndKeepsState(t *testing.T) {
 	if _, err = os.Stat(journal); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("rollback journal not cleared", err)
 	}
-	for path, expected := range map[string]string{registration: "registration", state: "token"} {
+	for path, expected := range map[string]string{reg: "registration", state: "token"} {
 		contents, err := os.ReadFile(path)
 		if err != nil || string(contents) != expected {
 			t.Fatal("persistent state changed", err)
@@ -56,9 +56,9 @@ func TestFailedReleaseRestoresPreviousAndKeepsState(t *testing.T) {
 
 func TestUpgradePreservesFormattedEnrolledRegistration(t *testing.T) {
 	dir := t.TempDir()
-	registration := nodes.Registration{ID: "exit", StateDir: dir, Token: "original-token", WebUpstream: "https://site.example.com"}
+	reg := registration.Config{ID: "exit", StateDir: dir, Token: "original-token", WebUpstream: "https://site.example.com"}
 	path := filepath.Join(dir, "registration.json")
-	formatted, err := json.MarshalIndent(registration, "", "  ")
+	formatted, err := json.MarshalIndent(reg, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +70,11 @@ func TestUpgradePreservesFormattedEnrolledRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	canonical, err := json.Marshal(registration)
+	canonical, err := json.Marshal(reg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := preserveRegistration(path, canonical, registration)
+	changed, err := preserveRegistration(path, canonical, reg)
 	if err != nil || changed {
 		t.Fatalf("existing enrollment refused: %v", err)
 	}
@@ -82,19 +82,19 @@ func TestUpgradePreservesFormattedEnrolledRegistration(t *testing.T) {
 	if err != nil || string(raw) != string(formatted) {
 		t.Fatal("registration was rewritten", err)
 	}
-	registration.Token = "different-token"
-	canonical, err = json.Marshal(registration)
+	reg.Token = "different-token"
+	canonical, err = json.Marshal(reg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = preserveRegistration(path, canonical, registration); err == nil {
+	if _, err = preserveRegistration(path, canonical, reg); err == nil {
 		t.Fatal("enrolled token replacement accepted")
 	}
 }
 
 func TestCompletedUpgradeIsNotReplayedAfterControllerRestore(t *testing.T) {
 	dir := t.TempDir()
-	registration := nodes.Registration{ID: "exit", StateDir: dir}
+	reg := registration.Config{ID: "exit", StateDir: dir}
 	target := nodepolicy.Upgrade{ID: strings.Repeat("a", 32), Version: strings.Repeat("b", 40), Digest: "sha256:" + strings.Repeat("c", 64)}
 	receipts := filepath.Join(dir, "upgrade-results")
 	err := os.Mkdir(receipts, 0700)
@@ -105,21 +105,21 @@ func TestCompletedUpgradeIsNotReplayedAfterControllerRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = ScheduleUpgrade(context.Background(), registration, target.Version, target)
-	if err != nil || UpgradeStatus(registration) != target.ID+":ok" {
+	err = ScheduleUpgrade(context.Background(), reg, target.Version, target)
+	if err != nil || UpgradeStatus(reg) != target.ID+":ok" {
 		t.Fatalf("completed receipt not recovered: %v", err)
 	}
-	err = ScheduleUpgrade(context.Background(), registration, strings.Repeat("d", 40), target)
-	if err != nil || UpgradeStatus(registration) != target.ID+":failed" {
+	err = ScheduleUpgrade(context.Background(), reg, strings.Repeat("d", 40), target)
+	if err != nil || UpgradeStatus(reg) != target.ID+":failed" {
 		t.Fatalf("obsolete target was not rejected: %v", err)
 	}
 }
 
 func TestUpgradeRejectsForeignRepository(t *testing.T) {
-	registration := nodes.Registration{ID: "exit", StateDir: t.TempDir(), UpgradeRepository: "registry.example.com/orem/node"}
+	reg := registration.Config{ID: "exit", StateDir: t.TempDir(), UpgradeRepository: "registry.example.com/orem/node"}
 	target := nodepolicy.Upgrade{ID: strings.Repeat("a", 32), Version: strings.Repeat("b", 40), Digest: "sha256:" + strings.Repeat("c", 64), Repository: "docker.io/example/orem-node"}
-	err := ScheduleUpgrade(context.Background(), registration, "dev", target)
-	if err != nil || UpgradeStatus(registration) != target.ID+":failed" {
+	err := ScheduleUpgrade(context.Background(), reg, "dev", target)
+	if err != nil || UpgradeStatus(reg) != target.ID+":failed" {
 		t.Fatalf("foreign repository was not rejected: %v", err)
 	}
 }

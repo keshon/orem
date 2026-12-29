@@ -12,16 +12,16 @@ import (
 
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 // importMasterState copies the existing issuer and peer identities before the
 // native processes start. A retry never overwrites an installed identity.
-func importMasterState(registration nodes.Registration) error {
-	dest := filepath.Join(registration.StateDir, "exit")
+func importMasterState(reg registration.Config) error {
+	dest := filepath.Join(reg.StateDir, "exit")
 	marker := filepath.Join(dest, "legacy-source")
 	if raw, err := os.ReadFile(marker); err == nil {
-		if string(raw) == registration.LegacyRoot {
+		if string(raw) == reg.LegacyRoot {
 			return nil
 		}
 		return errors.New("native exit was imported from a different stack")
@@ -29,8 +29,8 @@ func importMasterState(registration nodes.Registration) error {
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("native exit already has state")
 	}
-	root := registration.LegacyRoot
-	work, err := os.MkdirTemp(registration.StateDir, ".legacy-master-")
+	root := reg.LegacyRoot
+	work, err := os.MkdirTemp(reg.StateDir, ".legacy-master-")
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func importMasterState(registration nodes.Registration) error {
 	signer := filepath.Join(root, "data", "relay-signer")
 	gateway := filepath.Join(root, "data", "relay-gateway")
 	pair, err := tls.LoadX509KeyPair(filepath.Join(gateway, "gateway.pem"), filepath.Join(gateway, "gateway.key"))
-	if err != nil || pair.Leaf.VerifyHostname(registration.GatewayName) != nil {
+	if err != nil || pair.Leaf.VerifyHostname(reg.GatewayName) != nil {
 		return errors.New("legacy relay gateway does not match the selected identity")
 	}
 	cert, err := os.ReadFile(filepath.Join(signer, "ca.pem"))
@@ -83,7 +83,7 @@ func importMasterState(registration nodes.Registration) error {
 			return err
 		}
 	}
-	if registration.TLSDir == "" {
+	if reg.TLSDir == "" {
 		err = copyStateTree(filepath.Join(root, "data", "caddy", "caddy"), filepath.Join(work, "data", "caddy"))
 		if err != nil {
 			return err
@@ -135,13 +135,13 @@ func RollbackMaster(ctx context.Context, config string) error {
 	if err != nil {
 		return err
 	}
-	var registration nodes.Registration
-	err = json.Unmarshal(raw, &registration)
+	var reg registration.Config
+	err = json.Unmarshal(raw, &reg)
 	if err != nil {
 		return err
 	}
-	err = registration.Validate()
-	if err != nil || registration.LegacyRoot == "" || registration.Ingress != "traefik" || filepath.Clean(config) != filepath.Join(Base, registration.ID, "registration.json") {
+	err = reg.Validate()
+	if err != nil || reg.LegacyRoot == "" || reg.Ingress != "traefik" || filepath.Clean(config) != filepath.Join(Base, reg.ID, "registration.json") {
 		return errors.New("choose the installed legacy master registration")
 	}
 	executable, err := filepath.EvalSymlinks(filepath.Join(filepath.Dir(config), "orem-node"))
@@ -152,9 +152,9 @@ func RollbackMaster(ctx context.Context, config string) error {
 	if err != nil {
 		return err
 	}
-	err = entry.Unpublish(registration)
+	err = entry.Unpublish(reg)
 	if err != nil {
 		return err
 	}
-	return run(ctx, "systemctl", "disable", "--now", "orem-node-"+registration.ID+".service")
+	return run(ctx, "systemctl", "disable", "--now", "orem-node-"+reg.ID+".service")
 }

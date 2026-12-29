@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 
 	"github.com/keshon/orem/apps/internal/enrollment"
-	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/transport"
+	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
 // relayListeners is owned by the policy loop. Accepted connections own
@@ -208,7 +208,7 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 		return nil, errors.New("managed listener requires a different route ID")
 	}
 	if plan.ForwardTo != "" {
-		if plan.MTLS && (!plan.Peer.Is4() || plan.Peer.IsUnspecified() || links.Pool.Contains(plan.Peer)) {
+		if plan.MTLS && (!plan.Peer.Is4() || plan.Peer.IsUnspecified() || wireguard.Pool.Contains(plan.Peer)) {
 			return nil, errors.New("stream transit requires its previous public peer")
 		}
 		if config.Address == "" || !validPolicyUpstream(plan.ForwardTo) || plan.Identity.ID == "" ||
@@ -218,7 +218,7 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 		bind := plan.Bind
 		if bind != "" {
 			address, err := netip.ParseAddr(bind)
-			if err != nil || !links.Pool.Contains(address) {
+			if err != nil || !wireguard.Pool.Contains(address) {
 				return nil, errors.New("transit bind is outside the private link pool")
 			}
 		}

@@ -47,7 +47,7 @@ blanket lint exceptions, line-count limits or a new package just for symmetry.
 | Role | Configuration and assets |
 | --- | --- |
 | Master | `ctl`, root `compose.yaml`, the shared `Dockerfile`, and the enrollment and master policy overlays in `deploy/exit/`. Bundled ingress reads `traefik/dynamic/`. |
-| Managed exit | `apps/cmd/node`, `apps/internal/exitnode`, `apps/internal/nodeinstall` and `apps/internal/engines`. The legacy Compose deployment remains in `deploy/exit/managed/`. |
+| Managed exit | `apps/cmd/node`, `apps/internal/exitnode`, `apps/internal/nodeinstall` and `apps/internal/exitnode/hysteria`. The legacy Compose deployment remains in `deploy/exit/managed/`. |
 | Relay | `apps/internal/relay` runs managed listeners through `apps/cmd/node`. `deploy/relay/` contains the standalone TCP relay Compose file and HAProxy configuration. See [relay deployment](relays.md). |
 
 `ctl` loads the base Compose file, then the enrollment overlay when enabled,

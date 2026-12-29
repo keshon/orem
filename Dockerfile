@@ -28,8 +28,8 @@ COPY apps/go.mod ./
 COPY apps/cmd/node ./cmd/node
 COPY apps/internal/relay ./internal/relay
 COPY apps/internal/gateway ./internal/gateway
-COPY apps/internal/links ./internal/links
-COPY apps/internal/nodes ./internal/nodes
+COPY apps/internal/wireguard ./internal/wireguard
+COPY apps/internal/registration ./internal/registration
 COPY apps/internal/nodeinstall ./internal/nodeinstall
 COPY apps/internal/ingress ./internal/ingress
 COPY apps/internal/alerts ./internal/alerts
@@ -37,7 +37,6 @@ COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 COPY apps/internal/agent ./internal/agent
 COPY apps/internal/exitnode ./internal/exitnode
-COPY apps/internal/engines ./internal/engines
 COPY apps/internal/certificates ./internal/certificates
 COPY apps/internal/telemetry ./internal/telemetry
 COPY apps/internal/stackstate ./internal/stackstate
@@ -90,8 +89,8 @@ COPY apps/internal/profiles ./internal/profiles
 COPY apps/internal/controller ./internal/controller
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
-COPY apps/internal/nodes ./internal/nodes
-COPY apps/internal/links ./internal/links
+COPY apps/internal/registration ./internal/registration
+COPY apps/internal/wireguard ./internal/wireguard
 COPY apps/internal/telemetry ./internal/telemetry
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-panel ./cmd/panel
 

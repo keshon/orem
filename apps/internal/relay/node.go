@@ -10,15 +10,15 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/agent"
-	"github.com/keshon/orem/apps/internal/links"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
+	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
 type nodeRuntime struct {
 	source      nodepolicy.Source
 	relay       relayRuntime
-	links       *links.Device
+	links       *wireguard.Device
 	activeLinks *nodepolicy.LinkConfig
 	exit        ExitRuntime
 	forwards    map[netip.AddrPort]*forwardSocket
@@ -32,11 +32,11 @@ type ExitRuntime interface {
 }
 
 func RunNode(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, exit ExitRuntime) error {
-	device, err := links.Open(ctx, source.Dir, source.Node)
+	device, err := wireguard.Open(ctx, source.Dir, source.Node)
 	if err != nil {
 		return err
 	}
-	source.Token, err = nodes.Enroll(ctx, source.URL, source.Token, source.Dir, device.PublicKey)
+	source.Token, err = registration.Enroll(ctx, source.URL, source.Token, source.Dir, device.PublicKey)
 	if err != nil {
 		return err
 	}

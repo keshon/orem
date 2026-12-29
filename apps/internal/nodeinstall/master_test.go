@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
 func TestImportLegacyMasterKeepsIssuerAndPeers(t *testing.T) {
@@ -56,8 +56,8 @@ func TestImportLegacyMasterKeepsIssuerAndPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registration := nodes.Registration{LegacyRoot: root, StateDir: state, GatewayName: name}
-	err = importMasterState(registration)
+	reg := registration.Config{LegacyRoot: root, StateDir: state, GatewayName: name}
+	err = importMasterState(reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestImportLegacyMasterKeepsIssuerAndPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = importMasterState(registration)
+	err = importMasterState(reg)
 	if err != nil {
 		t.Fatal(err)
 	}

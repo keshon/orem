@@ -1,5 +1,5 @@
 // Package nodes defines the installation contract shared by Setup and node agents.
-package nodes
+package registration
 
 import (
 	"encoding/hex"
@@ -16,7 +16,7 @@ import (
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-type Registration struct {
+type Config struct {
 	ID                string     `json:"id"`
 	PolicyURL         string     `json:"policyURL"`
 	Token             string     `json:"token"`
@@ -37,7 +37,7 @@ type Registration struct {
 
 func ValidID(id string) bool { return identifier.MatchString(id) && id != "local" && id != "direct" }
 
-func (r Registration) Ports() string {
+func (r Config) Ports() string {
 	if r.FirstPort == 0 {
 		return ""
 	}
@@ -48,7 +48,7 @@ func (r Registration) Ports() string {
 	return strings.Join(ports, ",")
 }
 
-func (r Registration) Validate() error {
+func (r Config) Validate() error {
 	if r.UpgradeRepository != "" && !nodepolicy.ValidRepository(r.UpgradeRepository) {
 		return errors.New("invalid node upgrade repository")
 	}
@@ -112,7 +112,7 @@ func (r Registration) Validate() error {
 }
 
 // ValidateWebUpstream accepts a distinct HTTPS origin or a local HTTP web server.
-func (r Registration) ValidateWebUpstream() error {
+func (r Config) ValidateWebUpstream() error {
 	if r.WebUpstream == "" {
 		return nil
 	}

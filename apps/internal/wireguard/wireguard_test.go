@@ -1,4 +1,4 @@
-package links
+package wireguard
 
 import (
 	"encoding/base64"

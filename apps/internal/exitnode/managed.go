@@ -22,13 +22,13 @@ import (
 	"github.com/keshon/orem/apps/internal/exitnode/hysteria"
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 	"github.com/keshon/orem/apps/internal/telemetry"
 )
 
 // Managed owns the local exit processes for the lifetime of a node agent.
 type Managed struct {
-	registration nodes.Registration
+	registration registration.Config
 	assets       string
 	cancel       context.CancelFunc
 	done         sync.WaitGroup
@@ -39,7 +39,7 @@ type Managed struct {
 	certificate  *certificates.Source
 }
 
-func NewManaged(registration nodes.Registration, assets string, cancel context.CancelFunc) *Managed {
+func NewManaged(registration registration.Config, assets string, cancel context.CancelFunc) *Managed {
 	return &Managed{registration: registration, assets: assets, cancel: cancel}
 }
 

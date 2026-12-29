@@ -15,23 +15,23 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"github.com/keshon/orem/apps/internal/nodes"
+	"github.com/keshon/orem/apps/internal/registration"
 )
 
-func installedRegistration(id string) (nodes.Registration, []byte, error) {
-	var registration nodes.Registration
-	if !nodes.ValidID(id) {
-		return registration, nil, errors.New("invalid installed node ID")
+func installedRegistration(id string) (registration.Config, []byte, error) {
+	var reg registration.Config
+	if !registration.ValidID(id) {
+		return reg, nil, errors.New("invalid installed node ID")
 	}
 	raw, err := os.ReadFile(filepath.Join(Base, id, "registration.json"))
 	if err != nil {
-		return registration, nil, err
+		return reg, nil, err
 	}
-	err = json.Unmarshal(raw, &registration)
-	if err != nil || registration.ID != id {
-		return registration, nil, errors.New("invalid installed registration")
+	err = json.Unmarshal(raw, &reg)
+	if err != nil || reg.ID != id {
+		return reg, nil, errors.New("invalid installed registration")
 	}
-	return registration, raw, registration.Validate()
+	return reg, raw, reg.Validate()
 }
 
 // Upgrade pulls the pinned release and runs its installer with the original registration.
@@ -42,7 +42,7 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	if !nodepolicy.ValidVersion(version) || digest != "" && !nodepolicy.ValidDigest(digest) {
 		return errors.New("use a full commit SHA and optional SHA-256 image digest")
 	}
-	registration, raw, err := installedRegistration(id)
+	reg, raw, err := installedRegistration(id)
 	if err != nil {
 		return err
 	}
@@ -56,9 +56,9 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 		return err
 	}
 	defer lock.Close()
-	image := nodepolicy.NodeRepository(registration.UpgradeRepository) + ":" + version
+	image := nodepolicy.NodeRepository(reg.UpgradeRepository) + ":" + version
 	if digest != "" {
-		image = nodepolicy.NodeRepository(registration.UpgradeRepository) + "@" + digest
+		image = nodepolicy.NodeRepository(reg.UpgradeRepository) + "@" + digest
 	}
 	err = run(ctx, "docker", "pull", image)
 	if err != nil {
@@ -92,11 +92,11 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	if err != nil || strings.TrimSpace(string(output)) != version {
 		return errors.New("release binary does not match requested version")
 	}
-	key, err := hex.DecodeString(registration.PublicKey)
+	key, err := hex.DecodeString(reg.PublicKey)
 	if err != nil {
 		return err
 	}
-	active, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+	active, err := nodepolicy.ReadVerified(filepath.Join(reg.StateDir, "node-active.json"), reg.ID, ed25519.PublicKey(key))
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	if err != nil {
 		return err
 	}
-	if registration.ExitHost != "" {
+	if reg.ExitHost != "" {
 		for _, name := range assets {
 			err = extract(ctx, image, "/usr/local/share/orem/"+name, filepath.Join(scratch, name))
 			if err != nil {
@@ -159,39 +159,39 @@ func extract(ctx context.Context, image, source, target string) error {
 }
 
 // ScheduleUpgrade starts a separate systemd service so restarting the agent cannot kill the installer.
-func ScheduleUpgrade(ctx context.Context, registration nodes.Registration, softwareVersion string, upgrade nodepolicy.Upgrade) error {
+func ScheduleUpgrade(ctx context.Context, reg registration.Config, softwareVersion string, upgrade nodepolicy.Upgrade) error {
 	if !upgrade.Valid() {
 		return errors.New("invalid signed upgrade")
 	}
-	if nodepolicy.NodeRepository(upgrade.Repository) != nodepolicy.NodeRepository(registration.UpgradeRepository) {
-		return publishUpgradeResult(registration, upgrade, "failed")
+	if nodepolicy.NodeRepository(upgrade.Repository) != nodepolicy.NodeRepository(reg.UpgradeRepository) {
+		return publishUpgradeResult(reg, upgrade, "failed")
 	}
-	receipt := savedUpgradeResult(registration, upgrade)
+	receipt := savedUpgradeResult(reg, upgrade)
 	if receipt != "" {
 		if receipt == "ok" && softwareVersion != upgrade.Version {
 			receipt = "failed"
 		}
-		return publishUpgradeResult(registration, upgrade, receipt)
+		return publishUpgradeResult(reg, upgrade, receipt)
 	}
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	unit := "orem-upgrade-" + registration.ID
+	unit := "orem-upgrade-" + reg.ID
 	activeErr := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", unit).Run()
 	if activeErr == nil {
 		return nil
 	}
 	// A fixed unit serializes duplicate polls until the worker exits.
-	args := []string{"--collect", "--unit", unit, executable, "upgrade-worker", registration.ID, upgrade.ID, upgrade.Version, upgrade.Digest}
+	args := []string{"--collect", "--unit", unit, executable, "upgrade-worker", reg.ID, upgrade.ID, upgrade.Version, upgrade.Digest}
 	if upgrade.Repository != "" {
 		args = append(args, upgrade.Repository)
 	}
 	return run(ctx, "systemd-run", args...)
 }
 
-func UpgradeStatus(registration nodes.Registration) string {
-	raw, err := os.ReadFile(filepath.Join(registration.StateDir, "upgrade-result"))
+func UpgradeStatus(reg registration.Config) string {
+	raw, err := os.ReadFile(filepath.Join(reg.StateDir, "upgrade-result"))
 	if err != nil || len(raw) > 64 {
 		return ""
 	}
@@ -202,21 +202,21 @@ func UpgradeWorker(id string, upgrade nodepolicy.Upgrade) error {
 	if !upgrade.Valid() {
 		return errors.New("invalid upgrade request")
 	}
-	registration, _, err := installedRegistration(id)
+	reg, _, err := installedRegistration(id)
 	if err != nil {
 		return err
 	}
-	if nodepolicy.NodeRepository(upgrade.Repository) != nodepolicy.NodeRepository(registration.UpgradeRepository) {
+	if nodepolicy.NodeRepository(upgrade.Repository) != nodepolicy.NodeRepository(reg.UpgradeRepository) {
 		return errors.New("upgrade repository is not trusted")
 	}
-	if savedUpgradeResult(registration, upgrade) != "" {
+	if savedUpgradeResult(reg, upgrade) != "" {
 		return nil
 	}
-	key, err := hex.DecodeString(registration.PublicKey)
+	key, err := hex.DecodeString(reg.PublicKey)
 	if err != nil {
 		return err
 	}
-	snapshot, err := nodepolicy.ReadVerified(filepath.Join(registration.StateDir, "node-active.json"), registration.ID, ed25519.PublicKey(key))
+	snapshot, err := nodepolicy.ReadVerified(filepath.Join(reg.StateDir, "node-active.json"), reg.ID, ed25519.PublicKey(key))
 	if err != nil || snapshot.Upgrade == nil || *snapshot.Upgrade != upgrade {
 		return errors.New("upgrade is no longer authorized by the committed policy")
 	}
@@ -227,19 +227,19 @@ func UpgradeWorker(id string, upgrade nodepolicy.Upgrade) error {
 	if err != nil {
 		result = "failed"
 	}
-	receiptDir := filepath.Join(registration.StateDir, "upgrade-results")
+	receiptDir := filepath.Join(reg.StateDir, "upgrade-results")
 	saveErr := secureDirectory(receiptDir)
 	if saveErr == nil {
 		saveErr = nodepolicy.WritePrivate(filepath.Join(receiptDir, upgrade.ID), []byte(result))
 	}
 	if saveErr == nil {
-		saveErr = publishUpgradeResult(registration, upgrade, result)
+		saveErr = publishUpgradeResult(reg, upgrade, result)
 	}
 	return errors.Join(err, saveErr)
 }
 
-func savedUpgradeResult(registration nodes.Registration, upgrade nodepolicy.Upgrade) string {
-	raw, err := os.ReadFile(filepath.Join(registration.StateDir, "upgrade-results", upgrade.ID))
+func savedUpgradeResult(reg registration.Config, upgrade nodepolicy.Upgrade) string {
+	raw, err := os.ReadFile(filepath.Join(reg.StateDir, "upgrade-results", upgrade.ID))
 	if err != nil {
 		return ""
 	}
@@ -250,10 +250,10 @@ func savedUpgradeResult(registration nodes.Registration, upgrade nodepolicy.Upgr
 	return ""
 }
 
-func publishUpgradeResult(registration nodes.Registration, upgrade nodepolicy.Upgrade, result string) error {
+func publishUpgradeResult(reg registration.Config, upgrade nodepolicy.Upgrade, result string) error {
 	receipt := fmt.Sprintf("%s:%s", upgrade.ID, result)
-	if UpgradeStatus(registration) == receipt {
+	if UpgradeStatus(reg) == receipt {
 		return nil
 	}
-	return nodepolicy.WritePrivate(filepath.Join(registration.StateDir, "upgrade-result"), []byte(receipt+"\n"))
+	return nodepolicy.WritePrivate(filepath.Join(reg.StateDir, "upgrade-result"), []byte(receipt+"\n"))
 }
