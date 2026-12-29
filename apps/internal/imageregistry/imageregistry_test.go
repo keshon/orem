@@ -1,4 +1,4 @@
-package panel
+package imageregistry
 
 import (
 	"context"
@@ -57,15 +57,15 @@ func TestPublishedReleasesAndDigest(t *testing.T) {
 		response.Body = io.NopCloser(strings.NewReader(body))
 		return response, nil
 	})}
-	releases, err := publishedVersions(context.Background(), client, "")
+	releases, err := Versions(context.Background(), client, "")
 	if err != nil || len(releases) != 2 || releases[0] != second || releases[1] != first {
 		t.Fatalf("unexpected releases %v %v", releases, err)
 	}
-	got, err := publishedDigest(context.Background(), client, "", second)
+	got, err := Digest(context.Background(), client, "", second)
 	if err != nil || got != digest {
 		t.Fatalf("unexpected digest %s %v", got, err)
 	}
-	if _, err = publishedDigest(context.Background(), client, "", "latest"); err == nil {
+	if _, err = Digest(context.Background(), client, "", "latest"); err == nil {
 		t.Fatal("non-commit tag accepted")
 	}
 }
@@ -83,7 +83,7 @@ func TestReleasePaginationRejectsForeignRegistry(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
-	if _, err := publishedVersions(context.Background(), client, ""); err == nil {
+	if _, err := Versions(context.Background(), client, ""); err == nil {
 		t.Fatal("foreign pagination link accepted")
 	}
 }
@@ -119,7 +119,7 @@ func TestDockerHubBearerChallenge(t *testing.T) {
 		}
 		return &http.Response{StatusCode: code, Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
-	got, err := publishedDigest(context.Background(), client, "docker.io/example/orem-node", version)
+	got, err := Digest(context.Background(), client, "docker.io/example/orem-node", version)
 	if err != nil || got != digest {
 		t.Fatalf("digest %s: %v", got, err)
 	}

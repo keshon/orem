@@ -83,6 +83,7 @@ WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
 COPY apps/internal/panel ./internal/panel
+COPY apps/internal/imageregistry ./internal/imageregistry
 COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/health ./internal/health
 COPY apps/internal/profiles ./internal/profiles
