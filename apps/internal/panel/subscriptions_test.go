@@ -90,14 +90,27 @@ func TestSubscriptionProtocolFilter(t *testing.T) {
 	if !strings.Contains(feed(), "naive+https://") {
 		t.Fatal("default feed missing Naive")
 	}
-	for _, enabled := range []bool{false, true} {
-		body := fmt.Sprintf(`{"protocol":"naive+https","enabled":%t}`, enabled)
+	save := func(body string) int {
 		r := httptest.NewRequest("POST", "/users/alice/subscription-protocol", strings.NewReader(body))
 		r.SetPathValue("name", "alice")
 		w := httptest.NewRecorder()
 		app.subscriptionProtocol(w, r)
-		if w.Code != 200 {
-			t.Fatalf("save %d %s", w.Code, w.Body)
+		return w.Code
+	}
+	const hideNaive = `{"protocol":"naive+https","enabled":false}`
+	if save(hideNaive) != 409 || !strings.Contains(feed(), "naive+https://") {
+		t.Fatal("removed last profile")
+	}
+	if err := os.WriteFile(filepath.Join(root, "routes.conf"), []byte("# master-exit master proxy.example.com\n# protocols direct 31000\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		body := fmt.Sprintf(`{"protocol":"naive+https","enabled":%t}`, enabled)
+		if code := save(body); code != 200 {
+			t.Fatalf("save %d", code)
+		}
+		if !enabled && (save(`{"protocol":"hysteria2","enabled":false}`) != 409 || !strings.Contains(feed(), "hysteria2://")) {
+			t.Fatal("removed last Hysteria profile")
 		}
 		if strings.Contains(feed(), "naive+https://") != enabled {
 			t.Fatal("filter not applied")

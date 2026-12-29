@@ -142,13 +142,11 @@ func runNode(args []string) error {
 	if reg.ExitHost == "" {
 		return agent.Run(ctx, source, reg.Ports(), *interval, nil)
 	}
-	engineCtx, stopEngines := context.WithCancel(ctx)
 	executable, err := os.Executable()
 	if err != nil {
-		stopEngines()
 		return err
 	}
-	runtime := exitnode.NewManaged(reg, nodeinstall.AssetDirectory(*path, executable), stopEngines)
-	err = agent.Run(engineCtx, source, reg.Ports(), *interval, runtime)
+	runtime := exitnode.NewManaged(reg, nodeinstall.AssetDirectory(*path, executable))
+	err = agent.Run(ctx, source, reg.Ports(), *interval, runtime)
 	return errors.Join(err, runtime.Close())
 }

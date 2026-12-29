@@ -4,6 +4,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"log"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -35,6 +36,7 @@ type ExitRuntime interface {
 	Prepare(context.Context, netip.Addr, nodepolicy.Snapshot) error
 	Reconcile(context.Context, netip.Addr, nodepolicy.Snapshot) error
 	Commit(nodepolicy.Snapshot)
+	Close() error
 }
 
 func Run(ctx context.Context, source nodepolicy.Source, allowedPorts string, interval time.Duration, exit ExitRuntime) error {
@@ -76,10 +78,7 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 		// Keep the committed TCP resources available while UDP links are repaired.
 		saved = tcpResources(saved)
 	}
-	err = nodepolicy.WriteRegistry(r.source.Dir, saved)
-	if err != nil {
-		return 0, err
-	}
+	r.refreshRegistry(saved)
 	if r.exit != nil {
 		failures = errors.Join(failures, r.exit.Reconcile(ctx, linkAddress(saved.Links), saved))
 	}
@@ -143,7 +142,16 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 	if r.exit != nil {
 		r.exit.Commit(next)
 	}
-	return nodepolicy.WriteRegistry(r.source.Dir, next)
+	r.refreshRegistry(next)
+	return nil
+}
+
+// Unified authorization reads the signed active snapshot. Retry its derived
+// users file on every restore without reporting a committed policy as rejected.
+func (r *nodeRuntime) refreshRegistry(policy nodepolicy.Snapshot) {
+	if err := nodepolicy.WriteRegistry(r.source.Dir, policy); err != nil {
+		log.Printf("refresh users file for %s: %v", r.source.Node, err)
+	}
 }
 
 func linkAddress(config *nodepolicy.LinkConfig) netip.Addr {
@@ -177,7 +185,7 @@ func (r *nodeRuntime) discardFirstPolicy(ctx context.Context, policy nodepolicy.
 	r.relay.Close()
 	var err error
 	if r.exit != nil {
-		err = r.exit.Reconcile(ctx, linkAddress(r.activeLinks), nodepolicy.Snapshot{})
+		err = r.exit.Close()
 	}
 	if needsInterface(policy) {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

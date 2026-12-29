@@ -187,7 +187,12 @@ func pendingRelease(dir string) (releaseChange, error) {
 // is ready or the previous release has been restarted successfully.
 func finishRelease(journal, previous string, activationErr error, restore func(string) error) error {
 	if activationErr == nil {
-		return os.Remove(journal)
+		// A pending journal would make the next upgrade use a stale rollback target.
+		err := os.Remove(journal)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		activationErr = fmt.Errorf("finalize release: %w", err)
 	}
 	if previous == "" {
 		return activationErr

@@ -179,7 +179,7 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 					rollbackErr = run(rollbackCtx, "systemctl", "restart", unit)
 				}
 				if rollbackErr == nil {
-					rollbackErr = waitNode(rollbackCtx, reg, unit)
+					rollbackErr = waitReady(rollbackCtx, reg, unit, entry)
 				}
 				return rollbackErr
 			})
@@ -213,15 +213,26 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 			return err
 		}
 	}
-	err = waitNode(ctx, reg, unit)
-	if err != nil || reg.ExitHost == "" {
+	return waitReady(ctx, reg, unit, entry)
+}
+
+func waitReady(ctx context.Context, reg registration.Config, unit string, entry ingress.Config) error {
+	err := waitNode(ctx, reg, unit)
+	if err != nil {
 		return err
+	}
+	return waitIngress(ctx, reg, entry)
+}
+
+func waitIngress(ctx context.Context, reg registration.Config, entry ingress.Config) error {
+	if reg.ExitHost == "" {
+		return nil
 	}
 	endpoint := "127.0.0.1:443"
 	if reg.Ingress == "traefik" {
 		endpoint = net.JoinHostPort(reg.ExitHost, "443")
 		if reg.LegacyRoot != "" {
-			err = waitExit(ctx, reg, entry.TLSAddress())
+			err := waitExit(ctx, reg, entry.TLSAddress())
 			if err != nil {
 				return err
 			}

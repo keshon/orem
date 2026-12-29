@@ -216,6 +216,9 @@ Toggle the protocol chips in each user's row to choose which profiles their
 subscription includes. Changes appear on the next subscription refresh.
 Existing accounts include every protocol by default. Previously imported
 profiles remain usable. This setting filters the feed only.
+The panel rejects changes that would remove the last visible profile from
+a working subscription. Enable a replacement protocol first. Both chips in
+that row are locked while the change is saved.
 On mobile the chips appear below the user's name, with traffic next to the name
 and the account menu beside the status switch. At intermediate widths the
 creation date moves below the name. Preferences are stored in

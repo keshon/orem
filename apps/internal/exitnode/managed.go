@@ -39,22 +39,26 @@ type Managed struct {
 	certificate  *certificates.Source
 }
 
-func NewManaged(registration registration.Config, assets string, cancel context.CancelFunc) *Managed {
-	return &Managed{registration: registration, assets: assets, cancel: cancel}
+func NewManaged(registration registration.Config, assets string) *Managed {
+	return &Managed{registration: registration, assets: assets}
 }
 
 func (m *Managed) Close() error {
-	m.cancel()
-	m.done.Wait()
+	if m.cancel != nil {
+		m.cancel()
+		m.done.Wait()
+		m.cancel = nil
+	}
+	m.started = false
+	m.traffic = nil
 	m.hysteria.Close()
 	return nil
 }
 
 func (m *Managed) prepare(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) error {
-	if err := m.Start(ctx, address); err != nil {
+	if err := m.start(ctx, address); err != nil {
 		return err
 	}
-	m.startTraffic(ctx)
 	if len(policy.Engines) > 0 {
 		if err := m.certificate.Refresh(); err != nil {
 			return err
@@ -93,7 +97,7 @@ func (m *Managed) Commit(policy nodepolicy.Snapshot) {
 	m.hysteria.Commit(policy)
 }
 
-func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
+func (m *Managed) start(ctx context.Context, address netip.Addr) error {
 	if m.started {
 		return m.ready(ctx, address)
 	}
@@ -148,6 +152,7 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 	gateway := net.JoinHostPort("0.0.0.0", strconv.Itoa(int(r.GatewayPort)))
 	env := append(os.Environ(), "XDG_DATA_HOME="+filepath.Join(dir, "data"), "XDG_CONFIG_HOME="+filepath.Join(dir, "config"))
 	policyArgs := []string{"-exit-policy-state", r.StateDir, "-exit-policy-node", r.ID, "-exit-policy-key", r.PublicKey, "-exit-policy-unified"}
+	ctx, m.cancel = context.WithCancel(ctx)
 	start := func(name, binary string, args []string) {
 		m.done.Add(1)
 		go m.supervise(ctx, name, binary, args, env, dir)
@@ -159,6 +164,7 @@ func (m *Managed) Start(ctx context.Context, address netip.Addr) error {
 	m.started = true
 	m.done.Add(1)
 	go m.refreshCertificates(ctx)
+	m.startTraffic(ctx)
 	return m.ready(ctx, address)
 }
 

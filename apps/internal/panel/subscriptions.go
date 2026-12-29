@@ -174,9 +174,14 @@ func (p *panel) subscriptionProtocol(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	visible := hasSubscriptionProfile(stack.Catalog, account, disabled)
 	disabled = slices.DeleteFunc(disabled, func(protocol string) bool { return protocol == input.Protocol })
 	if !input.Enabled {
 		disabled = append(disabled, input.Protocol)
+		if visible && !hasSubscriptionProfile(stack.Catalog, account, disabled) {
+			http.Error(w, "Keep at least one available protocol in this subscription.", http.StatusConflict)
+			return
+		}
 	}
 	raw, _ := json.Marshal(disabled)
 	path := p.subscriptionPreferencesPath(account.Login)
@@ -190,9 +195,22 @@ func (p *panel) subscriptionProtocol(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, disabled)
 }
 
+func hasSubscriptionProfile(c stackstate.Catalog, account stackstate.Account, hidden []string) bool {
+	if !account.Enabled() || account.Token == "" {
+		return false
+	}
+	naive := !slices.Contains(hidden, string(stackstate.Naive))
+	hysteria := c.Disabled.Enabled(stackstate.Hysteria2) && !slices.Contains(hidden, string(stackstate.Hysteria2))
+	return slices.ContainsFunc(c.Routes(), func(route stackstate.Route) bool {
+		return account.Allows(route) && (naive || hysteria && route.Protocols != nil)
+	})
+}
+
 // Only report subscriptions that would lose their last visible profile.
 func (p *panel) emptySubscriptions(stack stackstate.Stack, next stackstate.DisabledProtocols) ([]string, error) {
 	var affected []string
+	updated := stack.Catalog
+	updated.Disabled = next
 	for _, account := range stack.Accounts {
 		if !account.Enabled() || account.Token == "" {
 			continue
@@ -201,15 +219,7 @@ func (p *panel) emptySubscriptions(stack stackstate.Stack, next stackstate.Disab
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Contains(hidden, string(stackstate.Naive)) {
-			continue
-		}
-		if !slices.ContainsFunc(stack.Catalog.Routes(), func(route stackstate.Route) bool {
-			return route.Protocols != nil && account.Allows(route)
-		}) {
-			continue
-		}
-		if stack.Catalog.Disabled.Enabled(stackstate.Hysteria2) && !next.Enabled(stackstate.Hysteria2) && !slices.Contains(hidden, string(stackstate.Hysteria2)) {
+		if hasSubscriptionProfile(stack.Catalog, account, hidden) && !hasSubscriptionProfile(updated, account, hidden) {
 			affected = append(affected, account.Name)
 		}
 	}

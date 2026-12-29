@@ -45,9 +45,13 @@ func (x *testExit) Prepare(context.Context, netip.Addr, nodepolicy.Snapshot) err
 	return x.prepare()
 }
 func (x *testExit) Reconcile(_ context.Context, _ netip.Addr, s nodepolicy.Snapshot) error {
+	if s.Version == 0 {
+		return errors.New("empty reconciliation starts an exit")
+	}
 	x.restored = s.Version
 	return nil
 }
+func (x *testExit) Close() error                 { x.restored = 0; return nil }
 func (x *testExit) Commit(s nodepolicy.Snapshot) { x.committed = s.Version }
 
 func freePair(t *testing.T) uint16 {
@@ -89,7 +93,7 @@ func checkPair(t *testing.T, port uint16, occupied bool) {
 }
 
 func TestPolicyTransaction(t *testing.T) {
-	for _, scenario := range []string{"fresh", "stage", "prepare", "commit", "cancel", "success", "wireguard"} {
+	for _, scenario := range []string{"fresh", "registry", "stage", "prepare", "commit", "cancel", "success", "wireguard"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -121,7 +125,7 @@ func TestPolicyTransaction(t *testing.T) {
 				if scenario == "stage" && port == next {
 					f.UDP = false
 				}
-				s := nodepolicy.Snapshot{Node: "relay", OptionalLinks: true, Relay: &nodepolicy.RelayConfig{Address: "127.0.0.1", Route: "relay", Listener: &plan}, Forwards: []nodepolicy.Forward{f}}
+				s := nodepolicy.Snapshot{Registry: route, Node: "relay", OptionalLinks: true, Relay: &nodepolicy.RelayConfig{Address: "127.0.0.1", Route: "relay", Listener: &plan}, Forwards: []nodepolicy.Forward{f}}
 				if scenario == "fresh" || scenario == "wireguard" {
 					s.Links = &nodepolicy.LinkConfig{Address: netip.MustParseAddr("10.247.1.2"), Port: 8443, Peers: []nodepolicy.LinkPeer{{Node: "exit", Address: netip.MustParseAddr("10.247.1.1"), Endpoint: netip.MustParseAddrPort("192.0.2.1:8443")}}}
 				}
@@ -138,6 +142,15 @@ func TestPolicyTransaction(t *testing.T) {
 					t.Fatal(err)
 				}
 				return c
+			}
+			if scenario == "fresh" {
+				links.failure = errors.New("unavailable")
+				first := candidate(next, "second")
+				if err := r.Apply(ctx, first, 0); !errors.Is(err, links.failure) || x.restored != 0 {
+					t.Fatal("failed before exit preparation", err)
+				}
+				links.failure = nil
+				x.restored = 99
 			}
 			var applied uint64
 			if scenario != "fresh" {
@@ -188,6 +201,33 @@ func TestPolicyTransaction(t *testing.T) {
 					cancel()
 				}
 				return nil
+			}
+			if scenario == "registry" {
+				path := filepath.Join(dir, "users")
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := r.Apply(ctx, second, applied); err != nil {
+					t.Fatal(err)
+				}
+				for i := range 2 {
+					if i == 1 {
+						if err := os.Remove(path); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if version, err := r.Restore(ctx); err != nil || version != second.Snapshot.Version {
+						t.Fatal(version, err)
+					}
+					checkPair(t, next, true)
+				}
+				if data, err := os.ReadFile(path); err != nil || string(data) != second.Snapshot.Registry {
+					t.Fatal("users not repaired", err)
+				}
+				return
 			}
 			err = r.Apply(ctx, second, applied)
 			if scenario == "fresh" && (links.up || r.activeLinks != nil || r.linksReady) {

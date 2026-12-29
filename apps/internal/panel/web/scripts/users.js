@@ -209,16 +209,29 @@ $('#filter').addEventListener('click', e => {
 });
 $('#add').addEventListener('click', addUser);
 
+const savingProtocols = new Set();
 function subscriptionChips(user) {
- return [['naive+https','Naive'],['hysteria2','Hysteria 2']].map(([protocol,label]) => `<button type="button" class="protocol-chip" data-protocol="${protocol}" aria-label="${label} in subscription for ${esc(user.name)}" aria-pressed="${!(user.disabledSubscriptionProtocols ?? []).includes(protocol)}" ${busy ? 'disabled' : ''}>${label}</button>`).join('');
+  const locked = busy || savingProtocols.has(user.name);
+  return [['naive+https', 'Naive'], ['hysteria2', 'Hysteria 2']].map(([protocol, label]) =>
+    `<button type="button" class="protocol-chip" data-protocol="${protocol}" aria-label="${label} in subscription for ${esc(user.name)}" aria-pressed="${!(user.disabledSubscriptionProtocols ?? []).includes(protocol)}" ${locked ? 'disabled' : ''}>${label}</button>`
+  ).join('');
 }
-$('#rows').addEventListener('click',async event => {
- const button=event.target.closest('[data-protocol]');
- if (!button) return;
- const user=users.find(user=>user.name===button.closest('tr').dataset.name);
- button.disabled=true;
- try {
- user.disabledSubscriptionProtocols=await request('users/'+encodeURIComponent(user.name)+'/subscription-protocol',{protocol:button.dataset.protocol,enabled:button.getAttribute('aria-pressed')!=='true'});
- render();
- } catch(error) { toast(error.message); button.disabled=false; }
+$('#rows').addEventListener('click', async event => {
+  const button = event.target.closest('[data-protocol]');
+  if (!button || button.disabled) return;
+  const name = button.closest('tr').dataset.name;
+  if (savingProtocols.has(name)) return;
+  savingProtocols.add(name);
+  const input = {protocol: button.dataset.protocol, enabled: button.getAttribute('aria-pressed') !== 'true'};
+  render();
+  try {
+    const disabled = await request('users/' + encodeURIComponent(name) + '/subscription-protocol', input);
+    const user = users.find(user => user.name === name);
+    if (user) user.disabledSubscriptionProtocols = disabled;
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    savingProtocols.delete(name);
+    render();
+  }
 });

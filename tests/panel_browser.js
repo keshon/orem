@@ -11,6 +11,30 @@
     throw new Error(label);
   }
 
+  async function checkProtocolChips() {
+    const original = window.fetch;
+    const chips = name => [...document.querySelectorAll('#rows tr[data-name="' + name + '"] [data-protocol]')];
+    let release, requests = 0;
+    window.fetch = (url, options) => {
+      if (!url.endsWith('/subscription-protocol')) return original(url, options);
+      requests++;
+      return new Promise(resolve => { release = () => resolve(original(url, options)); });
+    };
+    chips('alice')[0].click();
+    render();
+    chips('alice')[1].click();
+    if (requests !== 1 || !chips('alice').every(chip => chip.disabled) || chips('travel')[0].disabled) {
+      throw new Error('Expected only the saving row to be locked');
+    }
+    window.fetch = original;
+    release();
+    await waitFor('Protocol saved', () => !chips('alice')[0].disabled && chips('alice')[0].getAttribute('aria-pressed') === 'false');
+    chips('alice')[1].click();
+    await waitFor('Last profile retained', () => !chips('alice')[1].disabled && chips('alice')[1].getAttribute('aria-pressed') === 'true');
+    chips('alice')[0].click();
+    await waitFor('Naive restored', () => chips('alice')[0].getAttribute('aria-pressed') === 'true');
+  }
+
   async function checkRegistration() {
     const dialog = find('#unified-node-dialog');
     const next = find('#unified-node-next');
@@ -75,6 +99,7 @@
       await waitFor('Route draft', () => find('#topology[data-drafting]'));
     } else {
       await waitFor('Users', () => !find('#workspace').hidden && find('#rows [data-name=alice]'));
+      await checkProtocolChips();
       find('#add').click();
       await waitFor('Add user', () => find('#dlg').open);
       find('#dlgCancel').click();

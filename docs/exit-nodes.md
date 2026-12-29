@@ -156,8 +156,12 @@ chmod 700 "$scratch/node"
 
 The command retains the original registration, node token, route and
 subscription identities, WireGuard keys, policy state and TLS data. It stages
-the entire release before switching the service. On activation failure it
-switches back, restarts the previous service and checks signed policy readiness.
+the entire release before switching the service. If activation or finalization fails and a previous release exists, the installer
+switches back and restarts it. Both activation and rollback check signed
+policy readiness and, for exits, a trusted TLS handshake.
+The signed active policy supplies the managed authorization registry.
+If the derived `users` file cannot be refreshed, the agent logs the error
+and retries on the next reconciliation.
 Keep previous release directories and the activation journal until recovery is
 complete. Existing tunnels may reconnect during restart.
 

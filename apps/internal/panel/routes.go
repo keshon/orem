@@ -337,6 +337,8 @@ func (p *panel) saveProtocolSwitches(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid protocol settings.", http.StatusBadRequest)
 		return
 	}
+	subscriptionPreferencesMu.Lock()
+	defer subscriptionPreferencesMu.Unlock()
 	stack, err := stackstate.Read(p.root)
 	if err != nil {
 		writeError(w, err)

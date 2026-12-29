@@ -169,12 +169,20 @@
       return reply(user?.enabled ? user.routes ?? ['direct', ...routes.map(route => route.id)] : []);
     }
     if (post && path.endsWith('/subscription-protocol')) {
- const user=users.find(user=>user.name===decodeURIComponent(path.split('/')[1]));
- if (!user) return new Response('Unknown user',{status:404});
- user.disabledSubscriptionProtocols=(user.disabledSubscriptionProtocols ?? []).filter(protocol=>protocol!==inputData.protocol);
- if (!inputData.enabled) user.disabledSubscriptionProtocols.push(inputData.protocol);
- return reply(user.disabledSubscriptionProtocols);
- }
+      const user = users.find(user => user.name === decodeURIComponent(path.split('/')[1]));
+      if (!user) return new Response('Unknown user', {status: 404});
+      const before = user.disabledSubscriptionProtocols ?? [];
+      const next = before.filter(protocol => protocol !== inputData.protocol);
+      if (!inputData.enabled) next.push(inputData.protocol);
+      const accessible = [{id: 'direct'}, ...routes].filter(route => !user.routes || user.routes.includes(route.id));
+      const visible = hidden => accessible.some(route => !hidden.includes('naive+https') ||
+        (route.protocols && !topology.disabledProtocols.includes('hysteria2') && !hidden.includes('hysteria2')));
+      if (user.enabled && !revokedSubscriptions.has(user.name) && visible(before) && !visible(next)) {
+        return new Response('Keep at least one available protocol in this subscription.', {status: 409});
+      }
+      user.disabledSubscriptionProtocols = next;
+      return reply(next);
+    }
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
     if (path === 'setup/subscription-appearance') {
