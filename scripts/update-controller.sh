@@ -50,7 +50,18 @@ auth_repo=$(printf '%s\n' "$environment" | sed -n 's/^OREM_AUTH_IMAGE=//p')
 panel_repo=${panel_repo:-ghcr.io/keshon/orem-panel}
 caddy_repo=${caddy_repo:-ghcr.io/keshon/orem-caddy}
 auth_repo=${auth_repo:-ghcr.io/keshon/orem-auth}
-for repo in "$panel_repo" "$caddy_repo" "$auth_repo"; do
+
+# An adopted exit can own authorization outside Compose. A stopped service
+# still appears in config and must pass the running-container check.
+services=$(compose config --services)
+for required in panel naive; do
+    printf '%s\n' "$services" | grep -Fxq "$required" || fail "Missing controller service: $required"
+done
+auth_service=
+if printf '%s\n' "$services" | grep -Fxq auth; then
+    auth_service=auth
+fi
+for repo in "$panel_repo" "$caddy_repo" ${auth_service:+"$auth_repo"}; do
     printf '%s\n' "$repo" | grep -Eq '^([a-z0-9.-]+(:[0-9]+)?/)?[a-z0-9._/-]+$' ||
         fail "Controller images must be repositories without a tag or digest."
 done
@@ -61,7 +72,7 @@ if [ -z "$version" ]; then
     candidates=$(git rev-list --first-parent "$old_commit..$upstream")
     for candidate in $candidates "$old_commit"; do
         published=true
-        for repo in "$panel_repo" "$caddy_repo" "$auth_repo"; do
+        for repo in "$panel_repo" "$caddy_repo" ${auth_service:+"$auth_repo"}; do
             if result=$(docker manifest inspect "$repo:$candidate" 2>&1); then
                 continue
             fi
@@ -87,7 +98,7 @@ git merge-base --is-ancestor "$version" "$upstream" ||
 plan=$(mktemp)
 trap 'rm -f "$plan"' EXIT
 changed=false
-for service in auth naive panel; do
+for service in ${auth_service:+"$auth_service"} naive panel; do
     case "$service" in
         auth) repo=$auth_repo; local_image=naive-proxy-auth:local ;;
         naive) repo=$caddy_repo; local_image=naive-proxy-caddy:local ;;
@@ -139,7 +150,7 @@ images_ready() {
 }
 
 activate() {
-    compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 auth naive panel
+    compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 ${auth_service:+"$auth_service"} naive panel
 }
 
 restore_images() {
@@ -185,7 +196,7 @@ rollback() {
     set +e
     recovery=true
     printf 'Update failed. Restoring previous controller release.\n' >&2
-    if compose stop panel naive auth &&
+    if compose stop panel naive ${auth_service:+"$auth_service"} &&
         flock -w 30 8 && flock -w 30 9 &&
         git reset --keep "$old_commit" &&
         restore_bootstrap_script &&
@@ -212,7 +223,7 @@ exec 8>.state/controller-running.lock
 exec 9>.state/controller.lock
 trap rollback EXIT
 trap 'exit 1' INT TERM HUP
-compose stop panel naive auth
+compose stop panel naive ${auth_service:+"$auth_service"}
 flock -n 8 || fail "Controller runtime is still active."
 flock -n 9 || fail "A controller mutation is in progress."
 # State writers are stopped; retain certificates and configuration for recovery.
@@ -234,6 +245,12 @@ if [ -f scripts/update-controller.sh ] &&
 fi
 git merge --ff-only "$version"
 compose config --quiet
+next_services=$(compose config --services)
+if printf '%s\n' "$next_services" | grep -Fxq auth; then
+    [ -n "$auth_service" ] || fail "The release changes authorization ownership."
+else
+    [ -z "$auth_service" ] || fail "The release changes authorization ownership."
+fi
 while read -r service local_image old_image new_image; do
     docker tag "$new_image" "$local_image"
 done < "$plan"

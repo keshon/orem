@@ -30,13 +30,18 @@ if [ "$1" = compose ]; then
                 printf 'OREM_PANEL_IMAGE=registry.example.com/orem/panel\nOREM_CADDY_IMAGE=registry.example.com/orem/caddy\nOREM_AUTH_IMAGE=registry.example.com/orem/auth\n'
             fi
             echo STACK_ENROLLMENT=on ;;
+        'config --services')
+            printf 'naive\npanel\n'
+            if [ "${NATIVE_EXIT:-0}" != 1 ]; then echo auth; fi ;;
         'config') echo 'name: naive-proxy-stack' ;;
         'config --quiet') ;;
+        'ps -q auth') if [ "${AUTH_STOPPED:-0}" != 1 ]; then echo auth; fi ;;
         'ps -q '*) echo "$3" ;;
-        'stop panel naive auth') ;;
+        'stop panel naive auth'|'stop panel naive') ;;
         'run --rm --no-deps naive caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile') [ "${FAIL_CONFIG:-0}" = 0 ] ;;
-        'up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 auth naive panel')
-            for service in auth naive panel; do
+        'up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 '*)
+            shift 8
+            for service do
                 cp "$TAG-$service" "$LIVE-$service"
                 if [ "$(cat "$LIVE-$service")" = "$NEW_IMAGE-$service" ]; then
                     printf committed > .state/activation-receipt
@@ -136,6 +141,7 @@ done
 [ "$(git rev-parse HEAD)" = "$old" ]
 ! grep -q 'stop panel' "$CALLS"
 
+AUTH_STOPPED=1 sh scripts/update-controller.sh "$version" && exit 1
 FAIL_LOOKUP=1 sh scripts/update-controller.sh && exit 1
 [ "$(git rev-parse HEAD)" = "$old" ]
 ! grep -q 'stop panel' "$CALLS"
@@ -195,4 +201,15 @@ for component in auth caddy panel; do
     grep -q "pull ghcr.io/keshon/orem-$component:$version" "$CALLS"
     grep -q "pull registry.example.com/orem/$component:$version" "$CALLS"
 done
+# The effective Compose model excludes auth after native exit adoption.
+export NATIVE_EXIT=1 CALLS="$work/native-calls"
+echo "$OLD_IMAGE-panel" > "$LIVE-panel"
+FAIL_HEALTH=1 sh scripts/update-controller.sh "$version" && exit 1
+[ "$(cat "$LIVE-panel")" = "$OLD_IMAGE-panel" ]
+sh scripts/update-controller.sh "$version"
+[ "$(cat "$LIVE-panel")" = "$NEW_IMAGE-panel" ]
+assert_state
+grep -q 'stop panel naive$' "$CALLS"
+grep -q '180 naive panel$' "$CALLS"
+if grep -q auth "$CALLS"; then exit 1; fi
 echo 'Controller update tests passed.'

@@ -307,7 +307,7 @@ sh scripts/update-controller.sh
 ```
 
 Without arguments, the script checks upstream commits from newest to oldest
-for published panel, Caddy and auth images at the same SHA, skipping incomplete releases.
+for published images of the active controller services at the same SHA, skipping incomplete releases.
 The release workflow publishes the panel tag after the other tested images.
 If the registry cannot be queried, the update stops before replacing the
 running services. To select a specific published release, pass its full SHA:
@@ -315,6 +315,27 @@ running services. To select a specific published release, pass its full SHA:
 ```sh
 sh scripts/update-controller.sh <full-release-commit-sha>
 ```
+
+If an older updater stops with `The existing auth service must be running`,
+check the active Compose model with the same files and profiles used by the
+updater. If the native exit owns authorization and Compose excludes `auth`,
+run the published updater once from a temporary file beside the old script.
+Set `version` to the full published commit SHA. Keep the tracked checkout clean.
+
+```sh
+(
+    set -eu
+    : "${version:?Set version to the published SHA}"
+    git fetch origin main
+    git merge-base --is-ancestor "$version" origin/main
+    updater=$(mktemp scripts/update-controller.XXXXXXXX)
+    trap 'rm -f "$updater"' EXIT
+    git show "$version:scripts/update-controller.sh" > "$updater"
+    sh "$updater" "$version"
+)
+```
+
+If Compose includes `auth`, diagnose the stopped service before updating.
 
 The script requires a clean tracked checkout, Docker Compose, curl, Git and
 Linux flock. It follows the configured Git upstream when on a branch, or
@@ -328,8 +349,12 @@ Set `OREM_PANEL_IMAGE`, `OREM_CADDY_IMAGE` and `OREM_AUTH_IMAGE` in the
 deployment's `.env` or shell environment to select other repositories
 (without tags or digests). Authenticate with `docker login` for private registries.
 
-The existing `panel`, `naive` and `auth` services must use their standard
-`naive-proxy-*:local` image tags. The script downloads all three images before
+The updater reads the active Compose services with `config --services`.
+It updates `panel` and `naive`, plus `auth` when enabled. When the native exit
+owns authorization, its agent update supplies the authorizer. Keep the Compose
+override in place. A stopped but enabled service blocks the update.
+These services must use their standard `naive-proxy-*:local` tags.
+The script downloads the selected images before
 stopping services and retains the previous image IDs, source revision and
 resolved Compose configuration. The existing Compose project name stays fixed.
 It follows the enrollment overlay and local `compose.override.yaml`, in that
@@ -339,10 +364,10 @@ It archives `.env`, `.state`, clients, local policy signing data, Caddy data
 bind mounts outside these paths need their own backups.
 
 After validating the new Compose and Caddy configurations, it recreates only
-`auth`, `naive` and `panel` with the existing mounts. Caddy and auth must pass
+the selected services with their existing mounts. Caddy and any enabled auth service must pass
 Docker health checks; the panel must answer the local session, account and
 Setup probes. A failed validation, activation or readiness check stops the
-candidate services using the saved Compose configuration, restores all three
+candidate services using the saved Compose configuration, restores the selected
 prior images and the prior Git revision,
 and checks the restored controller. Catchable termination signals also trigger
 rollback; power loss or SIGKILL requires operator recovery from the retained
