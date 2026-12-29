@@ -13,12 +13,8 @@ type DisabledProtocols uint8
 const disableHysteria DisabledProtocols = 1
 
 func (d DisabledProtocols) Enabled(protocol Protocol) bool {
-	switch protocol {
-	case Hysteria2:
-		return d&disableHysteria == 0
-	default:
-		return true
-	}
+	return protocol == Naive || protocol == Hysteria2 && d == 0
+
 }
 
 func (d DisabledProtocols) List() []Protocol {
@@ -34,20 +30,20 @@ func ParseDisabledProtocols(value string) (DisabledProtocols, error) {
 		return disabled, nil
 	}
 	for _, name := range strings.Split(value, ",") {
-		var flag DisabledProtocols
+
 		switch Protocol(name) {
 		case "vless", "trojan":
 			// Transition releases persist retired names in the disabled list.
 			continue
 		case Hysteria2:
-			flag = disableHysteria
+			if disabled != 0 {
+				return 0, errors.New("duplicate disabled protocol")
+			}
+			disabled = disableHysteria
 		default:
 			return 0, errors.New("invalid disabled protocol")
 		}
-		if disabled&flag != 0 {
-			return 0, errors.New("duplicate disabled protocol")
-		}
-		disabled |= flag
+
 	}
 	return disabled, nil
 }
@@ -84,26 +80,26 @@ func ReadProtocolSwitches(path string) (DisabledProtocols, error) {
 	return parseProtocolSwitches(string(raw))
 }
 
-// ProtocolProfiles holds the verified public ingress parameters of a route.
-type ProtocolProfiles struct {
+// HysteriaConfig holds the verified public ingress parameters of a route.
+type HysteriaConfig struct {
 	HysteriaPort uint16 `json:"hysteriaPort"`
 }
 
-func ParseProtocolProfiles(value string) (ProtocolProfiles, error) {
+func ParseHysteriaConfig(value string) (HysteriaConfig, error) {
 	fields := strings.Fields(value)
 	if len(fields) == 5 {
 		fields = fields[2:3]
 	}
 	if len(fields) != 1 {
-		return ProtocolProfiles{}, errors.New("invalid protocol profile parameters")
+		return HysteriaConfig{}, errors.New("invalid protocol profile parameters")
 	}
 	port, err := strconv.ParseUint(fields[0], 10, 16)
 	if err != nil || port < 1024 {
-		return ProtocolProfiles{}, errors.New("invalid protocol entry port")
+		return HysteriaConfig{}, errors.New("invalid protocol entry port")
 	}
-	return ProtocolProfiles{HysteriaPort: uint16(port)}, nil
+	return HysteriaConfig{HysteriaPort: uint16(port)}, nil
 }
 
-func (p ProtocolProfiles) String() string {
+func (p HysteriaConfig) String() string {
 	return strconv.Itoa(int(p.HysteriaPort))
 }

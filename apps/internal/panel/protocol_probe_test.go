@@ -54,8 +54,8 @@ func TestPublishedProfileTraffic(t *testing.T) {
 		err = enrollment.verifyRouteTraffic(ctx, host, endpoint, routeProbe{login: link.User.Username(), password: secret})
 	default:
 		port, _ := strconv.ParseUint(link.Port(), 10, 16)
-		plan := stackstate.ProtocolProfiles{HysteriaPort: uint16(port)}
-		err = health.VerifyProtocol(ctx, ca, host, endpoint.Addr(), plan, stackstate.Protocol(link.Scheme), link.User.Username())
+		plan := stackstate.HysteriaConfig{HysteriaPort: uint16(port)}
+		err = health.VerifyHysteria(ctx, ca, host, endpoint.Addr(), plan, link.User.Username())
 	}
 	if os.Getenv("OREM_TEST_DENIED") == "1" {
 		if err == nil {

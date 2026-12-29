@@ -11,12 +11,12 @@ import (
 )
 
 type setupRoute struct {
-	ID         string                       `json:"id"`
-	Hops       []string                     `json:"hops"`
-	ExitID     string                       `json:"exitId"`
-	Host       string                       `json:"host,omitempty"`
-	Protocols  *stackstate.ProtocolProfiles `json:"protocols,omitempty"`
-	Generation string                       `json:"generation,omitempty"`
+	ID         string                     `json:"id"`
+	Hops       []string                   `json:"hops"`
+	ExitID     string                     `json:"exitId"`
+	Host       string                     `json:"host,omitempty"`
+	Protocols  *stackstate.HysteriaConfig `json:"protocols,omitempty"`
+	Generation string                     `json:"generation,omitempty"`
 }
 
 type stackTopology struct {

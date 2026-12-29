@@ -17,7 +17,7 @@ func TestSubscriptionTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	catalog.Master = catalog.Direct()
-	catalog.Master.Protocols = &stackstate.ProtocolProfiles{HysteriaPort: 31000}
+	catalog.Master.Protocols = &stackstate.HysteriaConfig{HysteriaPort: 31000}
 	user := stackstate.ParseAccount("alice:u1111111111111111:" + strings.Repeat("a", 64) + ":enabled::" + strings.Repeat("b", 64))
 	stack := stackstate.Stack{Catalog: catalog, Accounts: []stackstate.Account{user}}
 	path := p.subscriptionPreferencesPath(user.Login)

@@ -66,12 +66,12 @@ func TestPublishedProfileContinuity(t *testing.T) {
 			t.Fatal(err)
 		}
 	} else {
-		plan := stackstate.ProtocolProfiles{HysteriaPort: entry.Port()}
+		plan := stackstate.HysteriaConfig{HysteriaPort: entry.Port()}
 		var pins []string
 		if pin := os.Getenv("OREM_TEST_PUBLIC_KEY_PIN"); pin != "" {
 			pins = []string{pin}
 		}
-		local, closeClient, err := health.StartClient(ctx, os.Getenv("SSL_CERT_FILE"), host, entry.Addr(), plan, protocol, link.User.Username(), pins)
+		local, closeClient, err := health.StartHysteriaClient(ctx, os.Getenv("SSL_CERT_FILE"), host, entry.Addr(), plan, link.User.Username(), pins)
 		if err != nil {
 			t.Fatal(err)
 		}

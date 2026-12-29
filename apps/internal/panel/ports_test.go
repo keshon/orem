@@ -27,7 +27,7 @@ func TestParseOccupiedPorts(t *testing.T) {
 	}
 }
 
-func TestProtocolReservationRequiresFreshPortReport(t *testing.T) {
+func TestHysteriaReservationRequiresFreshPortReport(t *testing.T) {
 	p := &exitPolicies{dir: t.TempDir(), seen: map[string]time.Time{"exit": time.Now()}}
 	record := registeredExit{Protocols: true, Node: &registeredNode{Address: netip.MustParseAddr("192.0.2.1"), PrivateAddress: netip.MustParseAddr("10.0.0.1"), ExitHost: "exit.example.com"}}
 	raw, err := json.Marshal(record)
@@ -37,7 +37,7 @@ func TestProtocolReservationRequiresFreshPortReport(t *testing.T) {
 	if err := os.WriteFile(p.registration("exit"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	reservation := controller.ProtocolReservation{ID: "test", Nodes: []string{"exit"}}
+	reservation := controller.HysteriaReservation{ID: "test", Nodes: []string{"exit"}}
 	if _, err := p.reserveProtocols(reservation, true); err == nil {
 		t.Fatal("allocated ports without a report")
 	}

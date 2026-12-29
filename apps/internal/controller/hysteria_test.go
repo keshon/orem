@@ -10,13 +10,13 @@ import (
 func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {
 	first := netip.MustParseAddrPort("192.0.2.1:20000")
 	second := netip.MustParseAddrPort("192.0.2.2:20000")
-	caps := map[string]ProtocolNode{
+	caps := map[string]HysteriaNode{
 		"first":  {Address: first.Addr(), PrivateAddress: netip.MustParseAddr("10.0.0.1"), FirstPort: 20000, LastPort: 20005},
 		"second": {Address: second.Addr(), PrivateAddress: netip.MustParseAddr("10.0.0.2"), FirstPort: 20000, LastPort: 20005},
 		"exit":   {Address: netip.MustParseAddr("192.0.2.3"), PrivateAddress: netip.MustParseAddr("10.0.0.3"), ExitHost: "exit.example.com"},
 	}
-	reservation := ProtocolReservation{ID: "path", StableID: "stable", Nodes: []string{"first", "second", "exit"}, Hops: []netip.AddrPort{first, second}}
-	path, err := PlanProtocols(reservation, caps, nil)
+	reservation := HysteriaReservation{ID: "path", StableID: "stable", Nodes: []string{"first", "second", "exit"}, Hops: []netip.AddrPort{first, second}}
+	path, err := PlanHysteria(reservation, caps, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {
 	if path.ActiveEngine(0) != path.Engine || !slices.Equal(path.ActiveForwards("first", 0), path.Forwards["first"]) {
 		t.Fatal("toggling changed port reservations")
 	}
-	_, err = PlanProtocols(reservation, caps, map[string]ProtocolPath{"existing": path})
+	_, err = PlanHysteria(reservation, caps, map[string]HysteriaPath{"existing": path})
 	if err == nil {
 		t.Fatal("allocated an already reserved port")
 	}
@@ -64,12 +64,12 @@ func TestProtocolPlanReservesDistinctPortsAcrossRelays(t *testing.T) {
 
 func TestProtocolPlanSkipsHostPorts(t *testing.T) {
 	hop := netip.MustParseAddrPort("192.0.2.1:31000")
-	caps := map[string]ProtocolNode{
+	caps := map[string]HysteriaNode{
 		"relay": {Address: hop.Addr(), PrivateAddress: netip.MustParseAddr("10.0.0.1"), FirstPort: 31000, LastPort: 31005, OccupiedPorts: []uint16{31001, 31002}},
 		"exit":  {Address: netip.MustParseAddr("192.0.2.2"), PrivateAddress: netip.MustParseAddr("10.0.0.2"), ExitHost: "exit.example.com", OccupiedPorts: []uint16{30000, 30002}},
 	}
-	reservation := ProtocolReservation{ID: "test", Nodes: []string{"relay", "exit"}, Hops: []netip.AddrPort{hop}}
-	path, err := PlanProtocols(reservation, caps, nil)
+	reservation := HysteriaReservation{ID: "test", Nodes: []string{"relay", "exit"}, Hops: []netip.AddrPort{hop}}
+	path, err := PlanHysteria(reservation, caps, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestProtocolPlanSkipsHostPorts(t *testing.T) {
 	relay := caps["relay"]
 	relay.OccupiedPorts = append(relay.OccupiedPorts, hop.Port())
 	caps["relay"] = relay
-	if _, err := PlanProtocols(reservation, caps, nil); err == nil {
+	if _, err := PlanHysteria(reservation, caps, nil); err == nil {
 		t.Fatal("accepted an occupied entry port")
 	}
 	delete(caps, "relay")
@@ -88,7 +88,7 @@ func TestProtocolPlanSkipsHostPorts(t *testing.T) {
 		exit.OccupiedPorts = append(exit.OccupiedPorts, port)
 	}
 	caps["exit"] = exit
-	if _, err := PlanProtocols(ProtocolReservation{ID: "full", Nodes: []string{"exit"}}, caps, nil); err == nil {
+	if _, err := PlanHysteria(HysteriaReservation{ID: "full", Nodes: []string{"exit"}}, caps, nil); err == nil {
 		t.Fatal("allocated a port when the engine range was exhausted")
 	}
 }

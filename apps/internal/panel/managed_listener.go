@@ -162,7 +162,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		paths, err := p.exits.protocolPaths()
 		if err == nil {
 			if path, exists := paths[draft.ID]; exists {
-				err = p.exits.retireProtocolPath(path)
+				err = p.exits.retireHysteriaPath(path)
 			} else {
 				err = p.exits.removeLinks(draft.ID)
 			}
@@ -190,7 +190,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	var protocols controller.ProtocolPath
+	var protocols controller.HysteriaPath
 	if !draft.AllProtocols {
 		p.exits.mu.Lock()
 		paths, readErr := p.exits.protocolPaths()
@@ -213,7 +213,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		for _, hop := range hops {
 			endpoints = append(endpoints, hop.endpoint)
 		}
-		protocols, err = p.exits.reserveProtocols(controller.ProtocolReservation{ID: draft.ID, StableID: draft.Replace, Replaces: previous, Nodes: path, Hops: endpoints}, action == "prepare")
+		protocols, err = p.exits.reserveProtocols(controller.HysteriaReservation{ID: draft.ID, StableID: draft.Replace, Replaces: previous, Nodes: path, Hops: endpoints}, action == "prepare")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return

@@ -22,7 +22,7 @@ func TestProtocolSwitchesPendingUntilAcknowledged(t *testing.T) {
 	const node = "exit-b"
 	policy := &exitPolicies{dir: dir, registry: filepath.Join(dir, "users"), key: key, seen: map[string]time.Time{node: time.Now()}}
 	engine := nodepolicy.Engine{Route: "direct", HysteriaPort: 30000}
-	err = policy.saveProtocolPaths(map[string]controller.ProtocolPath{
+	err = policy.saveHysteriaPaths(map[string]controller.HysteriaPath{
 		"direct": {Route: "direct", Exit: node, Nodes: []string{node}, Engine: engine},
 	})
 	if err != nil {

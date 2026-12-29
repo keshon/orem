@@ -129,7 +129,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		if revision != values[2] {
 			return "", errors.New("Setup changed. Review the replacement path again.")
 		}
-		plan, err := ParseProtocolProfiles(values[3])
+		plan, err := ParseHysteriaConfig(values[3])
 		if err != nil {
 			return "", err
 		}
@@ -149,7 +149,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		if revision != values[2] {
 			return "", errors.New("Setup changed. Review master exit adoption again")
 		}
-		plan, err := ParseProtocolProfiles(strings.Join(values[3:], " "))
+		plan, err := ParseHysteriaConfig(strings.Join(values[3:], " "))
 		if err != nil {
 			return "", err
 		}
@@ -170,7 +170,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		if !exists || existing.ExitID == "local" || len(existing.Hops) != 0 || existing.Protocols != nil {
 			return "", errors.New("choose an existing managed direct route without protocol profiles")
 		}
-		plan, err := ParseProtocolProfiles(strings.Join(values, " "))
+		plan, err := ParseHysteriaConfig(strings.Join(values, " "))
 		if err != nil {
 			return "", err
 		}
@@ -182,7 +182,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 		if len(values) < 3 {
 			return "", errors.New("missing verified protocol details")
 		}
-		plan, err := ParseProtocolProfiles(values[1])
+		plan, err := ParseHysteriaConfig(values[1])
 		if err != nil {
 			return "", err
 		}

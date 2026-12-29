@@ -208,7 +208,7 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 		http.Error(w, "Could not read the protocol reservations.", http.StatusServiceUnavailable)
 		return
 	}
-	var retire []controller.ProtocolPath
+	var retire []controller.HysteriaPath
 	for _, path := range paths {
 		if path.Route == id || path.Engine.CredentialRoute == id {
 			retire = append(retire, path)
@@ -229,7 +229,7 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 
 	if len(retire) > 0 {
 		for _, path := range retire {
-			err = p.exits.retireProtocolPath(path)
+			err = p.exits.retireHysteriaPath(path)
 			if err != nil {
 				http.Error(w, "Route removed but a protocol reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
 				return

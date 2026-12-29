@@ -115,7 +115,7 @@ func (p *panel) checkRoute(ctx context.Context, route stackstate.Route, disabled
 	if protocol := stackstate.Hysteria2; disabled.Enabled(protocol) {
 		credential, err := account.CredentialFor(route, protocol)
 		if err == nil {
-			err = health.VerifyProtocol(ctx, probeCA, route.Host, endpoint.Addr(), *route.Protocols, protocol, credential.Secret)
+			err = health.VerifyHysteria(ctx, probeCA, route.Host, endpoint.Addr(), *route.Protocols, credential.Secret)
 		}
 		if err != nil {
 			result.Status = "Traffic check failed"

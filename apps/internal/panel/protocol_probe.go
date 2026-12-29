@@ -10,7 +10,7 @@ import (
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
-func (p *panel) verifyProtocolTraffic(ctx context.Context, host string, entry netip.Addr, profiles stackstate.ProtocolProfiles, route string, probe routeProbe) error {
+func (p *panel) verifyProtocolTraffic(ctx context.Context, host string, entry netip.Addr, profiles stackstate.HysteriaConfig, route string, probe routeProbe) error {
 	disabled, err := stackstate.ReadProtocolSwitches(filepath.Join(p.root, ".state", "routes.conf"))
 	if err != nil {
 		return err
@@ -21,7 +21,7 @@ func (p *panel) verifyProtocolTraffic(ctx context.Context, host string, entry ne
 		if err != nil {
 			return err
 		}
-		err = health.VerifyProtocol(ctx, p.enrollment.probeCA, host, entry, profiles, protocol, credential.Secret)
+		err = health.VerifyHysteria(ctx, p.enrollment.probeCA, host, entry, profiles, credential.Secret)
 		if err != nil {
 			return fmt.Errorf("%s public entry verification failed: %w", protocol, err)
 		}

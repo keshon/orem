@@ -27,7 +27,7 @@ type Route struct {
 	Host       string
 	Hops       []netip.AddrPort
 	Members    string
-	Protocols  *ProtocolProfiles
+	Protocols  *HysteriaConfig
 	Generation string
 }
 
@@ -125,7 +125,7 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 	if err != nil {
 		return Catalog{}, err
 	}
-	protocols := make(map[string]ProtocolProfiles)
+	protocols := make(map[string]HysteriaConfig)
 	generations := make(map[string]string)
 	ids := make(map[string]bool)
 	exits := make(map[string]Route)
@@ -159,7 +159,7 @@ func ParseCatalog(config, host, legacy, ingress string) (Catalog, error) {
 				if (len(fields) != 8 && len(fields) != 4) || (!validRouteID(fields[2]) && fields[2] != "direct") {
 					return Catalog{}, errors.New("invalid route protocol metadata")
 				}
-				plan, err := ParseProtocolProfiles(strings.Join(fields[3:], " "))
+				plan, err := ParseHysteriaConfig(strings.Join(fields[3:], " "))
 				if _, exists := protocols[fields[2]]; err != nil || exists {
 					return Catalog{}, errors.New("invalid or duplicate route protocol metadata")
 				}

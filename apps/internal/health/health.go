@@ -23,10 +23,10 @@ import (
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
-func VerifyProtocol(ctx context.Context, ca, host string, entry netip.Addr, profiles stackstate.ProtocolProfiles, protocol stackstate.Protocol, secret string) error {
+func VerifyHysteria(ctx context.Context, ca, host string, entry netip.Addr, profiles stackstate.HysteriaConfig, secret string) error {
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	local, closeClient, err := StartClient(ctx, ca, host, entry, profiles, protocol, secret, nil)
+	local, closeClient, err := StartHysteriaClient(ctx, ca, host, entry, profiles, secret, nil)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func VerifyProtocol(ctx context.Context, ca, host string, entry netip.Addr, prof
 	return checkPrivateDestination(ctx, local)
 }
 
-func StartClient(ctx context.Context, ca, host string, entry netip.Addr, profiles stackstate.ProtocolProfiles, protocol stackstate.Protocol, secret string, pins []string) (netip.AddrPort, func(), error) {
+func StartHysteriaClient(ctx context.Context, ca, host string, entry netip.Addr, profiles stackstate.HysteriaConfig, secret string, pins []string) (netip.AddrPort, func(), error) {
 	reserved, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return netip.AddrPort{}, nil, err
@@ -82,10 +82,7 @@ func StartClient(ctx context.Context, ca, host string, entry netip.Addr, profile
 	if len(pins) > 0 {
 		tls.CertificatePath = ""
 	}
-	outbound := probeOutbound{Type: protocol, Server: entry.String(), TLS: tls}
-	if protocol != stackstate.Hysteria2 {
-		return netip.AddrPort{}, nil, errors.New("unsupported probe protocol")
-	}
+	outbound := probeOutbound{Type: stackstate.Hysteria2, Server: entry.String(), TLS: tls}
 	outbound.ServerPort = profiles.HysteriaPort
 	outbound.Password = secret
 	config := probeClient{Log: map[string]string{"level": "warn"}, Inbounds: []probeInbound{{Type: "socks", Listen: "127.0.0.1", ListenPort: local.Port()}}, Outbounds: []probeOutbound{outbound}}

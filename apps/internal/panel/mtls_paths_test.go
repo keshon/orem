@@ -84,7 +84,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	hops := []netip.AddrPort{netip.MustParseAddrPort("192.0.2.10:31000"), netip.MustParseAddrPort("192.0.2.20:31000")}
-	path := controller.ProtocolPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, Public: stackstate.ProtocolProfiles{HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
+	path := controller.HysteriaPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, Public: stackstate.HysteriaConfig{HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
 	for i, id := range ids[:2] {
 		bind := netip.MustParseAddr(private[i])
 		if i == 0 {
@@ -97,7 +97,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 			{Route: "path", Bind: netip.AddrPortFrom(bind, 31001), Target: netip.AddrPortFrom(target, 30000), UDP: true},
 		}
 	}
-	err = p.saveProtocolPaths(map[string]controller.ProtocolPath{"path": path})
+	err = p.saveHysteriaPaths(map[string]controller.HysteriaPath{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
