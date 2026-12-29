@@ -26,6 +26,7 @@ type nodeRuntime struct {
 	relay       *relay.Managed
 	links       linkDevice
 	activeLinks *nodepolicy.LinkConfig
+	linksReady  bool
 	exit        ExitRuntime
 }
 
@@ -70,11 +71,8 @@ func (r *nodeRuntime) Restore(ctx context.Context) (uint64, error) {
 	if saved.Links == nil && !saved.OptionalLinks {
 		return 0, errors.New("saved node policy has no private links")
 	}
-	var failures error
-	failures = r.applyLinks(ctx, saved)
-	if failures == nil {
-		r.activeLinks = saved.Links
-	} else if saved.OptionalLinks {
+	failures := r.applyLinks(ctx, saved)
+	if failures != nil && saved.OptionalLinks {
 		// Keep the committed TCP resources available while UDP links are repaired.
 		saved = tcpResources(saved)
 	}
@@ -108,22 +106,16 @@ func (r *nodeRuntime) Apply(ctx context.Context, candidate nodepolicy.Candidate,
 		if err != nil {
 			version, recoveryErr := r.Restore(ctx)
 			if version == 0 && recoveryErr == nil {
-				// There is no committed policy on a fresh node. Retire any
-				// candidate listeners and engines before retrying enrollment.
-				r.relay.Close()
-				if r.exit != nil {
-					recoveryErr = r.exit.Reconcile(ctx, linkAddress(r.activeLinks), nodepolicy.Snapshot{})
-				}
+				recoveryErr = r.discardFirstPolicy(ctx, next)
 			}
 			err = errors.Join(err, recoveryErr)
 		}
 	}()
-	if !nodepolicy.EqualLinks(r.activeLinks, next.Links) {
+	if !r.linksReady || !nodepolicy.EqualLinks(r.activeLinks, next.Links) {
 		err = r.applyLinks(ctx, next)
 		if err != nil {
 			return err
 		}
-		r.activeLinks = next.Links
 	}
 	stage, err := r.relay.Stage(ctx, next)
 	if err != nil {
@@ -161,11 +153,40 @@ func linkAddress(config *nodepolicy.LinkConfig) netip.Addr {
 	return netip.MustParseAddr("127.0.0.1")
 }
 
+func needsInterface(policy nodepolicy.Snapshot) bool {
+	return !policy.OptionalLinks || (policy.Links != nil && len(policy.Links.Peers) > 0)
+}
+
 func (r *nodeRuntime) applyLinks(ctx context.Context, policy nodepolicy.Snapshot) error {
-	if policy.OptionalLinks && (policy.Links == nil || len(policy.Links.Peers) == 0) {
-		return r.links.Remove(ctx)
+	var err error
+	if needsInterface(policy) {
+		err = r.links.Apply(ctx, *policy.Links)
+	} else {
+		err = r.links.Remove(ctx)
 	}
-	return r.links.Apply(ctx, *policy.Links)
+	// A failed restore invalidates the cache even when the policy is unchanged.
+	r.linksReady = err == nil
+	if r.linksReady {
+		r.activeLinks = policy.Links
+	}
+	return err
+}
+
+// Without a committed policy there is nothing to restore after a failed first apply.
+func (r *nodeRuntime) discardFirstPolicy(ctx context.Context, policy nodepolicy.Snapshot) error {
+	r.relay.Close()
+	var err error
+	if r.exit != nil {
+		err = r.exit.Reconcile(ctx, linkAddress(r.activeLinks), nodepolicy.Snapshot{})
+	}
+	if needsInterface(policy) {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		err = errors.Join(err, r.links.Remove(cleanup))
+	}
+	r.activeLinks = nil
+	r.linksReady = false
+	return err
 }
 
 func tcpResources(policy nodepolicy.Snapshot) nodepolicy.Snapshot {

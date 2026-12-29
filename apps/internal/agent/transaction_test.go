@@ -18,10 +18,23 @@ import (
 	"github.com/keshon/orem/apps/internal/relay"
 )
 
-type testLinks struct{ failure error }
+type testLinks struct {
+	failure error
+	up      bool
+}
 
-func (l *testLinks) Remove(context.Context) error                       { return l.failure }
-func (l *testLinks) Apply(context.Context, nodepolicy.LinkConfig) error { return l.failure }
+func (l *testLinks) Remove(context.Context) error {
+	if l.failure == nil {
+		l.up = false
+	}
+	return l.failure
+}
+func (l *testLinks) Apply(context.Context, nodepolicy.LinkConfig) error {
+	if l.failure == nil {
+		l.up = true
+	}
+	return l.failure
+}
 
 type testExit struct {
 	prepare             func() error
@@ -109,6 +122,9 @@ func TestPolicyTransaction(t *testing.T) {
 					f.UDP = false
 				}
 				s := nodepolicy.Snapshot{Node: "relay", OptionalLinks: true, Relay: &nodepolicy.RelayConfig{Address: "127.0.0.1", Route: "relay", Listener: &plan}, Forwards: []nodepolicy.Forward{f}}
+				if scenario == "fresh" || scenario == "wireguard" {
+					s.Links = &nodepolicy.LinkConfig{Address: netip.MustParseAddr("10.247.1.2"), Port: 8443, Peers: []nodepolicy.LinkPeer{{Node: "exit", Address: netip.MustParseAddr("10.247.1.1"), Endpoint: netip.MustParseAddrPort("192.0.2.1:8443")}}}
+				}
 				data, _, err := nodepolicy.UpdateSnapshot(filepath.Join(dir, "signed"), s, key)
 				if err != nil {
 					t.Fatal(err)
@@ -136,11 +152,19 @@ func TestPolicyTransaction(t *testing.T) {
 					if _, err := r.Restore(ctx); !errors.Is(err, links.failure) {
 						t.Fatal(err)
 					}
+					if err := r.Apply(ctx, first, 0); !errors.Is(err, links.failure) {
+						t.Fatalf("accepted policy during ongoing link failure: %v", err)
+					}
 					l, err := net.Listen("tcp", fmt.Sprintf(":%d", old))
 					if err == nil {
 						l.Close()
 						t.Fatal("TCP closed after WireGuard failure")
 					}
+					links.failure = nil
+					if err := r.Apply(ctx, first, 0); err != nil {
+						t.Fatal(err)
+					}
+					checkPair(t, old, true)
 					return
 				}
 			}
@@ -148,6 +172,9 @@ func TestPolicyTransaction(t *testing.T) {
 			prepared := false
 			x.prepare = func() error {
 				prepared = true
+				if scenario == "fresh" && !links.up {
+					t.Fatal("candidate links not applied")
+				}
 				checkPair(t, next, true)
 				if applied != 0 {
 					checkPair(t, old, true)
@@ -163,6 +190,9 @@ func TestPolicyTransaction(t *testing.T) {
 				return nil
 			}
 			err = r.Apply(ctx, second, applied)
+			if scenario == "fresh" && (links.up || r.activeLinks != nil || r.linksReady) {
+				t.Fatal("candidate links retained after failed first policy")
+			}
 			if prepared != (scenario != "stage") {
 				t.Fatalf("unexpected preparation, err=%v", err)
 			}
