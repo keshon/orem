@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
-	"net"
+	"github.com/keshon/orem/apps/internal/stackstate"
 	"net/netip"
 	"net/url"
 	"path"
@@ -76,7 +76,7 @@ func (r Config) Validate() error {
 		return errors.New("invalid exit ingress mode")
 	}
 	if r.LegacyRoot != "" {
-		if r.WebUpstream == "" || r.ExitHost == "" || !path.IsAbs(r.LegacyRoot) || path.Clean(r.LegacyRoot) != r.LegacyRoot || !ValidHost(r.GatewayName) || !r.PublicGateway.Is4() || r.PublicGateway.IsUnspecified() || r.PublicGateway.IsMulticast() {
+		if r.WebUpstream == "" || r.ExitHost == "" || !path.IsAbs(r.LegacyRoot) || path.Clean(r.LegacyRoot) != r.LegacyRoot || !stackstate.ValidExitHost(r.GatewayName) || !r.PublicGateway.Is4() || r.PublicGateway.IsUnspecified() || r.PublicGateway.IsMulticast() {
 			return errors.New("legacy master import requires a local stack directory, gateway identity, public address and web frontend")
 		}
 	} else if r.GatewayName != "" || r.PublicGateway.IsValid() {
@@ -86,7 +86,7 @@ func (r Config) Validate() error {
 		return err
 	}
 	if r.ExitHost != "" {
-		if r.GatewayPort == 0 || !ValidHost(r.ExitHost) {
+		if r.GatewayPort == 0 || !stackstate.ValidExitHost(r.ExitHost) {
 			return errors.New("invalid managed exit hostname")
 		}
 		ports := []uint16{1080, 8081, 8082, 9444, 9446}
@@ -135,22 +135,4 @@ func (r Config) ValidateWebUpstream() error {
 		return errors.New("the website port overlaps a node listener")
 	}
 	return nil
-}
-
-// ValidHost accepts a DNS hostname suitable for Caddy and public subscriptions.
-func ValidHost(host string) bool {
-	if len(host) > 253 || net.ParseIP(host) != nil || !strings.Contains(host, ".") {
-		return false
-	}
-	for _, label := range strings.Split(host, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, c := range label {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-				return false
-			}
-		}
-	}
-	return true
 }

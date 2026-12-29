@@ -199,7 +199,7 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 	}
 	switch action {
 	case "exit":
-		if exists || id == "relay" || len(values) != 3 || !nodeID.MatchString(values[0]) || !validHost(values[1]) || values[1] == c.Host || !validMembers(values[2], false) {
+		if exists || id == "relay" || len(values) != 3 || !nodeID.MatchString(values[0]) || !ValidExitHost(values[1]) || values[1] == c.Host || !validMembers(values[2], false) {
 			return "", errors.New("invalid or duplicate managed exit route")
 		}
 		lines = append(lines, "", fmt.Sprintf("# exit-route %s %s %s %s", id, values[0], values[1], values[2]))

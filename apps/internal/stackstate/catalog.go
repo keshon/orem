@@ -353,6 +353,8 @@ func validNodeCode(value string) bool {
 }
 
 func validRouteID(id string) bool { return routeID.MatchString(id) && id != "direct" && id != "routes" }
+
+// Keep reading historical catalog hosts. New exits require ValidExitHost.
 func validHost(host string) bool {
 	return len(host) <= 253 && strings.Contains(host, ".") && !strings.Contains(host, "..") && hostName.MatchString(host)
 }

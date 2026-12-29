@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/keshon/orem/apps/internal/stackstate"
 	"net"
 	"net/netip"
 	"os"
@@ -180,7 +181,7 @@ func (c Config) routeConfig(reg registration.Config) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if !registration.ValidID(reg.ID) || !registration.ValidHost(reg.ExitHost) {
+	if !registration.ValidID(reg.ID) || !stackstate.ValidExitHost(reg.ExitHost) {
 		return "", "", errors.New("invalid exit ingress registration")
 	}
 	name := "orem-" + reg.ID

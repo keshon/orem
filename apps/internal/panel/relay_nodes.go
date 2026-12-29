@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/keshon/orem/apps/internal/stackstate"
 	"io"
 	"net"
 	"net/http"
@@ -24,7 +25,7 @@ func validRelayUpstream(upstream string) bool {
 		return false
 	}
 	number, err := strconv.ParseUint(port, 10, 16)
-	return err == nil && number > 0 && (net.ParseIP(host) != nil || validExitHostname(host))
+	return err == nil && number > 0 && (net.ParseIP(host) != nil || stackstate.ValidExitHost(host))
 }
 
 func (p *panel) registerRelay(w http.ResponseWriter, r *http.Request) {

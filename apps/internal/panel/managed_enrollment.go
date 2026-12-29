@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/keshon/orem/apps/internal/stackstate"
 	"net"
 	"net/http"
 	"net/netip"
@@ -97,7 +98,7 @@ func (p *panel) retireListenerIdentity(ctx context.Context, id, route string) er
 	}
 	host := routes[id].Host
 	record, err := p.exits.load(id)
-	if err != nil || !validExitHostname(host) || record.RelayControl == "" {
+	if err != nil || !stackstate.ValidExitHost(host) || record.RelayControl == "" {
 		return errors.New("remote relay enrollment is unavailable")
 	}
 	target := relayExit{host: host, controlToken: record.RelayControl}
@@ -113,7 +114,7 @@ func (p *panel) relayExit(id string) (relayExit, error) {
 		return relayExit{}, errors.New("could not read exit routes")
 	}
 	route := routes[id]
-	if !validExitHostname(route.Host) {
+	if !stackstate.ValidExitHost(route.Host) {
 		return relayExit{}, errors.New("attach a direct route to set the exit hostname first")
 	}
 	p.exits.mu.Lock()

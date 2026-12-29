@@ -16,7 +16,6 @@ import (
 )
 
 var topologyNodeID = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]{0,62}|relay:[0-9.]+:[0-9]{1,5})$`)
-var exitHostname = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*[a-z0-9]$`)
 
 var routeID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
@@ -81,7 +80,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	if input.Action == "exit" {
 		host := strings.ToLower(strings.TrimSpace(input.Host))
 		if p.exits == nil || !exitID.MatchString(input.ExitID) || input.ExitID == "local" ||
-			len(input.Hops) != 0 || !validExitHostname(host) {
+			len(input.Hops) != 0 || !stackstate.ValidExitHost(host) {
 			http.Error(w, "Choose a registered exit and enter its DNS hostname.", http.StatusBadRequest)
 			return
 		}
@@ -355,16 +354,4 @@ func (p *panel) saveProtocolSwitches(w http.ResponseWriter, r *http.Request) {
 
 func writeRouteFailure(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusConflict)
-}
-
-func validExitHostname(host string) bool {
-	if len(host) > 253 || !strings.Contains(host, ".") || !exitHostname.MatchString(host) {
-		return false
-	}
-	for _, label := range strings.Split(host, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-	}
-	return true
 }
