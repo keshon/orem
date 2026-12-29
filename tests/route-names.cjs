@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, '../apps/internal/panel/web/scripts/panel.js'), 'utf8');
+const source = ['nodes.js', 'routes.js'].map(file => fs.readFileSync(path.join(__dirname, '../apps/internal/panel/web/scripts', file), 'utf8')).join('\n');
 const codeValidation = source.slice(source.indexOf('function validRouteCode('), source.indexOf('const nodeEditName'));
 const validRouteCode = vm.runInNewContext(codeValidation + '\nvalidRouteCode');
 for (const code of ['F', '🇫🇮', '🇫🇮 FINLAND', '🔥', '👩‍💻', '🏳️‍🌈', 'ГЕРМАНИЯ', 'ger.exit-2', 'GER-2', 'GER.2']) assert.equal(validRouteCode(code), true, code);

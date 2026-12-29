@@ -131,7 +131,10 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /interaction.css", serveAsset("web/styles/interaction.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /grouped-dropdown.css", serveAsset("web/styles/grouped-dropdown.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /grouped-dropdown.js", serveAsset("web/scripts/grouped-dropdown.js", "text/javascript; charset=utf-8"))
-	mux.HandleFunc("GET /panel.js", serveAsset("web/scripts/panel.js", "text/javascript; charset=utf-8"))
+	for _, name := range []string{"api.js", "panel.js", "setup.js", "nodes.js", "reconnect.js", "routes.js", "users.js", "subscriptions.js", "upgrades.js", "session.js"} {
+		mux.HandleFunc("GET /"+name, serveAsset("web/scripts/"+name, "text/javascript; charset=utf-8"))
+	}
+	mux.HandleFunc("GET /users.css", serveAsset("web/styles/users.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /subscription-appearance.js", serveAsset("web/scripts/subscription-appearance.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /qrcode.js", serveAsset("web/scripts/qrcode.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /relay-command.js", serveAsset("web/scripts/relay-command.js", "text/javascript; charset=utf-8"))

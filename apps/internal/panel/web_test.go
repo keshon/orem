@@ -3,6 +3,7 @@ package panel
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -10,7 +11,15 @@ import (
 func TestEmbeddedWebRoutes(t *testing.T) {
 	app := &panel{}
 	handler := app.handler("127.0.0.1:8090", "")
-	for _, path := range []string{"/", "/orem.svg", "/panel.css", "/fonts.css", "/dialogs.css", "/interaction.css", "/topology.css", "/panel.js", "/grouped-dropdown.css", "/grouped-dropdown.js", "/qrcode.js", "/relay-command.js", "/topology.js", "/topology-camera.js"} {
+	index, err := assets.ReadFile("web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"/", "/fonts.css", "/interaction.css"}
+	for _, m := range regexp.MustCompile(`(?:src|href)="\./([^"?]+)`).FindAllSubmatch(index, -1) {
+		paths = append(paths, "/"+string(m[1]))
+	}
+	for _, path := range paths {
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090"+path, nil)
 		handler.ServeHTTP(response, request)
