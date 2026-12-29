@@ -31,14 +31,7 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("node installation requires root on Linux")
 	}
-	var reg registration.Config
-	decoder := json.NewDecoder(io.LimitReader(input, 8192))
-	decoder.DisallowUnknownFields()
-	err = decoder.Decode(&reg)
-	if err != nil || decoder.Decode(new(any)) != io.EOF {
-		return errors.New("invalid node registration document")
-	}
-	err = reg.Validate()
+	reg, err := readRegistration(input)
 	if err != nil {
 		return err
 	}
@@ -107,6 +100,9 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 		return err
 	}
 
+	if err := reg.CheckIdentity(); err != nil {
+		return err
+	}
 	config, err := json.Marshal(reg)
 	if err != nil {
 		return err
@@ -115,12 +111,6 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 	changed, err := preserveRegistration(path, config, reg)
 	if err != nil {
 		return err
-	}
-	if reg.LegacyRoot != "" {
-		err = importMasterState(reg)
-		if err != nil {
-			return err
-		}
 	}
 
 	executable, err := os.Executable()
@@ -134,7 +124,7 @@ func Install(ctx context.Context, input io.Reader) (err error) {
 		if err != nil {
 			return err
 		}
-		if reg.LegacyRoot == "" {
+		if reg.GatewayName == "" {
 			_, err = entry.Publish(reg)
 			if err != nil {
 				return err
@@ -231,7 +221,7 @@ func waitIngress(ctx context.Context, reg registration.Config, entry ingress.Con
 	endpoint := "127.0.0.1:443"
 	if reg.Ingress == "traefik" {
 		endpoint = net.JoinHostPort(reg.ExitHost, "443")
-		if reg.LegacyRoot != "" {
+		if reg.GatewayName != "" {
 			err := waitExit(ctx, reg, entry.TLSAddress())
 			if err != nil {
 				return err
@@ -398,4 +388,19 @@ func waitNode(ctx context.Context, reg registration.Config, unit string) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// B passes the installed document verbatim to the candidate. Keep it intact
+// for rollback, but do not use the former Compose path to provision identity.
+func readRegistration(input io.Reader) (registration.Config, error) {
+	var doc struct {
+		registration.Config
+		OldRoot string `json:"legacyRoot"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(input, 8192))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&doc); err != nil || decoder.Decode(new(any)) != io.EOF || doc.OldRoot != "" && doc.GatewayName == "" {
+		return registration.Config{}, errors.New("invalid node registration document")
+	}
+	return doc.Config, doc.Validate()
 }

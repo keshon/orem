@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -30,7 +32,6 @@ type Config struct {
 	TLSDir            string     `json:"tlsDir,omitempty"`
 	Ingress           string     `json:"ingress,omitempty"`
 	WebUpstream       string     `json:"webUpstream,omitempty"`
-	LegacyRoot        string     `json:"legacyRoot,omitempty"`
 	GatewayName       string     `json:"gatewayName,omitempty"`
 	PublicGateway     netip.Addr `json:"publicGateway,omitempty"`
 	UpgradeRepository string     `json:"upgradeRepository,omitempty"`
@@ -76,12 +77,10 @@ func (r Config) Validate() error {
 	if r.Ingress != "" && (r.Ingress != "traefik" || r.ExitHost == "") {
 		return errors.New("invalid exit ingress mode")
 	}
-	if r.LegacyRoot != "" {
-		if r.WebUpstream == "" || r.ExitHost == "" || !path.IsAbs(r.LegacyRoot) || path.Clean(r.LegacyRoot) != r.LegacyRoot || !stackstate.ValidExitHost(r.GatewayName) || !r.PublicGateway.Is4() || r.PublicGateway.IsUnspecified() || r.PublicGateway.IsMulticast() {
-			return errors.New("legacy master import requires a local stack directory, gateway identity, public address and web frontend")
+	if r.GatewayName != "" || r.PublicGateway.IsValid() {
+		if r.WebUpstream == "" || r.ExitHost == "" || !stackstate.ValidExitHost(r.GatewayName) || !r.PublicGateway.Is4() || r.PublicGateway.IsUnspecified() || r.PublicGateway.IsMulticast() {
+			return errors.New("pinned gateway requires a certificate name, public address and web frontend")
 		}
-	} else if r.GatewayName != "" || r.PublicGateway.IsValid() {
-		return errors.New("legacy gateway settings require a legacy master import")
 	}
 	if err := r.ValidateWebUpstream(); err != nil {
 		return err
@@ -134,6 +133,21 @@ func (r Config) ValidateWebUpstream() error {
 	}
 	if port == uint64(r.GatewayPort) || r.FirstPort != 0 && port >= uint64(r.FirstPort) && port <= uint64(r.LastPort) {
 		return errors.New("the website port overlaps a node listener")
+	}
+	return nil
+}
+
+// CheckIdentity prevents a pinned gateway from creating a new issuer or
+// silently replacing its peer store when a state mount is missing.
+func (r Config) CheckIdentity() error {
+	if r.GatewayName == "" {
+		return nil
+	}
+	for _, name := range []string{"peers", "pki/signer.pem", "pki/gateway.pem", "pki/gateway.key", "pki/ca.pem"} {
+		info, err := os.Stat(filepath.Join(r.StateDir, "exit", name))
+		if err != nil || (name == "peers" && !info.IsDir()) || (name != "peers" && (!info.Mode().IsRegular() || info.Size() == 0)) {
+			return errors.New("restore existing gateway state before starting: " + name)
+		}
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/keshon/orem/apps/internal/gateway"
 	"github.com/keshon/orem/apps/internal/ingress"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/registration"
@@ -172,5 +173,60 @@ func TestRollbackRequiresExitIngress(t *testing.T) {
 		if host != "" && (statErr != nil || !strings.Contains(err.Error(), "TLS certificate")) {
 			t.Fatal("unverified exit rollback", err)
 		}
+	}
+}
+
+func TestPinnedGatewayUpgradePreservesRegistrationForRollback(t *testing.T) {
+	dir := t.TempDir()
+	doc := map[string]any{
+		"id": "master", "policyURL": "https://controller.example.com/exit-policy/master",
+		"token": strings.Repeat("a", 64), "publicKey": strings.Repeat("b", 64),
+		"exitHost": "exit.example.com", "gatewayName": "gateway.example.com",
+		"publicGateway": "192.0.2.1", "gatewayPort": 17442, "ingress": "traefik",
+		"webUpstream": "http://127.0.0.1:13000", "legacyRoot": "/missing/controller",
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := readRegistration(strings.NewReader(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "registration.json")
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := json.Marshal(reg)
+	if err != nil || strings.Contains(string(canonical), "legacyRoot") {
+		t.Fatal("non-native registration", err)
+	}
+	if changed, err := preserveRegistration(path, canonical, reg); err != nil || changed {
+		t.Fatal("registration replaced", err)
+	}
+	reg.StateDir = dir
+	if err = reg.CheckIdentity(); err == nil {
+		t.Fatal("accepted missing gateway keys")
+	}
+	exit := filepath.Join(dir, "exit")
+	if err = os.MkdirAll(filepath.Join(exit, "peers"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	pki := filepath.Join(exit, "pki")
+	if err = gateway.EnsureIdentity(pki, reg.GatewayName); err != nil {
+		t.Fatal(err)
+	}
+	if err = reg.CheckIdentity(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(pki, "signer.pem")); err != nil {
+		t.Fatal(err)
+	}
+	if err = reg.CheckIdentity(); err == nil {
+		t.Fatal("missing issuer accepted")
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || string(saved) != string(raw) {
+		t.Fatal("B rollback document changed")
 	}
 }

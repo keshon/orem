@@ -118,8 +118,6 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	return cmd.Run()
 }
 
-// A transition agent must extract the candidate's assets, including when
-// rolling back to a release that predates the two-protocol layout.
 func releaseAssets(ctx context.Context, binary string, active nodepolicy.Snapshot) ([]string, error) {
 	output, err := exec.CommandContext(ctx, binary, "capabilities").Output()
 	if err != nil {
@@ -130,21 +128,15 @@ func releaseAssets(ctx context.Context, binary string, active nodepolicy.Snapsho
 		return nil, errors.New("release is incompatible with the active mTLS policy; the running release was left unchanged")
 	}
 
-	assets := registration.ExitAssets()
-	if slices.Contains(features, "naive-hysteria-v1") {
-		for _, engine := range active.Engines {
-			if engine.RealityPort != 0 || engine.TrojanPort != 0 {
-				return nil, errors.New("disable REALITY and Trojan and wait for policy acknowledgement before upgrading")
-			}
-		}
-		for _, forward := range active.Forwards {
-			if !forward.UDP {
-				return nil, errors.New("wait for removal of additional TCP listeners before upgrading")
-			}
-		}
-		return assets, nil
+	if !slices.Contains(features, "naive-hysteria-v1") {
+		return nil, errors.New("upgrade requires release B or later")
 	}
-	return append(assets, "orem-xray"), nil
+	for _, forward := range active.Forwards {
+		if !forward.UDP {
+			return nil, errors.New("incompatible TCP forward in active policy")
+		}
+	}
+	return registration.ExitAssets(), nil
 }
 
 func extract(ctx context.Context, image, source, target string) error {

@@ -23,7 +23,7 @@ func TestIncompatibleReleaseIsRejectedBeforeActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, features := range []string{"", nodepolicy.MTLSCapability, nodepolicy.TCPPeerCapability, nodepolicy.MTLSCapability + " " + nodepolicy.TCPPeerCapability} {
-		t.Setenv("OREM_TEST_RELEASE_CAPABILITIES", features)
+		t.Setenv("OREM_TEST_RELEASE_CAPABILITIES", features+" naive-hysteria-v1")
 		_, err := releaseAssets(t.Context(), binary, nodepolicy.Snapshot{OptionalLinks: true})
 		compatible := features == nodepolicy.MTLSCapability+" "+nodepolicy.TCPPeerCapability
 		if (err == nil) != compatible {
@@ -35,7 +35,7 @@ func TestIncompatibleReleaseIsRejectedBeforeActivation(t *testing.T) {
 	}
 }
 
-func TestTransitionAssets(t *testing.T) {
+func TestReleaseAssetsRequireTwoProtocolLayout(t *testing.T) {
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -46,18 +46,12 @@ func TestTransitionAssets(t *testing.T) {
 	if err != nil || !slices.Equal(files, []string{"connect.caddy", "egress.json", "orem-auth", "orem-caddy", "orem-hysteria", "orem-uot"}) {
 		t.Fatalf("unexpected two-protocol release: %v %v", files, err)
 	}
-	for _, policy := range []nodepolicy.Snapshot{
-		{Engines: []nodepolicy.Engine{{RealityPort: 31000}}},
-		{Engines: []nodepolicy.Engine{{TrojanPort: 31001}}},
-		{Forwards: []nodepolicy.Forward{{UDP: false}}},
-	} {
-		if _, err := releaseAssets(t.Context(), binary, policy); err == nil {
-			t.Fatal("accepted an active Xray policy")
-		}
+	retired := nodepolicy.Snapshot{Forwards: []nodepolicy.Forward{{UDP: false}}}
+	if _, err := releaseAssets(t.Context(), binary, retired); err == nil {
+		t.Fatal("accepted a retired forward")
 	}
 	t.Setenv("OREM_TEST_RELEASE_CAPABILITIES", nodepolicy.MTLSCapability+" "+nodepolicy.TCPPeerCapability)
-	files, err = releaseAssets(t.Context(), binary, active)
-	if err != nil || !slices.Contains(files, "orem-xray") {
-		t.Fatalf("rollback assets: %v %v", files, err)
+	if _, err = releaseAssets(t.Context(), binary, active); err == nil {
+		t.Fatal("accepted a pre-B release")
 	}
 }

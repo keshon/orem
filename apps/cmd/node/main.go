@@ -75,8 +75,6 @@ func main() {
 			}
 			err = nodeinstall.Install(ctx, os.Stdin)
 		}
-	} else if len(args) == 2 && args[0] == "rollback-master" {
-		err = nodeinstall.RollbackMaster(context.Background(), args[1])
 	} else if len(args) > 0 && args[0] == "run" {
 		err = runNode(args[1:])
 	} else if len(args) > 0 && args[0] == "exit" {

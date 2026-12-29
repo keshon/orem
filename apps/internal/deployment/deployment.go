@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,16 +91,20 @@ func Run(root, action string) error {
 				return err
 			}
 		}
-		build := []string{"build", "naive", "auth"}
-		if os.Getenv("STACK_PANEL") == "on" {
-			build = append(build, "panel")
+		cmd := exec.Command("docker", d.composeArgs("config", "--services")...)
+		cmd.Dir, cmd.Stderr = root, os.Stderr
+		output, err := cmd.Output()
+		if err != nil {
+			return err
 		}
-		if os.Getenv("STACK_ENROLLMENT") == "on" {
-			err = PreparePKI(root)
-			if err != nil {
+		build, err := buildServices(strings.Fields(string(output)))
+		if err != nil {
+			return err
+		}
+		if slices.Contains(build, "enrollment-issuer") {
+			if err = PreparePKI(root); err != nil {
 				return err
 			}
-			build = append(build, "enrollment-issuer")
 		}
 		if err = d.compose(build...); err != nil {
 			return err
@@ -158,6 +163,23 @@ func (d deployment) docker(quiet bool, args ...string) error {
 }
 
 func (d deployment) compose(args ...string) error {
+	return d.docker(false, d.composeArgs(args...)...)
+}
+
+func buildServices(active []string) ([]string, error) {
+	if !slices.Contains(active, "naive") || (os.Getenv("STACK_PANEL") == "on" && !slices.Contains(active, "panel")) {
+		return nil, errors.New("required controller service missing from active Compose model")
+	}
+	build := []string{"build", "naive"}
+	for _, service := range []string{"auth", "panel", "enrollment-issuer"} {
+		if slices.Contains(active, service) {
+			build = append(build, service)
+		}
+	}
+	return build, nil
+}
+
+func (d deployment) composeArgs(args ...string) []string {
 	project := os.Getenv("STACK_PROJECT")
 	if project == "" {
 		project = "naive-proxy-stack"
@@ -176,7 +198,7 @@ func (d deployment) compose(args ...string) error {
 	if os.Getenv("TRAEFIK_MODE") == "bundled" {
 		base = append(base, "--profile", "bundled")
 	}
-	return d.docker(false, append(base, args...)...)
+	return append(base, args...)
 }
 
 func PreparePKI(root string) error {

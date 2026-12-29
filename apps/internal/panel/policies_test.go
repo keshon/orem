@@ -108,7 +108,7 @@ func TestRegisterNodeLinkPort(t *testing.T) {
 	}
 }
 
-func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
+func TestRejectRetiredImportKeepsCatalogBinding(t *testing.T) {
 	root := t.TempDir()
 	state := filepath.Join(root, ".state")
 	if err := os.Mkdir(state, 0700); err != nil {
@@ -152,21 +152,12 @@ func TestRegisterLegacyExitKeepsCatalogBinding(t *testing.T) {
 		p.registerNode(w, r)
 		return w
 	}
-	if w := register(17443, "http://127.0.0.1:13000"); w.Code != http.StatusConflict {
-		t.Fatalf("changed gateway port accepted: %d", w.Code)
-	}
-	if w := register(17442, "http://192.0.2.11:13000"); w.Code != http.StatusBadRequest || w.Header().Get("X-OREM-Field") != "web-upstream" {
-		t.Fatalf("invalid origin did not report a website field error: %d %s", w.Code, w.Body)
-	}
-	if w := register(17442, "http://127.0.0.1:13000"); w.Code != http.StatusCreated {
-		t.Fatalf("legacy migration failed: %d %s", w.Code, w.Body)
+	if w := register(17442, "http://127.0.0.1:13000"); w.Code != http.StatusBadRequest {
+		t.Fatalf("retired import accepted: %d", w.Code)
 	}
 	record, err := fleet.Load(exits.dir, id)
-	if err != nil || record.Node == nil || record.Node.GatewayName != "archive.example.com" || record.Node.WebUpstream != "http://127.0.0.1:13000" || !slices.Equal(record.Logins, logins) {
-		t.Fatal("legacy registration binding changed")
-	}
-	if w := register(17442, "http://127.0.0.1:13000"); w.Code != http.StatusCreated {
-		t.Fatalf("legacy migration retry failed: %d %s", w.Code, w.Body)
+	if err != nil || record.Node != nil || !slices.Equal(record.Logins, logins) {
+		t.Fatal("registration binding changed")
 	}
 	actual, err := os.ReadFile(filepath.Join(state, "routes.conf"))
 	if err != nil || string(actual) != catalog {

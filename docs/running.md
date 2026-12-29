@@ -280,8 +280,15 @@ For a master that also acts as an exit, both directories exist on the same host.
 Keep other websites in their own application directories. On dedicated relay
 and exit hosts, only the native node directory is required. The controller
 checkout path is operator-selected; existing deployments can keep their path.
-If relocating an adopted master, update its `legacyRoot` in both registration
-records and the native `state/exit/legacy-source` marker together. Recreate
+An adopted master uses the gateway name and public address saved in its
+registration. C never reads the old checkout to initialize gateway state.
+Leave the original registration and import marker intact for rollback to B.
+Keep the native exit's `state/exit/pki` and `state/exit/peers` in the backup.
+
+Both `ctl up` and `ctl validate` select build targets from the active Compose
+services. When the native agent owns authorization and enrollment, keep the
+override that excludes those services. The standalone Compose installation
+still uses them. If relocating the controller, recreate
 only the existing Compose services with their original project name so bind
 mounts follow the new checkout. Run the existing node installer against the
 retained registration to refresh the saved Traefik ingress location. Back up

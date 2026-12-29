@@ -42,7 +42,6 @@ function readNodeForm() {
     exitHost: exit ? $('#unified-exit-host').value.trim().toLowerCase() : '',
     ingress: exit ? $('#unified-exit-ingress').value : '',
     webUpstream: exit ? $('#unified-web-upstream').value.trim() : '',
-    legacyRoot: !$('#unified-master-fields').hidden ? $('#unified-legacy-root').value.trim() : '',
     users: exit ? [...$('#unified-exit-users').querySelectorAll('input:checked')].map(input => input.value) : [],
   }};
 }
@@ -127,8 +126,6 @@ function syncNodeCapabilities() {
   $('#unified-web-upstream').required = master;
   $('#unified-web-hint').textContent = (master ? 'Required for the existing controller. ' : 'Leave empty to show the default page. ') +
     'Use a separate HTTPS origin or a loopback HTTP address with a port. Never point it back to the public exit.';
-  $('#unified-master-fields').hidden = !master;
-  $('#unified-master-fields').querySelectorAll('input').forEach(input => { input.disabled = !master; input.required = master; });
 }
 let nodeFieldIssue;
 function clearNodeFieldIssue() {
@@ -183,7 +180,6 @@ function validateNodeForm(id, payload, relay, exit, checkUsers = true) {
       return ['web-upstream', 'Use HTTPS or HTTP on 127.0.0.1 or [::1] with a port from 1024 to 65535.'];
     }
   }
-  if ($('#unified-legacy-root').required && !payload.legacyRoot.startsWith('/')) return ['legacy-root', 'Enter the absolute path to the existing controller checkout.'];
   if (checkUsers && !payload.users.length) return ['exit-users', 'Select at least one user.'];
 }
 function openUnifiedNode() {

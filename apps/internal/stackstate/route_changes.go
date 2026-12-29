@@ -85,9 +85,9 @@ func (c Catalog) Change(accounts []Account, action string, args []string) (strin
 			fields := strings.Fields(line)
 			return len(fields) >= 2 && fields[0] == "#" && fields[1] == "disabled-protocols"
 		})
-		value := "vless,trojan"
+		value := "none"
 		if !disabled.Enabled(Hysteria2) {
-			value += ",hysteria2"
+			value = "hysteria2"
 		}
 		return c.candidate(append(lines, "# disabled-protocols "+value))
 	}
@@ -348,6 +348,13 @@ func (c Catalog) reconnect(lines, args []string) (string, error) {
 }
 
 func (c Catalog) candidate(lines []string) (string, error) {
+	// Normalize existing reservations only on a validated catalog write.
+	for i, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) == 8 && fields[0] == "#" && fields[1] == "protocols" {
+			lines[i] = "# protocols " + fields[2] + " " + fields[5]
+		}
+	}
 	raw := strings.Join(lines, "\n")
 	if raw != "" {
 		raw += "\n"

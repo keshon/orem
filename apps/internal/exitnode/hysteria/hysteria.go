@@ -126,7 +126,7 @@ func (r *Routes) apply(ctx context.Context, address netip.Addr, policy nodepolic
 	binds := make(map[string]netip.Addr, len(policy.Engines))
 	for _, plan := range policy.Engines {
 		if (plan.Route != "direct" && !enrollment.ValidRoute(plan.Route)) || binds[plan.Route].IsValid() || !plan.Enabled() ||
-			plan.HysteriaPort < 1024 || plan.RealityPort != 0 || plan.TrojanPort != 0 {
+			plan.HysteriaPort < 1024 {
 			return nil, errors.New("invalid route engine plan")
 		}
 		bind := address

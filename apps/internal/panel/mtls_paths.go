@@ -177,7 +177,7 @@ func (p *policyService) tcpNeighbors(id string) ([]netip.Addr, error) {
 	if err != nil {
 		return nil, err
 	}
-	adopted := record.Node != nil && record.Node.LegacyRoot != ""
+	adopted := record.Node != nil && record.Node.GatewayName != ""
 	for _, route := range catalog.Relays {
 		if (route.ExitID == id || adopted && route.ExitID == "local") && len(route.Hops) > 0 {
 			peers = append(peers, route.Hops[len(route.Hops)-1].Addr())

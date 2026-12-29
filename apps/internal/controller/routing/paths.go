@@ -27,13 +27,11 @@ func LoadPaths(dir string) (map[string]HysteriaPath, error) {
 	if err != nil {
 		return nil, err
 	}
-	for route, path := range paths {
+	for _, path := range paths {
 		// Old reservations contain two TCP forwards alongside each UDP hop.
 		for id, plans := range path.Forwards {
 			path.Forwards[id] = slices.DeleteFunc(plans, func(plan nodepolicy.Forward) bool { return !plan.UDP })
 		}
-		path.Engine.RealityPort, path.Engine.TrojanPort = 0, 0
-		paths[route] = path
 	}
 	return paths, nil
 }

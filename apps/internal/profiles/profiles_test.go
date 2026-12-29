@@ -130,8 +130,8 @@ func TestTransitionProtocolMetadataSurvivesRollback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(next, record) || !strings.Contains(next, "# disabled-protocols vless,trojan") {
-			t.Fatal("lost rollback metadata")
+		if !strings.Contains(next, "# protocols via 29445\n") || !strings.Contains(next, "# disabled-protocols "+disabled+"\n") {
+			t.Fatal("catalog was not normalized")
 		}
 		catalog, err = catalog.ParseCandidate(next)
 		if err != nil {

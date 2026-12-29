@@ -112,6 +112,9 @@ func (m *Managed) start(ctx context.Context, address netip.Addr) error {
 			return err
 		}
 	}
+	if err := r.CheckIdentity(); err != nil {
+		return err
+	}
 	dir := filepath.Join(r.StateDir, "exit")
 	pki := filepath.Join(dir, "pki")
 	peers := filepath.Join(dir, "peers")

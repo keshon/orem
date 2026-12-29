@@ -53,11 +53,12 @@ type Node struct {
 	ExitTLSDir        string     `json:"exitTLSDir,omitempty"`
 	Ingress           string     `json:"ingress,omitempty"`
 	WebUpstream       string     `json:"webUpstream,omitempty"`
-	LegacyRoot        string     `json:"legacyRoot,omitempty"`
-	GatewayName       string     `json:"gatewayName,omitempty"`
-	GatewayPort       uint16     `json:"gatewayPort,omitempty"`
-	FirstPort         uint16     `json:"firstPort,omitempty"`
-	LastPort          uint16     `json:"lastPort,omitempty"`
+	// Preserve the original value for B rollbacks. Never resolve this path.
+	RollbackRoot string `json:"legacyRoot,omitempty"`
+	GatewayName  string `json:"gatewayName,omitempty"`
+	GatewayPort  uint16 `json:"gatewayPort,omitempty"`
+	FirstPort    uint16 `json:"firstPort,omitempty"`
+	LastPort     uint16 `json:"lastPort,omitempty"`
 }
 
 func (r Record) ListenerAt(port uint16) (*nodepolicy.RelayListenerPlan, string) {

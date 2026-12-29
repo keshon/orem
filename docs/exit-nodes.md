@@ -116,45 +116,36 @@ all three existing Compose services together, retaining state and rolling back
 all three on failure. Its native master agent is upgraded separately through
 Setup or the node upgrade command.
 
-### Transition from four protocols
+### Release B to C
 
-Older exit installers require `orem-xray` in the candidate image. Upgrade
-the controller and all agents to the transition release (`f9f91d3`) while it still ships
-that file. In Setup disable REALITY and Trojan, resolve any empty subscription
-warnings, and wait for every node to acknowledge its policy. Test Naive and
-Hysteria routes and refresh a client subscription before proceeding.
+Start with a working two-protocol release B on the controller and every
+agent. Older installations must complete the migration documented in
+[release B](https://github.com/keshon/orem/blob/887396925d6da19003982dd50d12d37a71638235/docs/exit-nodes.md#transition-from-four-protocols)
+first. C no longer imports an exit from a Compose directory.
 
-The transition agent recognizes the `naive-hysteria-v1` capability of this
-two-protocol release. It refuses that release while the active signed policy
-still contains Xray listeners or extra TCP forwards. Keep the transition image
-and controller backup for recovery. This step leaves stored route metadata
-and client credentials intact.
+1. Save a consistent [controller backup](running.md#updates-backups-and-recovery)
+   and the complete node directories, including any external state or TLS
+   directories. Record the running B image digests and versions. Keep the
+   original Compose override and previous node releases.
+2. Update the controller. Check existing registrations, route IDs, grants
+   and a subscription using its original URL. Do not register nodes again.
+3. Upgrade one remote exit first, then the remaining exits and relays.
+   Upgrade the native master last. Check the applied policy, the website,
+   the panel, and both Naive and Hysteria 2 through a relay.
+4. If activation fails, check automatic rollback before retrying. To undo
+   an otherwise healthy rollout, select the recorded B node releases while
+   the C controller is available, then restore the B controller using its
+   recovery bundle. Avoid editing routes or accounts until verification
+   finishes. Restoring a backup discards changes made since that backup.
 
-Back up the controller state and node directories together before upgrading.
-Update the controller, then exits and relays. Check the subscription links
-and test both protocols before changing routes. To revert during this window,
-restore the transition agents and controller from the matching release and
-backups. Keep both retired protocols disabled. New or replaced routes in B
-use single-port metadata that A cannot parse. After route edits, reverting to
-the pre-upgrade backup also loses those edits.
+C reads B registrations in place. The pinned gateway uses its native issuer,
+keys and peers. Restore missing state from backup before retrying. The next
+catalog write reduces old multi-port records to the existing Hysteria port.
+B can read this format. Releases before B are outside the rollback window.
 
-For an older release that does not recognize `upgrade`, bootstrap once as
-root with the tested image, using its published digest:
+### Node activation and recovery
 
-```sh
-version=<full-commit-sha>
-digest=sha256:<published-node-image-digest>
-id=<existing-node-id>
-image="ghcr.io/keshon/orem-node@$digest"
-scratch=$(mktemp -d)
-trap 'rm -f -- "$scratch/node"; rmdir -- "$scratch"' EXIT
-docker pull "$image"
-docker run --rm --network none --entrypoint cat "$image" /usr/local/bin/route-relay > "$scratch/node"
-chmod 700 "$scratch/node"
-"$scratch/node" upgrade "$version" -node "$id" -digest "$digest"
-```
-
-The command retains the original registration, node token, route and
+The node updater retains the original registration, node token, route and
 subscription identities, WireGuard keys, policy state and TLS data. It stages
 the entire release before switching the service. If activation or finalization fails and a previous release exists, the installer
 switches back and restarts it. Both activation and rollback check signed
@@ -196,7 +187,7 @@ recognized automatically. Use a valid HTTPS registry certificate.
 
 New native registrations pin the configured repository. Existing registrations
 without `upgradeRepository` continue using the default GHCR repository. First
-upgrade older agents through GHCR using the bootstrap command above. Once all
+complete the [B migration](#release-b-to-c) through GHCR. Once all
 selected nodes support configurable registries, back up each private
 `registration.json`, set `upgradeRepository` to the new repository and restart
 its `orem-node-<id>` service. Preserve the other registration fields and state.

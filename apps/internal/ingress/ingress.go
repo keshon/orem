@@ -188,7 +188,7 @@ func (c Config) routeConfig(reg registration.Config) (string, string, error) {
 	ruleHTTP := "Host(`" + reg.ExitHost + "`)"
 	ruleTLS := "HostSNI(`" + reg.ExitHost + "`)"
 	priority := ""
-	if reg.LegacyRoot != "" {
+	if reg.GatewayName != "" {
 		priority = "  priority = 10000\n"
 	}
 	config := fmt.Sprintf(`

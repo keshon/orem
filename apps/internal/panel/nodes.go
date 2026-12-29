@@ -5,16 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/keshon/orem/apps/internal/controller"
 	"github.com/keshon/orem/apps/internal/controller/fleet"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/registration"
@@ -35,8 +32,6 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		TLSDir      string     `json:"tlsDir"`
 		Ingress     string     `json:"ingress"`
 		WebUpstream string     `json:"webUpstream"`
-		LegacyRoot  string     `json:"legacyRoot"`
-		GatewayName string     `json:"gatewayName"`
 		Users       []string   `json:"users"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
@@ -67,22 +62,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Validate all installer settings before issuing the one-time registration response.
-	reg := registration.Config{ID: id, PolicyURL: "https://" + p.policies.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, LegacyRoot: input.LegacyRoot, GatewayName: input.GatewayName}
-	if input.LegacyRoot != "" {
-		if input.ExitHost == p.policies.publicHost {
-			_, port, err := net.SplitHostPort(p.enrollment.Gateway)
-			if err != nil || port != strconv.Itoa(int(input.GatewayPort)) || p.enrollment.GatewayName == "" {
-				http.Error(w, "Master migration must retain the existing relay gateway port and certificate name.", http.StatusConflict)
-				return
-			}
-			input.GatewayName = p.enrollment.GatewayName
-		} else if input.GatewayName != input.ExitHost {
-			http.Error(w, "Remote exit migration must retain the existing gateway certificate name.", http.StatusConflict)
-			return
-		}
-		reg.GatewayName = input.GatewayName
-		reg.PublicGateway = input.Address
-	}
+	reg := registration.Config{ID: id, PolicyURL: "https://" + p.policies.publicHost + "/exit-policy/" + id, Token: strings.Repeat("a", 64), PublicKey: strings.Repeat("b", 64), FirstPort: input.FirstPort, LastPort: input.LastPort, GatewayPort: input.GatewayPort, StateDir: input.StateDir, ExitHost: input.ExitHost, TLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream}
 	if err = reg.ValidateWebUpstream(); err != nil {
 		fieldError("web-upstream", err.Error())
 		return
@@ -97,7 +77,7 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 	}
 	p.policies.mu.Lock()
 	defer p.policies.mu.Unlock()
-	record := fleet.Record{Node: &fleet.Node{Address: input.Address, LinkPort: input.LinkPort, GatewayPort: input.GatewayPort, ExitHost: input.ExitHost, ExitStateDir: input.StateDir, ExitTLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, LegacyRoot: input.LegacyRoot, GatewayName: input.GatewayName, FirstPort: input.FirstPort, LastPort: input.LastPort}}
+	record := fleet.Record{Node: &fleet.Node{Address: input.Address, LinkPort: input.LinkPort, GatewayPort: input.GatewayPort, ExitHost: input.ExitHost, ExitStateDir: input.StateDir, ExitTLSDir: input.TLSDir, Ingress: input.Ingress, WebUpstream: input.WebUpstream, FirstPort: input.FirstPort, LastPort: input.LastPort}}
 	if input.FirstPort != 0 {
 		record.Relay = &nodepolicy.RelayConfig{Route: id, Address: input.Address.String()}
 	}
@@ -129,40 +109,9 @@ func (p *panel) registerNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	previous, err := fleet.Load(p.policies.dir, id)
-	if err == nil && input.LegacyRoot != "" && (previous.Node == nil || previous.Node.LegacyRoot != "") {
-		accounts, readErr := stackstate.LoadAccounts(p.policies.registry)
-		if readErr != nil {
-			http.Error(w, "Registry unavailable.", http.StatusServiceUnavailable)
-			return
-		}
-		var current []string
-		for _, account := range accounts {
-			if slices.Contains(previous.Logins, account.Login) {
-				current = append(current, account.Login)
-			}
-		}
-		if !slices.Equal(current, record.Logins) {
-			http.Error(w, "Legacy exit migration must retain its registered users.", http.StatusConflict)
-			return
-		}
-		// Keep historical membership IDs even when the account was deleted.
-		record.Logins = previous.Logins
-	}
-	if err == nil && previous.Node == nil && previous.Relay == nil && input.LegacyRoot != "" {
-		routes, readErr := controller.ReadExitRoutes(p.policies.registry)
-		if readErr != nil || routes[id].Host != input.ExitHost || previous.RelayPort != input.GatewayPort {
-			http.Error(w, "Legacy exit migration must retain its hostname and gateway port.", http.StatusConflict)
-			return
-		}
-		address, err := fleet.AllocateAddress(p.policies.dir, input.Address)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-		record.Node.PrivateAddress = address
-	} else if err == nil {
+	if err == nil {
 		node := previous.Node
-		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.ExitHost != input.ExitHost || node.ExitHost != "" && (node.ExitStateDir != input.StateDir || node.ExitTLSDir != input.TLSDir || node.Ingress != input.Ingress || node.WebUpstream != input.WebUpstream || node.LegacyRoot != input.LegacyRoot || node.GatewayName != input.GatewayName) || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
+		if node == nil || node.PublicKey != "" || node.Address != input.Address || node.LinkPort != input.LinkPort || node.GatewayPort != input.GatewayPort || node.ExitHost != input.ExitHost || node.ExitHost != "" && (node.ExitStateDir != input.StateDir || node.ExitTLSDir != input.TLSDir || node.Ingress != input.Ingress || node.WebUpstream != input.WebUpstream || node.GatewayName != "") || node.FirstPort != input.FirstPort || node.LastPort != input.LastPort || !slices.Equal(previous.Logins, record.Logins) {
 			w.Header().Set("X-OREM-Field", "id")
 			http.Error(w, "This node ID is already registered.", http.StatusConflict)
 			return

@@ -18,6 +18,7 @@ cat > "$work/bin/docker" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >> "$DOCKER_CALLS"
 case "$*" in
+    *'config --services') printf '%s\n' naive auth; case "$*" in *'--profile panel'*) echo panel ;; esac ;;
     'network inspect '*) [ "${MISSING_NETWORK:-false}" != true ] ;;
     *'caddy validate '*) [ "${FAIL_VALIDATION:-false}" != true ] ;;
 esac

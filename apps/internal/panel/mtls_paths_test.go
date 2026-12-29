@@ -19,7 +19,7 @@ import (
 func TestTCPNeighborsAdoptedMasterDoesNotUsePolicyHostname(t *testing.T) {
 	dir := t.TempDir()
 	p := &policyService{dir: dir, registry: filepath.Join(dir, "users"), publicHost: "controller.test"}
-	record := fleet.Record{Node: &fleet.Node{ExitHost: "exit.test", LegacyRoot: "/opt/orem/controller"}}
+	record := fleet.Record{Node: &fleet.Node{ExitHost: "exit.test", GatewayName: "gateway.test"}}
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	hops := []netip.AddrPort{netip.MustParseAddrPort("192.0.2.10:31000"), netip.MustParseAddrPort("192.0.2.20:31000")}
-	path := routing.HysteriaPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", RealityPort: 30000, TrojanPort: 30001, HysteriaPort: 30000}, Public: stackstate.HysteriaConfig{HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
+	path := routing.HysteriaPath{Route: "path", Exit: "exit", Nodes: ids, Hops: hops, Engine: nodepolicy.Engine{Route: "path", CredentialRoute: "stable", HysteriaPort: 30000}, Public: stackstate.HysteriaConfig{HysteriaPort: 31001}, Forwards: make(map[string][]nodepolicy.Forward)}
 	for i, id := range ids[:2] {
 		bind := netip.MustParseAddr(private[i])
 		if i == 0 {
@@ -110,7 +110,7 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 		t.Fatal(err)
 	}
 	got := paths["path"]
-	if got.Public != path.Public || got.Engine.CredentialRoute != "stable" || got.Engine.HysteriaPort != 30000 || got.Engine.RealityPort != 0 || got.Engine.TrojanPort != 0 {
+	if got.Public != path.Public || got.Engine.CredentialRoute != "stable" || got.Engine.HysteriaPort != 30000 {
 		t.Fatal("migration changed client parameters, credentials or reserved ports")
 	}
 	entry := got.ActiveForwards("entry", stackstate.DisabledProtocols(0))
@@ -211,5 +211,34 @@ func TestStreamMigrationPreservesReservationsAndLimitsWireGuardToUDP(t *testing.
 	err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, "middle"), raw)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFleetWriteRetainsRollbackIdentity(t *testing.T) {
+	dir := t.TempDir()
+	path := fleet.RecordPath(dir, "master")
+	raw := `{"node":{"legacyRoot":"/old/stack","gatewayName":"gateway.test","publicKey":"pinned"},"Logins":["member"],"TokenHash":"same"}`
+	if err := nodepolicy.WritePrivate(path, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	r, err := fleet.Load(dir, "master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Applied++
+	if err = fleet.Save(dir, "master", r); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var previous struct {
+		Node      struct{ LegacyRoot, GatewayName, PublicKey string }
+		Logins    []string
+		TokenHash string
+	}
+	if err = json.Unmarshal(saved, &previous); err != nil || previous.Node.LegacyRoot != "/old/stack" || previous.Node.GatewayName != "gateway.test" || previous.Node.PublicKey != "pinned" || previous.TokenHash != "same" || !slices.Equal(previous.Logins, []string{"member"}) {
+		t.Fatal("B cannot recover its fleet identity", err)
 	}
 }

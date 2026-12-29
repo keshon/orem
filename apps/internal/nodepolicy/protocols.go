@@ -26,10 +26,7 @@ type Engine struct {
 	Bind  netip.Addr `json:"bind,omitempty"`
 
 	CredentialRoute string `json:"credentialRoute,omitempty"`
-	// Decode retired listeners to reject an incompatible active policy.
-	RealityPort  uint16 `json:"realityPort,omitempty"`
-	TrojanPort   uint16 `json:"trojanPort,omitempty"`
-	HysteriaPort uint16 `json:"hysteriaPort"`
+	HysteriaPort    uint16 `json:"hysteriaPort"`
 }
 
 // Enabled reports whether this plan owns any protocol listeners.
