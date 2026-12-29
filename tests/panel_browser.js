@@ -11,14 +11,66 @@
     throw new Error(label);
   }
 
+  async function checkRegistration() {
+    const dialog = find('#unified-node-dialog');
+    const next = find('#unified-node-next');
+    const close = find('#unified-node-close');
+    const form = find('#unified-node-form');
+    let calls = 0, finish;
+    api.registerNode = () => {
+      calls++;
+      return new Promise((resolve, reject) => { finish = {resolve, reject}; });
+    };
+    find('#add-node').click();
+    await waitFor('Add node', () => dialog.open);
+    const role = find('#unified-node-role');
+    role.value = 'relay';
+    role.dispatchEvent(new Event('change'));
+    find('#unified-node-id').value = 'relay-test';
+    find('#unified-node-address').value = '192.0.2.99';
+    next.click();
+    next.click();
+    form.requestSubmit();
+    close.click();
+    dialog.querySelector('[data-dialog-close]').click();
+    const cancelled = !dialog.dispatchEvent(new Event('cancel', {cancelable: true}));
+    if (calls !== 1 || !dialog.open || !cancelled || !next.disabled || !close.disabled ||
+        !find('#unified-node-back').disabled || !find('#unified-node-register').disabled) {
+      throw new Error('Pending registration guard, calls=' + calls);
+    }
+    finish.reject(new Error('Retry registration'));
+    await waitFor('Registration unlocked', () => !next.disabled && !close.disabled);
+    next.click();
+    if (calls !== 2) throw new Error('Registration retry');
+    finish.resolve({command: 'sample-command'});
+    await waitFor('Install command', () => find('#unified-node-command').textContent === 'sample-command');
+    close.click();
+    if (dialog.open || find('#add-managed-relay') || find('#managed-relay-fields')) {
+      throw new Error('Unexpected standalone registration UI');
+    }
+
+    const route = configuredRoutes(setupConfig).find(item => item.hops.length);
+    openRelayRegistration(route.hops[0]);
+    if (!find('#relay-node-dialog').open || find('#relay-node-id').value !== route.id + '-entry') {
+      throw new Error('Existing route registration');
+    }
+    find('#relay-node-upstream').value = 'exit.example.test:17442';
+    api.registerRelay = async (id, routeID, upstream) => {
+      if (routeID !== route.id || upstream !== 'exit.example.test:17442') throw new Error('Wrong route');
+      return {id, token: 'sample-token', publicKey: 'sample-key', policyURL: 'https://example.test'};
+    };
+    find('#relay-node-register').click();
+    await waitFor('Route settings', () => find('#relay-node-settings').textContent.includes('NODE_POLICY_TOKEN=sample-token'));
+    find('#relay-node-close').click();
+  }
+
   window.addEventListener('load', async () => {
     if (location.search.includes('setup')) {
       await waitFor('Setup', () => !find('#topology').hidden && find('#add-node'));
-      for (const [trigger, dialog] of [['#add-node', '#unified-node-dialog'], ['#manage-upgrades', '#upgrade-dialog']]) {
-        find(trigger).click();
-        await waitFor(dialog, () => find(dialog).open);
-        find(dialog).close();
-      }
+      await checkRegistration();
+      find('#manage-upgrades').click();
+      await waitFor('Updates', () => find('#upgrade-dialog').open);
+      find('#upgrade-dialog').close();
       find('#compose-route').click();
       await waitFor('Route draft', () => find('#topology[data-drafting]'));
     } else {

@@ -21,7 +21,6 @@ function applySetup(config) {
   registeredExits = config.nodes.flatMap(node => node.role === 'exit' && node.policy ? [node.policy] : []);
   availableExits = config.nodes.filter(node => node.role === 'exit' && node.policy && !node.address && !node.masterCandidate).map(node => node.policy);
   $('#add-exit').hidden = !config.nodeRegistration;
-  $('#add-managed-relay').hidden = !config.nodeRegistration || !config.enrollment;
   $('#add-exit').disabled = Boolean(config.nodeStatusUnavailable);
   $('#refresh-exits').hidden = !config.nodeRegistration;
   $('#add-exit-route').hidden = availableExits.length === 0;

@@ -70,7 +70,6 @@ const api = {
   registerNode: (id, data) => request('setup/nodes/' + encodeURIComponent(id), data),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   registerRelay: (id, route, upstream) => request('setup/relays/' + encodeURIComponent(id), { route, upstream }),
-  registerManagedRelay: (id, address) => request('setup/relays/' + encodeURIComponent(id), { address }),
   setRelayUpstream: (id, expected, upstream) => request('setup/relays/' + encodeURIComponent(id) + '/upstream', { expected, upstream }),
   saveRoute: draft => request('setup/routes', draft),
   managedListener: (node, action, draft) => {

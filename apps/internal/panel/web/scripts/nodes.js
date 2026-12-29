@@ -50,7 +50,16 @@ function nodeFormIssue(issue) {
   if (issue[0] !== 'exit-users') showNodeStep(0);
   showNodeFieldIssue($('#unified-' + (['id', 'address'].includes(issue[0]) ? 'node-' : '') + issue[0]), issue[1]);
 }
+function setRegistrationPending(pending) {
+  nodeRegistrationSession.pending = pending;
+  for (const button of unifiedNodeDialog.querySelectorAll('.modal-foot button, [data-dialog-close]')) {
+    button.disabled = pending;
+  }
+  $('#unified-node-fields').inert = pending;
+  $('#unified-node-access').inert = pending;
+}
 function advanceNodeStep() {
+  if (nodeRegistrationSession?.pending) return;
   if (nodeRegistrationSession?.id) { showNodeStep(3); void refreshNodes().then(renderNodeConnection); return; }
   const {id, payload, relay, exit} = readNodeForm();
   const issue = validateNodeForm(id, payload, relay, exit, false);
@@ -179,6 +188,7 @@ function validateNodeForm(id, payload, relay, exit, checkUsers = true) {
 }
 function openUnifiedNode() {
   nodeRegistrationSession = {step: 0};
+  setRegistrationPending(false);
   clearNodeFieldIssue();
   $('#unified-node-form').reset();
   $('#unified-node-network').open = false;
@@ -219,17 +229,17 @@ $('#unified-node-fields').addEventListener('input', event => {
 $('#unified-exit-host').addEventListener('input', syncNodeCapabilities);
 $('#unified-node-close').addEventListener('click', () => unifiedNodeDialog.close());
 unifiedNodeDialog.addEventListener('close', () => { $('#unified-node-command').textContent = ''; });
-unifiedNodeDialog.addEventListener('cancel', event => { if ($('#unified-node-register').disabled) event.preventDefault(); });
+unifiedNodeDialog.addEventListener('cancel', event => { if (nodeRegistrationSession?.pending) event.preventDefault(); });
 $('#unified-node-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#unified-node-command').textContent); $('#unified-node-copy-status').textContent = 'Copied.'; }
   catch { $('#unified-node-copy-status').textContent = 'Select and copy the command.'; }
 });
 $('#unified-node-form').addEventListener('submit', async event => {
   event.preventDefault();
-  if (nodeRegistrationSession?.id) return;
+  const session = nodeRegistrationSession;
+  if (!session || session.pending || session.id) return;
   const {id, payload, relay, exit} = readNodeForm();
   if (nodeRegistrationSession.step === 0 && exit) { advanceNodeStep(); return; }
-  const button = $('#unified-node-register');
   const error = $('#unified-node-error');
   error.textContent = '';
   clearNodeFieldIssue();
@@ -238,8 +248,7 @@ $('#unified-node-form').addEventListener('submit', async event => {
     nodeFormIssue(issue);
     return;
   }
-  button.disabled = true;
-  const session = nodeRegistrationSession;
+  setRegistrationPending(true);
   try {
     const result = await api.registerNode(id, payload);
     if (!unifiedNodeDialog.open || nodeRegistrationSession !== session) return;
@@ -251,12 +260,13 @@ $('#unified-node-form').addEventListener('submit', async event => {
     showNodeStep(2);
     void refreshNodes();
   } catch (failure) {
+    if (!unifiedNodeDialog.open || nodeRegistrationSession !== session) return;
     const field = ['id', 'address'].includes(failure.field) ? 'node-' + failure.field : failure.field;
     const input = field && document.getElementById('unified-' + field);
     if (input) { showNodeStep(field === 'exit-users' ? 1 : 0); showNodeFieldIssue(input, failure.message); }
     else error.textContent = failure.message;
   }
-  finally { button.disabled = false; }
+  finally { if (nodeRegistrationSession === session) setRegistrationPending(false); }
 });
 $('#add-exit').addEventListener('click', () => {
   addNodeDialog.close();
@@ -438,20 +448,14 @@ const relayNodeDialog = $('#relay-node-dialog');
 let registeringRoute;
 let relayDialogRevision = 0;
 
-function openRelayRegistration(address, standalone = false) {
-  const route = standalone ? null : configuredRoutes(setupConfig).find(candidate => candidate.hops[0] === address);
-  if (!standalone && !route) return;
-  registeringRoute = route?.id;
+function openRelayRegistration(address) {
+  const route = configuredRoutes(setupConfig).find(candidate => candidate.hops[0] === address);
+  if (!route) return;
+  registeringRoute = route.id;
   relayDialogRevision++;
-  $('#relay-node-route').textContent = standalone ? 'Choose the address and free TCP ports for this server.' : route.label + ' at ' + address;
-  $('#relay-node-id').value = route ? route.id + '-entry' : '';
-  const upstream = $('#relay-node-upstream');
-  upstream.value = route?.hops[1] ?? '';
-  upstream.disabled = standalone;
-  upstream.closest('label').hidden = standalone;
-  $('#managed-relay-fields').hidden = !standalone;
-  $('#managed-relay-address').required = standalone;
-  $('#managed-relay-address').value = '';
+  $('#relay-node-route').textContent = route.label + ' at ' + address;
+  $('#relay-node-id').value = route.id + '-entry';
+  $('#relay-node-upstream').value = route.hops[1] ?? '';
   $('#relay-node-fields').hidden = false;
   $('#relay-node-install').hidden = true;
   $('#relay-node-register').hidden = false;
@@ -459,12 +463,6 @@ function openRelayRegistration(address, standalone = false) {
   $('#relay-node-error').textContent = '';
   relayNodeDialog.showModal();
 }
-
-$('#add-managed-relay').addEventListener('click', () => {
-  if (!setupConfig?.enrollment) return;
-  addNodeDialog.close();
-  openRelayRegistration('', true);
-});
 
 $('#relay-node-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -475,25 +473,9 @@ $('#relay-node-form').addEventListener('submit', async event => {
   button.disabled = true;
   try {
     const id = $('#relay-node-id').value.trim();
-    const standalone = !registeringRoute;
-    const first = Number($('#managed-relay-first-port').value);
-    const last = Number($('#managed-relay-last-port').value);
-    if (standalone && (!Number.isInteger(first) || !Number.isInteger(last) ||
-        first < 1024 || last > 65535 || last < first || last - first >= 32)) {
-      error.textContent = 'Choose a range of up to 32 TCP ports between 1024 and 65535.';
-      return;
-    }
-    const node = standalone
-      ? await api.registerManagedRelay(id, $('#managed-relay-address').value.trim())
-      : await api.registerRelay(id, registeringRoute, $('#relay-node-upstream').value.trim());
+    const node = await api.registerRelay(id, registeringRoute, $('#relay-node-upstream').value.trim());
     if (generation !== relayDialogRevision || !relayNodeDialog.open) return;
-    $('#relay-node-install-help').textContent = standalone
-      ? 'Run the command as root on the relay server. The token is shown once.'
-      : 'Save the public key in the entry’s key volume and pass these settings to its container. The token is shown once.';
-    $('#relay-node-copy').textContent = standalone ? 'Copy install command' : 'Copy settings';
-    $('#relay-node-settings').textContent = standalone
-      ? managedRelayCommand(node, setupConfig.enrollment, first, last)
-      : [
+    $('#relay-node-settings').textContent = [
       `NODE_POLICY_ID=${node.id}`,
       `NODE_POLICY_URL=${node.policyURL}`,
       `NODE_POLICY_TOKEN=${node.token}`,
@@ -502,7 +484,7 @@ $('#relay-node-form').addEventListener('submit', async event => {
       '',
       'node-policy.key',
       node.publicKey,
-      ].join('\n');
+    ].join('\n');
     $('#relay-node-fields').hidden = true;
     $('#relay-node-install').hidden = false;
     button.hidden = true;

@@ -15,15 +15,15 @@
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/grouped-dropdown.css">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/dialogs.css?v=appearance-path-group">
 <link rel="stylesheet" href="../../apps/internal/panel/web/styles/topology.css?v=aligned-node-ports">
-<script src="../../apps/internal/panel/web/scripts/relay-command.js" defer></script>
+<script src="../../apps/internal/panel/web/scripts/relay-command.js?v=registration" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology-camera.js?v=border-centred-curves" defer></script>
 <script src="../../apps/internal/panel/web/scripts/topology.js?v=visible-node-actions" defer></script>
 <script src="../../apps/internal/panel/web/scripts/qrcode.js" defer></script>
 <script src="../../apps/internal/panel/web/scripts/grouped-dropdown.js" defer></script>
-<script src="../../apps/internal/panel/web/scripts/api.js?v=session-expiry" defer></script>
+<script src="../../apps/internal/panel/web/scripts/api.js?v=registration" defer></script>
 <script src="../../apps/internal/panel/web/scripts/panel.js?v=features" defer></script>
-<script src="../../apps/internal/panel/web/scripts/setup.js?v=features" defer></script>
-<script src="../../apps/internal/panel/web/scripts/nodes.js?v=features" defer></script>
+<script src="../../apps/internal/panel/web/scripts/setup.js?v=registration" defer></script>
+<script src="../../apps/internal/panel/web/scripts/nodes.js?v=registration" defer></script>
 <script src="../../apps/internal/panel/web/scripts/reconnect.js?v=features" defer></script>
 <script src="../../apps/internal/panel/web/scripts/routes.js?v=features" defer></script>
 <script src="../../apps/internal/panel/web/scripts/users.js?v=features" defer></script>
@@ -302,9 +302,6 @@
 <dialog aria-labelledby="add-node-title" class="modal-dialog dialog-shell" id="add-node-dialog"><form class="modal-layout" method="dialog"><header class="modal-head"><div class="modal-heading"><div><h2 id="add-node-title">Add node</h2><p>Choose the type of connection to add.</p></div><button aria-label="Close" class="icon-btn" data-dialog-close="" type="button"></button></div></header><div class="modal-body bm-scroll">
 
 <div class="node-choices">
-<button class="btn profile-option" id="add-managed-relay" type="button">
-<span><strong>Managed relay</strong><small>Install one agent for multiple routes.</small></span>
-</button>
 <button class="btn profile-option" data-route-action="add" type="button">
 <span><strong>Relay for a new route</strong><small>Connect a relay to an exit.</small></span>
 </button>
@@ -363,15 +360,10 @@
 <div class="route-form-fields" id="relay-node-fields">
 <label class="modal-field">Node ID<input autocomplete="off" id="relay-node-id" maxlength="63" pattern="[a-z][a-z0-9-]*" required=""/></label>
 <label class="modal-field">Current upstream<input autocomplete="off" id="relay-node-upstream" placeholder="exit.example.com:17442" required=""/></label>
-<div class="route-form-fields" hidden="" id="managed-relay-fields">
-<label class="modal-field">Public IPv4 address<input autocomplete="off" id="managed-relay-address" placeholder="192.0.2.10"/></label>
-<label class="modal-field">First TCP port<input id="managed-relay-first-port" max="65535" min="1024" type="number" value="29443"/></label>
-<label class="modal-field">Last TCP port<input id="managed-relay-last-port" max="65535" min="1024" type="number" value="29450"/></label>
-</div>
 </div>
 <div class="route-review" hidden="" id="relay-node-install">
 <section>
-<p id="relay-node-install-help">The token is shown once.</p>
+<p>Save the public key in the entry’s key volume and pass these settings to its container. The token is shown once.</p>
 <pre id="relay-node-settings" tabindex="0"></pre>
 <button class="btn" id="relay-node-copy" type="button">Copy settings</button>
 </section>
