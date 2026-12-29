@@ -40,12 +40,12 @@ func (p *panel) adoptMaster(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "Register the native agent with the master hostname and wait for its policy.", http.StatusConflict)
 		return
 	}
-	path, err := p.policies.reserveProtocols(routing.HysteriaReservation{ID: "direct", Nodes: []string{id}}, true)
+	path, err := p.policies.reserveHysteria(routing.HysteriaReservation{ID: "direct", Nodes: []string{id}}, true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	err = p.policies.waitProtocols(ctx, path)
+	err = p.policies.waitHysteria(ctx, path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

@@ -130,7 +130,7 @@ func releaseAssets(ctx context.Context, binary string, active nodepolicy.Snapsho
 		return nil, errors.New("release is incompatible with the active mTLS policy; the running release was left unchanged")
 	}
 
-	assets := slices.Clone(exitAssets)
+	assets := registration.ExitAssets()
 	if slices.Contains(features, "naive-hysteria-v1") {
 		for _, engine := range active.Engines {
 			if engine.RealityPort != 0 || engine.TrojanPort != 0 {

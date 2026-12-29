@@ -31,16 +31,16 @@ type Config struct {
 type Routes struct {
 	Config Config
 	mu     sync.Mutex // guards engines and their counters during sampling and reconciliation
-	active map[string]*routeEngine
+	active map[string]*server
 }
 
-type routeEngine struct {
+type server struct {
 	config           Config
 	dir              string
 	plan             nodepolicy.Engine
 	address          netip.Addr
 	hysteria         *authenticator
-	hysteriaProcess  *engineProcess
+	process          *process
 	auth             *http.Server
 	authAddress      string
 	authDone         chan struct{}
@@ -50,23 +50,23 @@ type routeEngine struct {
 	hysteriaCounters counters
 }
 
-type engineProcess struct {
+type process struct {
 	command *exec.Cmd
 	done    chan struct{}
 }
 
-func startProcess(ctx context.Context, binary string, args ...string) (*engineProcess, error) {
+func startProcess(ctx context.Context, binary string, args ...string) (*process, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	p := &engineProcess{command: cmd, done: make(chan struct{})}
+	p := &process{command: cmd, done: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(p.done) }()
 	return p, nil
 }
 
-func (p *engineProcess) alive() bool {
+func (p *process) alive() bool {
 	if p == nil {
 		return false
 	}
@@ -78,7 +78,7 @@ func (p *engineProcess) alive() bool {
 	}
 }
 
-func (p *engineProcess) close() {
+func (p *process) close() {
 	if p == nil {
 		return
 	}
@@ -121,7 +121,7 @@ func (r *Routes) Reconcile(ctx context.Context, address netip.Addr, policy nodep
 
 func (r *Routes) apply(ctx context.Context, address netip.Addr, policy nodepolicy.Snapshot) ([]string, error) {
 	if r.active == nil {
-		r.active = make(map[string]*routeEngine)
+		r.active = make(map[string]*server)
 	}
 	binds := make(map[string]netip.Addr, len(policy.Engines))
 	for _, plan := range policy.Engines {
@@ -188,9 +188,9 @@ func (r *Routes) retire(policy nodepolicy.Snapshot) {
 	}
 }
 
-func (r *routeEngine) close() {
-	r.hysteriaProcess.close()
-	r.hysteriaProcess = nil
+func (r *server) close() {
+	r.process.close()
+	r.process = nil
 	if r.auth != nil {
 		_ = r.auth.Close()
 		<-r.authDone
@@ -200,7 +200,7 @@ func (r *routeEngine) close() {
 	r.hysteria = nil
 }
 
-func (r *routeEngine) apply(ctx context.Context, registry string) error {
+func (r *server) apply(ctx context.Context, registry string) error {
 	if r.lastRegistry == registry && registry != "" && !r.needsApply && !r.dirty {
 		return nil
 	}
@@ -236,12 +236,12 @@ func (r *routeEngine) apply(ctx context.Context, registry string) error {
 	return nil
 }
 
-func (r *Routes) start(ctx context.Context, address netip.Addr, plan nodepolicy.Engine) (*routeEngine, error) {
+func (r *Routes) start(ctx context.Context, address netip.Addr, plan nodepolicy.Engine) (*server, error) {
 	dir := filepath.Join(r.Config.State, "engines", plan.Route)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	engine := &routeEngine{config: r.Config, dir: dir, plan: plan, address: address}
+	engine := &server{config: r.Config, dir: dir, plan: plan, address: address}
 	success := false
 	defer func() {
 		if !success {
@@ -256,7 +256,7 @@ func (r *Routes) start(ctx context.Context, address netip.Addr, plan nodepolicy.
 	return engine, nil
 }
 
-func (r *routeEngine) recover(ctx context.Context) error {
+func (r *server) recover(ctx context.Context) error {
 	var failures error
 	if r.plan.HysteriaPort != 0 {
 		if r.hysteria == nil {
@@ -269,15 +269,15 @@ func (r *routeEngine) recover(ctx context.Context) error {
 		}
 		authErr := r.recoverAuth()
 		failures = errors.Join(failures, authErr)
-		if authErr == nil && !r.hysteriaProcess.alive() {
+		if authErr == nil && !r.process.alive() {
 			r.needsApply = true
-			failures = errors.Join(failures, r.startHysteria(ctx))
+			failures = errors.Join(failures, r.startServer(ctx))
 		}
 	}
 	return failures
 }
 
-func (r *routeEngine) recoverAuth() error {
+func (r *server) recoverAuth() error {
 	if r.auth != nil {
 		select {
 		case <-r.authDone:
@@ -304,7 +304,7 @@ func (r *routeEngine) recoverAuth() error {
 	return nil
 }
 
-func (r *routeEngine) startHysteria(ctx context.Context) error {
+func (r *server) startServer(ctx context.Context) error {
 	stats, err := freeAddress()
 	if err != nil {
 		return err
@@ -323,13 +323,13 @@ func (r *routeEngine) startHysteria(ctx context.Context) error {
 		process.close()
 		return err
 	}
-	r.hysteriaProcess = process
+	r.process = process
 	r.hysteria.ControlURL = "http://" + stats
 	r.hysteriaCounters = newCounters()
 	return nil
 }
 
-func waitProcess(ctx context.Context, process *engineProcess, endpoints ...string) error {
+func waitProcess(ctx context.Context, process *process, endpoints ...string) error {
 	wait, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	for _, endpoint := range endpoints {

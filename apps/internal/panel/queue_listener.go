@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -17,7 +16,7 @@ func (p *policyService) queueListener(ctx context.Context, node string, port uin
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	record, err := fleet.Load(p.dir, node)
-	if err != nil || p.protocolPortReserved(node, port, draft.ID) || record.Relay == nil || !p.online(node) || !advertisesPort(record.ListenerPorts, port) {
+	if err != nil || p.hysteriaPortReserved(node, port, draft.ID) || record.Relay == nil || !p.online(node) || !advertisesPort(record.ListenerPorts, port) {
 		return errors.New("the selected relay has not enabled this port")
 	}
 	if pending, listenerExit := record.ListenerAt(port); pending != nil {
@@ -34,11 +33,7 @@ func (p *policyService) queueListener(ctx context.Context, node string, port uin
 			}
 			pending.Identity.Token = token
 			pending.Identity.TokenExpires = time.Now().Add(enrollment.InvitationLifetime).Unix()
-			data, err := json.Marshal(record)
-			if err != nil {
-				return err
-			}
-			return nodepolicy.WritePrivate(fleet.RecordPath(p.dir, node), data)
+			return fleet.Save(p.dir, node, record)
 		}
 		return errors.New("this relay port is already in use")
 	}
@@ -70,11 +65,7 @@ func (p *policyService) queueListener(ctx context.Context, node string, port uin
 			Token: token, TokenExpires: time.Now().Add(enrollment.InvitationLifetime).Unix(), Gateway: gateway, ServerName: target.gatewayName(),
 		},
 	}, draft.ExitID)
-	data, err := json.Marshal(record)
-	if err != nil {
-		return errors.New("could not encode the relay listener")
-	}
-	if err := nodepolicy.WritePrivate(fleet.RecordPath(p.dir, node), data); err != nil {
+	if err := fleet.Save(p.dir, node, record); err != nil {
 		return errors.New("could not save the relay listener")
 	}
 	return nil
@@ -83,7 +74,7 @@ func (p *policyService) queueListener(ctx context.Context, node string, port uin
 func (p *policyService) queueTransit(ctx context.Context, node string, port uint16, draft listenerDraft, gateway, bind string) error {
 	p.mu.Lock()
 	record, err := fleet.Load(p.dir, node)
-	if err != nil || p.protocolPortReserved(node, port, draft.ID) || record.Relay == nil || record.Relay.Address == "" || !p.online(node) ||
+	if err != nil || p.hysteriaPortReserved(node, port, draft.ID) || record.Relay == nil || record.Relay.Address == "" || !p.online(node) ||
 		!advertisesPort(record.ListenerPorts, port) {
 		p.mu.Unlock()
 		return errors.New("the transit relay is not ready")
@@ -108,8 +99,7 @@ func (p *policyService) queueTransit(ctx context.Context, node string, port uint
 			Route: draft.ID, Port: port, ForwardTo: gateway, Bind: bind,
 			Identity: nodepolicy.RelayIdentityPlan{ID: hex.EncodeToString(generation[:])},
 		}, draft.ExitID)
-		data, err := json.Marshal(record)
-		if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, node), data) != nil {
+		if fleet.Save(p.dir, node, record) != nil {
 			p.mu.Unlock()
 			return errors.New("could not save the transit listener")
 		}

@@ -113,8 +113,7 @@ func (p *policyService) setRelayUpstream(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	record.Relay.Upstream = input.Upstream
-	data, err := json.Marshal(record)
-	if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), data) != nil {
+	if fleet.Save(p.dir, id, record) != nil {
 		http.Error(w, "Could not publish relay configuration.", http.StatusServiceUnavailable)
 		return
 	}
@@ -163,9 +162,5 @@ func (p *policyService) prepareRelay(ctx context.Context, route, gateway string,
 		Token: invitation.Token, Gateway: gateway, ServerName: target.host,
 	}
 	record.PreparationExpires = time.Now().Add(10 * time.Minute)
-	data, err := json.Marshal(record)
-	if err != nil {
-		return err
-	}
-	return nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), data)
+	return fleet.Save(p.dir, id, record)
 }

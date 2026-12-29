@@ -195,7 +195,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		for _, hop := range hops {
 			endpoints = append(endpoints, hop.Endpoint)
 		}
-		protocols, err = p.policies.reserveProtocols(routing.HysteriaReservation{ID: draft.ID, StableID: draft.Replace, Replaces: previous, Nodes: path, Hops: endpoints}, action == "prepare")
+		protocols, err = p.policies.reserveHysteria(routing.HysteriaReservation{ID: draft.ID, StableID: draft.Replace, Replaces: previous, Nodes: path, Hops: endpoints}, action == "prepare")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -258,7 +258,7 @@ func (p *panel) listenerNode(node string, endpoint netip.AddrPort, draft listene
 	p.policies.mu.Lock()
 	record, err := fleet.Load(p.policies.dir, node)
 	online := p.policies.online(node)
-	reserved := p.policies.protocolPortReserved(node, endpoint.Port(), draft.ID)
+	reserved := p.policies.hysteriaPortReserved(node, endpoint.Port(), draft.ID)
 	p.policies.mu.Unlock()
 	if err != nil || reserved || !online || record.Relay == nil || !advertisesPort(record.ListenerPorts, endpoint.Port()) {
 		return fleet.Record{}, errors.New("the selected relay has not enabled this port")
@@ -335,8 +335,7 @@ func (p *policyService) discardListener(node string, port uint16, draft listener
 		return errors.New("the prepared entry has changed")
 	}
 	record.ClearListener(port)
-	data, err := json.Marshal(record)
-	if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, node), data) != nil {
+	if fleet.Save(p.dir, node, record) != nil {
 		return errors.New("could not discard the prepared entry")
 	}
 	return nil
@@ -363,11 +362,7 @@ func (p *panel) releaseRouteListeners(ctx context.Context, node, route string) e
 		}
 	}
 	record.ClearListener(plan.Port)
-	data, err := json.Marshal(record)
-	if err != nil {
-		return err
-	}
-	return nodepolicy.WritePrivate(fleet.RecordPath(p.policies.dir, node), data)
+	return fleet.Save(p.policies.dir, node, record)
 }
 
 func (p *panel) discardRoute(w http.ResponseWriter, node string, port uint16, draft listenerDraft, hops []routing.Transit) {
@@ -430,7 +425,7 @@ func (p *panel) prepareRoute(ctx context.Context, w http.ResponseWriter, plan ro
 		return
 	}
 	if draft.AllProtocols {
-		if err := p.policies.waitProtocols(ctx, plan.protocols); err != nil {
+		if err := p.policies.waitHysteria(ctx, plan.protocols); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}

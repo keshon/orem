@@ -15,14 +15,14 @@ import (
 
 func TestProtocolSwitchesReleaseEngineSockets(t *testing.T) {
 	hysteria, udpPorts := startListenerFixture(t, "udp", 1)
-	engine := &routeEngine{
-		plan:            nodepolicy.Engine{Route: "test", HysteriaPort: udpPorts[0]},
-		hysteriaProcess: hysteria,
+	engine := &server{
+		plan:    nodepolicy.Engine{Route: "test", HysteriaPort: udpPorts[0]},
+		process: hysteria,
 	}
 	defer engine.close()
-	routes := Routes{active: map[string]*routeEngine{"test": engine}}
+	routes := Routes{active: map[string]*server{"test": engine}}
 	routes.Commit(nodepolicy.Snapshot{})
-	if hysteria.alive() || engine.hysteriaProcess != nil {
+	if hysteria.alive() || engine.process != nil {
 		t.Fatal("disabled Hysteria process is still running")
 	}
 	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), udpPorts[0])
@@ -76,7 +76,7 @@ func TestListenerFixture(t *testing.T) {
 	}
 }
 
-func startListenerFixture(t *testing.T, network string, count int) (*engineProcess, []uint16) {
+func startListenerFixture(t *testing.T, network string, count int) (*process, []uint16) {
 	t.Helper()
 	ready := filepath.Join(t.TempDir(), "ports.json")
 	binary, err := os.Executable()

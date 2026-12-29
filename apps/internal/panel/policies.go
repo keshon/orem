@@ -157,11 +157,7 @@ func (p *policyService) serve(w http.ResponseWriter, r *http.Request) {
 		protocolChanged = acknowledged || record.Protocols != protocols || record.ProtocolSwitches != switches || record.SupportsMTLS != mtls
 		record.SupportsMTLS = mtls
 		if protocolChanged {
-			raw, saveErr := json.Marshal(record)
-			if saveErr == nil {
-				saveErr = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw)
-			}
-			if saveErr != nil {
+			if saveErr := fleet.Save(p.dir, id, record); saveErr != nil {
 				http.Error(w, "Could not save transport capability.", http.StatusServiceUnavailable)
 				return
 			}
@@ -219,8 +215,7 @@ func (p *policyService) serve(w http.ResponseWriter, r *http.Request) {
 			record.Relay.Prepare = nil
 		}
 		if capabilitiesChanged || protocolChanged || plan != nil && record.Relay.Prepare == nil {
-			data, err := json.Marshal(record)
-			if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), data) != nil {
+			if fleet.Save(p.dir, id, record) != nil {
 				http.Error(w, "Could not save the relay preparation result.", http.StatusServiceUnavailable)
 				return
 			}
@@ -231,8 +226,7 @@ func (p *policyService) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if protocolChanged && record.Relay == nil {
-		raw, err := json.Marshal(record)
-		if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw) != nil {
+		if fleet.Save(p.dir, id, record) != nil {
 			http.Error(w, "Could not save node protocol capability.", http.StatusServiceUnavailable)
 			return
 		}

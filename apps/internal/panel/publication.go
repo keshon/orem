@@ -126,8 +126,7 @@ func (p *policyService) publish(w http.ResponseWriter, r *http.Request, record f
 		changed = true
 	}
 	if changed {
-		data, err := json.Marshal(record)
-		if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), data) != nil {
+		if fleet.Save(p.dir, id, record) != nil {
 			http.Error(w, "Could not save exit acknowledgement.", http.StatusServiceUnavailable)
 			return
 		}

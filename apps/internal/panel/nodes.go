@@ -238,8 +238,7 @@ func (p *policyService) enrollNode(w http.ResponseWriter, r *http.Request) {
 	}
 	record.Node.PublicKey = input.PublicKey
 	record.TokenHash = input.TokenHash
-	raw, err := json.Marshal(record)
-	if err != nil || nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw) != nil {
+	if fleet.Save(p.dir, id, record) != nil {
 		http.Error(w, "Could not persist node identity.", http.StatusServiceUnavailable)
 		return
 	}

@@ -92,6 +92,7 @@ jobs:
         run: |
           docker run --rm --entrypoint /usr/local/bin/orem-probe orem-panel-check version
           test "$(docker run --rm orem-relay-check version)" = "$GITHUB_SHA"
+          OREM_TEST_NODE_IMAGE=orem-relay-check go -C apps test ./internal/registration -run ^TestNodeImageAssets$ -count=1
           docker run --rm orem-relay-check -h
           docker run --rm orem-relay-check exit -h
           docker run --rm orem-exit-check -h

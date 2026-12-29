@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/controller/fleet"
-	"github.com/keshon/orem/apps/internal/nodepolicy"
 	"github.com/keshon/orem/apps/internal/registration"
 )
 
@@ -77,11 +76,7 @@ func (p *policyService) newRegistration(id string, record fleet.Record) (registr
 	} else {
 		record.TokenHash = hashExitToken(token)
 	}
-	data, err := json.Marshal(record)
-	if err != nil {
-		return registration.Config{}, err
-	}
-	err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), data)
+	err = fleet.Save(p.dir, id, record)
 	if err != nil {
 		return registration.Config{}, err
 	}

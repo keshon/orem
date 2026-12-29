@@ -46,8 +46,7 @@ func SavePaths(dir string, paths map[string]HysteriaPath) error {
 	return nodepolicy.WritePrivate(filepath.Join(dir, "protocol-paths.json"), raw)
 }
 
-// reserveProtocols owns private engine ports and public relay listeners for this path.
-// A retry reuses the saved UDP port on each hop.
+// EffectivePolicy collects the active forwards and exit listeners for one node.
 func EffectivePolicy(paths map[string]HysteriaPath, id string, disabled stackstate.DisabledProtocols) ([]nodepolicy.Forward, []nodepolicy.Engine) {
 	var ids []string
 	for route := range paths {

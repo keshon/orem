@@ -39,21 +39,21 @@ func TestHysteriaReservationRequiresFreshPortReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	reservation := routing.HysteriaReservation{ID: "test", Nodes: []string{"exit"}}
-	if _, err := p.reserveProtocols(reservation, true); err == nil {
+	if _, err := p.reserveHysteria(reservation, true); err == nil {
 		t.Fatal("allocated ports without a report")
 	}
 	p.portReports = map[string][]uint16{"exit": {30000}}
 	p.seen["exit"] = time.Now().Add(-2 * nodeFreshness)
-	if _, err := p.reserveProtocols(reservation, true); err == nil {
+	if _, err := p.reserveHysteria(reservation, true); err == nil {
 		t.Fatal("allocated ports using a stale report")
 	}
 	p.seen["exit"] = time.Now()
-	path, err := p.reserveProtocols(reservation, true)
+	path, err := p.reserveHysteria(reservation, true)
 	if err != nil || path.Engine.HysteriaPort != 30001 {
 		t.Fatalf("reservation = %+v, error = %v", path.Engine, err)
 	}
 	p.portReports = nil
-	reused, err := p.reserveProtocols(reservation, true)
+	reused, err := p.reserveHysteria(reservation, true)
 	if err != nil || reused.Engine != path.Engine || reused.Public != path.Public {
 		t.Fatal("retry changed an existing reservation or its credentials")
 	}

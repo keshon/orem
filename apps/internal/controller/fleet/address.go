@@ -9,6 +9,7 @@ import (
 	"github.com/keshon/orem/apps/internal/wireguard"
 )
 
+// AllocateAddress finds an unused address under the registration lock.
 func AllocateAddress(dir string, public netip.Addr) (netip.Addr, error) {
 	files, err := os.ReadDir(dir)
 	if err != nil {

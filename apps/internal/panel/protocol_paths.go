@@ -3,7 +3,6 @@ package panel
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -17,7 +16,8 @@ import (
 	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
-func (p *policyService) reserveProtocols(reservation routing.HysteriaReservation, prepare bool) (routing.HysteriaPath, error) {
+// reserveHysteria reuses the saved UDP ports on retries.
+func (p *policyService) reserveHysteria(reservation routing.HysteriaReservation, prepare bool) (routing.HysteriaPath, error) {
 	route, nodes, hops := reservation.ID, reservation.Nodes, reservation.Hops
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -95,7 +95,7 @@ func (p *policyService) protocolPolicy(id string) ([]nodepolicy.Forward, []nodep
 	return forwards, engines, nil
 }
 
-func (p *policyService) waitProtocols(ctx context.Context, path routing.HysteriaPath) error {
+func (p *policyService) waitHysteria(ctx context.Context, path routing.HysteriaPath) error {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -175,7 +175,7 @@ func (p *policyService) removeProtocols(route string) error {
 	return routing.SavePaths(p.dir, paths)
 }
 
-func (p *policyService) protocolPortReserved(node string, port uint16, route string) bool {
+func (p *policyService) hysteriaPortReserved(node string, port uint16, route string) bool {
 	paths, err := routing.LoadPaths(p.dir)
 	if err != nil {
 		return true
@@ -276,11 +276,7 @@ func (p *policyService) retireHysteriaPath(path routing.HysteriaPath) error {
 		if !changed {
 			continue
 		}
-		raw, err := json.Marshal(record)
-		if err != nil {
-			return err
-		}
-		err = nodepolicy.WritePrivate(fleet.RecordPath(p.dir, id), raw)
+		err = fleet.Save(p.dir, id, record)
 		if err != nil {
 			return err
 		}

@@ -12,9 +12,8 @@ import (
 	"strings"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/registration"
 )
-
-var exitAssets = []string{"connect.caddy", "egress.json", "orem-auth", "orem-caddy", "orem-hysteria", "orem-uot"}
 
 type releaseChange struct {
 	Previous string `json:"previous"`
@@ -35,7 +34,7 @@ func stageRelease(dir, binary string, exit bool, ingress []byte) (string, error)
 	defer os.RemoveAll(work)
 	files := []string{"orem-node"}
 	if exit {
-		files = append(files, exitAssets...)
+		files = append(files, registration.ExitAssets()...)
 	}
 	if ingress != nil {
 		files = append(files, "ingress.json")

@@ -1,11 +1,12 @@
 package panel
 
 import (
-	"github.com/keshon/orem/apps/internal/stackstate"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 func TestExistingIPv4Exit(t *testing.T) {

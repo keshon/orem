@@ -48,7 +48,7 @@ func (r *Routes) Collect(ctx context.Context, ledger *telemetry.Ledger) error {
 	var failures []error
 	hysteriaEpochs := make(map[string]bool)
 	for _, engine := range r.active {
-		if engine.hysteriaProcess.alive() {
+		if engine.process.alive() {
 			hysteriaEpochs[engine.hysteriaCounters.report.Epoch] = true
 			sample, cancel := context.WithTimeout(ctx, 2*time.Second)
 			hysteria, err := engine.hysteria.readTraffic(sample)
