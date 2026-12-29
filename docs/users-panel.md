@@ -68,6 +68,11 @@ signed node policies, hides its profiles from subscriptions and skips its
 health checks. Existing route reservations and credentials are reused when
 the protocol is enabled again.
 
+Setup rejects a change that would empty a currently usable subscription.
+Check the listed accounts in Users and enable a remaining protocol in their
+subscription filters before retrying. Existing empty subscriptions and
+disabled accounts do not block changes.
+
 Update the native agents before changing individual protocols. Setup lists
 nodes that have yet to acknowledge the requested policy. An offline node can
 continue using its previously applied configuration until it reconnects.

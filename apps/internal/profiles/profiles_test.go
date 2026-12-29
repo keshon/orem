@@ -65,12 +65,17 @@ func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := stackstate.Account{Name: "alice", Login: "u1111111111111111", Password: strings.Repeat("a", 64), Token: strings.Repeat("b", 64), Status: "enabled", Routes: "via"}
+	original, err := Feed(catalog, []stackstate.Account{a}, a.Token)
+	if err != nil || len(original) != 4 {
+		t.Fatalf("initial feed: %d profiles, %v", len(original), err)
+	}
 	for _, test := range []struct {
 		name     string
 		disabled string
 		want     []string
 	}{
 		{"all", "none", []string{"Naive--HCH-ABS-GER", "VLESS--HCH-ABS-GER", "Trojan--HCH-ABS-GER", "Hysteria2--HCH-ABS-GER"}},
+		{"without-xray", "vless,trojan", []string{"Naive--HCH-ABS-GER", "Hysteria2--HCH-ABS-GER"}},
 		{"partial", "trojan,hysteria2", []string{"Naive--HCH-ABS-GER", "VLESS--HCH-ABS-GER"}},
 		{"naive-only", "vless,trojan,hysteria2", []string{"Naive--HCH-ABS-GER"}},
 	} {
@@ -86,6 +91,9 @@ func TestSubscriptionProtocolSwitchesAndNames(t *testing.T) {
 			feed, err := Feed(candidate, []stackstate.Account{a}, a.Token)
 			if err != nil || len(feed) != len(test.want) {
 				t.Fatalf("feed has %d profiles, want %d: %v", len(feed), len(test.want), err)
+			}
+			if test.name == "without-xray" && (feed[0] != original[0] || feed[1] != original[3]) {
+				t.Fatal("removing Xray changed a surviving profile")
 			}
 			manual, err := ForAccount(candidate, a, "via")
 			if err != nil || len(manual) != len(feed) {

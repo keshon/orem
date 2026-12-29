@@ -118,6 +118,20 @@ all three existing Compose services together, retaining state and rolling back
 all three on failure. Its native master agent is upgraded separately through
 Setup or the node upgrade command.
 
+### Preparing for a release without Xray
+
+Older exit installers require `orem-xray` in the candidate image. Upgrade
+the controller and all agents to the transition release while it still ships
+that file. In Setup disable REALITY and Trojan, resolve any empty subscription
+warnings, and wait for every node to acknowledge its policy. Test Naive and
+Hysteria routes and refresh a client subscription before proceeding.
+
+The transition agent recognizes the `naive-hysteria-v1` capability of a future
+two-protocol release. It refuses that release while the active signed policy
+still contains Xray listeners or extra TCP forwards. Keep the transition image
+and controller backup for recovery. This step leaves stored route metadata
+and client credentials intact.
+
 For an older release that does not recognize `upgrade`, bootstrap once as
 root with the tested image, using its published digest:
 

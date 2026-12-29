@@ -331,8 +331,23 @@ func (p *panel) saveProtocolSwitches(w http.ResponseWriter, r *http.Request) {
 	if len(input.Disabled) == 0 {
 		value = "none"
 	}
-	if _, err = stackstate.ParseDisabledProtocols(value); err != nil {
+	disabled, err := stackstate.ParseDisabledProtocols(value)
+	if err != nil {
 		http.Error(w, "Invalid protocol settings.", http.StatusBadRequest)
+		return
+	}
+	stack, err := stackstate.Read(p.root)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	affected, err := p.emptySubscriptions(stack, disabled)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if len(affected) > 0 {
+		http.Error(w, "This change would leave these users without subscription profiles: "+strings.Join(affected, ", ")+". Adjust their filters in Users first.", http.StatusConflict)
 		return
 	}
 	p.writeRoute(w, []string{"route", "protocol-switches", value})

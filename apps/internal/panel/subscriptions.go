@@ -189,3 +189,37 @@ func (p *panel) subscriptionProtocol(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, disabled)
 }
+
+// Only report subscriptions that would lose their last visible profile.
+func (p *panel) emptySubscriptions(stack stackstate.Stack, next stackstate.DisabledProtocols) ([]string, error) {
+	var affected []string
+	for _, account := range stack.Accounts {
+		if !account.Enabled() || account.Token == "" {
+			continue
+		}
+		hidden, err := p.subscriptionPreferences(account.Login)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(hidden, string(stackstate.Naive)) {
+			continue
+		}
+		if !slices.ContainsFunc(stack.Catalog.Routes(), func(route stackstate.Route) bool {
+			return route.Protocols != nil && account.Allows(route)
+		}) {
+			continue
+		}
+		visible := func(disabled stackstate.DisabledProtocols) bool {
+			for _, protocol := range []stackstate.Protocol{stackstate.VLESS, stackstate.Trojan, stackstate.Hysteria2} {
+				if disabled.Enabled(protocol) && !slices.Contains(hidden, string(protocol)) {
+					return true
+				}
+			}
+			return false
+		}
+		if visible(stack.Catalog.Disabled) && !visible(next) {
+			affected = append(affected, account.Name)
+		}
+	}
+	return affected, nil
+}

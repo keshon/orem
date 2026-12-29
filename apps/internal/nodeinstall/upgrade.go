@@ -100,12 +100,12 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	if err != nil {
 		return err
 	}
-	err = checkReleaseCompatibility(ctx, binary, active)
+	assets, err := releaseAssets(ctx, binary, active)
 	if err != nil {
 		return err
 	}
 	if registration.ExitHost != "" {
-		for _, name := range exitAssets {
+		for _, name := range assets {
 			err = extract(ctx, image, "/usr/local/share/orem/"+name, filepath.Join(scratch, name))
 			if err != nil {
 				return err
@@ -118,16 +118,36 @@ func Upgrade(ctx context.Context, id, version, digest string) error {
 	return cmd.Run()
 }
 
-func checkReleaseCompatibility(ctx context.Context, binary string, active nodepolicy.Snapshot) error {
-	if !active.OptionalLinks {
-		return nil
-	}
+// A transition agent must extract the candidate's assets, including when
+// rolling back to a release that predates the two-protocol layout.
+func releaseAssets(ctx context.Context, binary string, active nodepolicy.Snapshot) ([]string, error) {
 	output, err := exec.CommandContext(ctx, binary, "capabilities").Output()
-	features := strings.Fields(string(output))
-	if err != nil || !slices.Contains(features, nodepolicy.MTLSCapability) || !slices.Contains(features, nodepolicy.TCPPeerCapability) {
-		return errors.New("release is incompatible with the active mTLS policy; the running release was left unchanged")
+	if err != nil {
+		return nil, fmt.Errorf("read release capabilities: %w", err)
 	}
-	return nil
+	features := strings.Fields(string(output))
+	if active.OptionalLinks && (!slices.Contains(features, nodepolicy.MTLSCapability) || !slices.Contains(features, nodepolicy.TCPPeerCapability)) {
+		return nil, errors.New("release is incompatible with the active mTLS policy; the running release was left unchanged")
+	}
+
+	assets := slices.Clone(exitAssets)
+	if slices.Contains(features, "naive-hysteria-v1") {
+		for _, engine := range active.Engines {
+			if engine.RealityPort != 0 || engine.TrojanPort != 0 {
+				return nil, errors.New("disable REALITY and Trojan and wait for policy acknowledgement before upgrading")
+			}
+		}
+		for _, forward := range active.Forwards {
+			if !forward.UDP {
+				return nil, errors.New("wait for removal of additional TCP listeners before upgrading")
+			}
+		}
+		return slices.DeleteFunc(assets, func(name string) bool { return name == "orem-xray" }), nil
+	}
+	if !slices.Contains(assets, "orem-xray") {
+		assets = append(assets, "orem-xray")
+	}
+	return assets, nil
 }
 
 func extract(ctx context.Context, image, source, target string) error {
